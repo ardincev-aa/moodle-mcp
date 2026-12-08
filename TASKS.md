@@ -17,7 +17,7 @@
   Файлы: `moodle-code/public/local/mcpquiz/classes/external/import_xml.php`
   -> Проверка: `php -l` + автозагрузка: `docker compose exec -T moodle php -r 'define("CLI_SCRIPT",true); require "/var/www/moodle/config.php"; core_component::register_autoloader(); var_dump(class_exists("local_mcpquiz\\external\\import_xml"));'` → `bool(true)` (в Moodle 5.1 автозагрузчик регистрируется лениво, поэтому в голом CLI нужен явный вызов `core_component::register_autoloader()`; класс есть в кэше classmap после `purge_caches.php`).
 
-- [ ] **Шаг 3:** Регистрация WS-функции `local_mcpquiz_import_xml` и предустановленного сервиса `mcpquiz` (`type` = `write`, `capabilities` = `moodle/question:add`, `ajax` = `false`) + bump `$plugin->version`.
+- [x] **Шаг 3:** Регистрация WS-функции `local_mcpquiz_import_xml` и предустановленного сервиса `mcpquiz` (`type` = `write`, `capabilities` = `moodle/question:add`, `ajax` = `false`) + bump `$plugin->version`.
   Файлы: `moodle-code/public/local/mcpquiz/db/services.php`, `moodle-code/public/local/mcpquiz/version.php`
   -> Проверка: `upgrade.php --non-interactive`, `purge_caches.php`, `php admin/cli/cfg.php --name=enablewebservices --set=1`, создать тестовый курс, выдать токен через `php -r` (`external_generate_token(EXTERNAL_TOKEN_PERMANENT, 'mcpquiz', 2, context_system::instance())`), затем `curl -s "http://localhost:8080/webservice/rest/server.php?wstoken=$TOKEN&wsfunction=local_mcpquiz_import_xml&moodlewsrestformat=json" -d "courseid=<id>&xmlcontent=..."` → `{"success":true,"imported":1,...}`; до/после `docker compose exec -T db psql -U moodle -d moodle -c 'select count(*) from mdl_question_bank_entries;'`.
 
