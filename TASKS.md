@@ -9,7 +9,7 @@
 
 ## Чек-лист
 
-- [ ] **Шаг 1:** Каркас PHP-плагина `local_mcpquiz`: метаданные плагина + языковые строки (`pluginname`, строка сервиса).
+- [x] **Шаг 1:** Каркас PHP-плагина `local_mcpquiz`: метаданные плагина + языковые строки (`pluginname`, строка сервиса).
   Файлы: `moodle-code/public/local/mcpquiz/version.php`, `moodle-code/public/local/mcpquiz/lang/en/local_mcpquiz.php`
   -> Проверка: `docker compose exec -T -w /var/www/moodle moodle sh -c 'find public/local/mcpquiz -name "*.php" -exec php -l {} +'`, затем `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` (плагин устанавливается без ошибок).
 
