@@ -26,9 +26,9 @@
   -> Проверка: `cd mcp-server && uv sync && uv run ruff check . && uv run pytest -q`.
   Примечание: дополнительно созданы `tests/test_smoke.py` и `src/moodle_mcp/__init__.py` — без них `pytest -q` не проходит (exit code 5 «no tests collected»); в шаге 6 smoke-тест будет заменён реальными тестами.
 
-- [ ] **Шаг 5:** Ядро Python: валидатор Moodle XML (`xml.etree.ElementTree`, корневой тег `<quiz>`, наличие/типы вопросов, безопасный парсинг) + HTTP-клиент Moodle REST WS (`import_quiz_xml(courseid, xml, category)` на `httpx.Client`, маппинг `exception`/`errorcode` в понятные исключения, `Settings` из env).
+- [x] **Шаг 5:** Ядро Python: валидатор Moodle XML (`xml.etree.ElementTree`, корневой тег `<quiz>`, наличие/типы вопросов, безопасный парсинг) + HTTP-клиент Moodle REST WS (`import_quiz_xml(courseid, xml, category)` на `httpx.Client`, маппинг `exception`/`errorcode` в понятные исключения, `Settings` из env).
   Файлы: `mcp-server/src/moodle_mcp/quiz_xml.py`, `mcp-server/src/moodle_mcp/moodle_client.py`
-  -> Проверка: `uv run ruff check .` + smoke `uv run python -c "from moodle_mcp.quiz_xml import validate_quiz_xml; print(validate_quiz_xml('<quiz></quiz>'))"` и негативный кейс (битый XML / чужой корень); реальный импорт `uv run python -c` с `MoodleClient` на живой Moodle (токен из `.env`) → `success: true`.
+  -> Проверка: `uv run ruff check .` + smoke `validate_quiz_xml('<quiz></quiz>')` (поднимает `QuizXmlError` — нет вопросов, что корректно) + негативные кейсы (битый XML / чужой корень); реальный импорт через `MoodleClient` на живой Moodle (курс id=2, токен из `.env`) → `success: true`, `imported: 1`.
 
 - [ ] **Шаг 6:** FastMCP-сервер: инструменты `validate_quiz_xml`, `generate_quiz_xml` (LM Studio, OpenAI-compatible chat completions + валидация результата перед возвратом), `import_quiz_xml` (вызов WS), запуск `main()`; тесты с мок-транспортом `httpx.MockTransport` (без сети).
   Файлы: `mcp-server/src/moodle_mcp/server.py`, `mcp-server/tests/test_moodle_mcp.py`
@@ -50,4 +50,5 @@
 1. Если локальный `mcp` SDK не закэширован, `uv sync` в шаге 4 скачает пакеты (нужна сеть).
 2. `qformat_xml::importprocess()` возвращает `int`, но при `stoponerror=true` может вернуть `false` — обработать как ошибку импорта.
 3. Создание system-банка требует `moodle/course:manageactivities` в контексте курса; при нехватке прав отдавать `warnings`, а не 500.
+4. **Баг плагина (нашёл реальный импорт шага 5):** вызов `local_mcpquiz_import_xml` с непустым `categoryname` падает с controlled-результатом `{success: false, warningcode: 'importfailed', message: 'Invalid context id specified context::instance_by_id()'}` — без `categoryname` тот же запрос импортируется успешно (`success: true`). Требует отдельного фикса в `classes/external/import_xml.php` (путь создания именованной категории) до e2e шага 6, если LLM-генерация будет использовать именованные категории.
 
