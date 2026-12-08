@@ -1,0 +1,10 @@
+moodle-code/*
+!moodle-code/public/
+moodle-code/public/*
+!moodle-code/public/local/
+moodle-code/public/local/*
+!moodle-code/public/local/mcpquiz/
+moodledata/
+.env
+__pycache__/
+.venv/
