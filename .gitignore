@@ -8,3 +8,4 @@ moodledata/
 .env
 __pycache__/
 .venv/
+moodle-code/.phpstorm.meta.php/
