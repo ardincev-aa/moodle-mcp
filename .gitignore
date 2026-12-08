@@ -10,3 +10,4 @@ __pycache__/
 .venv/
 # Ignore generated PhpStorm metadata entirely (overrides moodle-code/.gitignore negations)
 moodle-code/.phpstorm.meta.php/
+moodle-code/.phpstorm.meta.php/
