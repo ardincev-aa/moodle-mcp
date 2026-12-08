@@ -21,9 +21,10 @@
   Файлы: `moodle-code/public/local/mcpquiz/db/services.php`, `moodle-code/public/local/mcpquiz/version.php`
   -> Проверка: `upgrade.php --non-interactive`, `purge_caches.php`, `php admin/cli/cfg.php --name=enablewebservices --set=1`, создать тестовый курс, выдать токен через `php -r` (`external_generate_token(EXTERNAL_TOKEN_PERMANENT, 'mcpquiz', 2, context_system::instance())`), затем `curl -s "http://localhost:8080/webservice/rest/server.php?wstoken=$TOKEN&wsfunction=local_mcpquiz_import_xml&moodlewsrestformat=json" -d "courseid=<id>&xmlcontent=..."` → `{"success":true,"imported":1,...}`; до/после `docker compose exec -T db psql -U moodle -d moodle -c 'select count(*) from mdl_question_bank_entries;'`.
 
-- [ ] **Шаг 4:** Каркас Python-проекта `mcp-server`: `pyproject.toml` (uv; `mcp[cli]`, `httpx`, `pydantic-settings`; dev: `ruff`, `pytest`; `requires-python = ">=3.11"`, src-layout, entrypoint `moodle-mcp = moodle_mcp.server:main`) + `.env.example` (`MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`, `LMSTUDIO_URL`, `LMSTUDIO_MODEL`).
+- [x] **Шаг 4:** Каркас Python-проекта `mcp-server`: `pyproject.toml` (uv; `mcp[cli]`, `httpx`, `pydantic-settings`; dev: `ruff`, `pytest`; `requires-python = ">=3.11"`, src-layout, entrypoint `moodle-mcp = moodle_mcp.server:main`) + `.env.example` (`MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`, `LMSTUDIO_URL`, `LMSTUDIO_MODEL`).
   Файлы: `mcp-server/pyproject.toml`, `mcp-server/.env.example`
   -> Проверка: `cd mcp-server && uv sync && uv run ruff check . && uv run pytest -q`.
+  Примечание: дополнительно созданы `tests/test_smoke.py` и `src/moodle_mcp/__init__.py` — без них `pytest -q` не проходит (exit code 5 «no tests collected»); в шаге 6 smoke-тест будет заменён реальными тестами.
 
 - [ ] **Шаг 5:** Ядро Python: валидатор Moodle XML (`xml.etree.ElementTree`, корневой тег `<quiz>`, наличие/типы вопросов, безопасный парсинг) + HTTP-клиент Moodle REST WS (`import_quiz_xml(courseid, xml, category)` на `httpx.Client`, маппинг `exception`/`errorcode` в понятные исключения, `Settings` из env).
   Файлы: `mcp-server/src/moodle_mcp/quiz_xml.py`, `mcp-server/src/moodle_mcp/moodle_client.py`
