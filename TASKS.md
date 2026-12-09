@@ -47,7 +47,7 @@
     - `def create_quiz(self, courseid: int, name: str, intro: str = "", section: int = 1, questionids: list[int] | None = None, maxgrade: float = 10.0) -> CreateQuizResult:` — собирает `payload` с `wsfunction=WS_FUNCTION_CREATE_QUIZ`, `courseid/name/intro/section/maxgrade` и `for idx, qid in enumerate(questionids or []): payload[f"questionids[{idx}]"] = qid`; та же схема обработки ошибок, что в `import_quiz_xml` (validate_config → post → HTTP-check → json → exception/errorcode → success).
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (существующие тесты зелёные).
 
-- [ ] **Шаг 5:** MCP-инструмент `create_quiz` в `server.py`.
+- [x] **Шаг 5:** MCP-инструмент `create_quiz` в `server.py`.
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py`
   - **Контракт:**
     - Импорт `CreateQuizResult` из `moodle_client`.

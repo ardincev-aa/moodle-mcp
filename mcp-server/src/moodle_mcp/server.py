@@ -23,7 +23,13 @@ from typing import Literal, NotRequired, TypedDict
 import httpx
 from mcp.server.mcpserver import MCPServer  # в SDK mcp 2.x FastMCP переименован в MCPServer
 
-from moodle_mcp.moodle_client import ImportResult, MoodleApiError, Settings, build_client
+from moodle_mcp.moodle_client import (
+    CreateQuizResult,
+    ImportResult,
+    MoodleApiError,
+    Settings,
+    build_client,
+)
 from moodle_mcp.quiz_xml import QuizXmlError
 
 # Алиас: имя validate_quiz_xml ниже занята MCP-инструментом с тем же именем,
@@ -315,6 +321,73 @@ def _import_quiz_xml_impl(
     return data
 
 
+def _create_quiz_impl(
+    settings: Settings,
+    courseid: int,
+    name: str,
+    intro: str = "",
+    section: int = 1,
+    questionids: list[int] | None = None,
+    maxgrade: float = 10.0,
+    *,
+    moodle_transport: httpx.BaseTransport | None = None,
+) -> CreateQuizResult | ToolFailure:
+    """Создаёт тест (mod_quiz) в Moodle и добавляет в него вопросы (реализация инструмента).
+
+    Тестируется через MockTransport без сети. Валидация аргументов выполняется до
+    создания клиента — при ошибке не расходуется ни одного HTTP-вызова.
+
+    @param settings конфигурация приложения;
+    @param courseid id курса Moodle;
+    @param name название теста;
+    @param intro необязательное описание (HTML);
+    @param section номер секции курса для размещения теста;
+    @param questionids список id вопросов банка вопросов (может быть пустым/None);
+    @param maxgrade максимальный балл за тест;
+    @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
+    @return CreateQuizResult либо {"success": False, "error", "errorcode"?}.
+    """
+    try:
+        courseid = int(courseid)
+    except (TypeError, ValueError):
+        return _failure("courseid должен быть целым числом")
+    if not name.strip():
+        return _failure("name не может быть пустой строкой")
+    # Нормализуем questionids до списка целых чисел: LLM/клиент могли прислать строки.
+    normalized_ids: list[int] = []
+    for qid in questionids or []:
+        try:
+            normalized_ids.append(int(qid))
+        except (TypeError, ValueError):
+            return _failure("questionids должен содержать только целые числа")
+
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    try:
+        # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
+        with build_client(settings, transport=moodle_transport) as client:
+            data = client.create_quiz(
+                courseid,
+                name,
+                intro=intro,
+                section=section,
+                questionids=normalized_ids or None,
+                maxgrade=maxgrade,
+            )
+    except MoodleApiError as exc:
+        result: ToolFailure = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            result["errorcode"] = exc.errorcode
+        return result
+
+    # client.create_quiz бросает исключение при success=false, поэтому здесь success=True.
+    data["success"] = True
+    return data
+
+
 # === Инструменты MCP =========================================================
 
 mcp = MCPServer(SERVER_NAME)
@@ -362,9 +435,40 @@ def import_quiz_xml(
     @param courseid id курса Moodle;
     @param xmlcontent полный документ Moodle XML с корневым тегом <quiz>;
     @param categoryname необязательное имя категории вопросов внутри курса;
-    @return данные успешного импорта либо ToolFailure при ошибке.
+    @return данные успешного импорта (включая questionids — id импортированных/найденных
+    вопросов) либо ToolFailure при ошибке.
     """
     return _import_quiz_xml_impl(Settings(), courseid, xmlcontent, categoryname)
+
+
+@mcp.tool()
+def create_quiz(
+    courseid: int,
+    name: str,
+    intro: str = "",
+    section: int = 1,
+    questionids: list[int] | None = None,
+    maxgrade: float = 10.0,
+) -> CreateQuizResult | ToolFailure:
+    """Создаёт тест (quiz/mod_quiz) в курсе Moodle и добавляет в него существующие вопросы.
+
+    @param courseid id курса Moodle;
+    @param name название теста;
+    @param intro необязательное описание теста (HTML);
+    @param section номер секции курса для размещения теста (по умолчанию 1);
+    @param questionids список id вопросов банка вопросов курса (может быть пустым);
+    @param maxgrade максимальный балл за тест;
+    @return CreateQuizResult с quizid/cmid/url/addedcount либо ToolFailure при ошибке.
+    """
+    return _create_quiz_impl(
+        Settings(),
+        courseid,
+        name,
+        intro=intro,
+        section=section,
+        questionids=questionids,
+        maxgrade=maxgrade,
+    )
 
 
 def main() -> None:
