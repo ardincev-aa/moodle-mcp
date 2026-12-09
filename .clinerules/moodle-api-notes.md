@@ -39,3 +39,7 @@
   - `moodle-code/public/question/format.php`
   - `moodle-code/public/question/format/xml/format.php`
   - `moodle-code/public/lib/questionlib.php`
+
+## Создание теста (`mod_quiz`) в Moodle 5.1
+- Пересчёт суммы баллов теста выполнять строго через `\mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades()` (не использовать deprecated `quiz_update_sumgrades()`, и следить за нижним подчёркиванием в неймспейсе `\mod_quiz\`, а не `\mod\quiz\`).
+- После пересчёта вызывать `quiz_grade_item_update($quiz)` с предварительно проставленным `$quiz->cmid = $cmid`.
