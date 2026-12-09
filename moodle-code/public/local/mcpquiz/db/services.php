@@ -31,7 +31,7 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Import quiz questions from Moodle XML format into the course question bank.',
         'type'          => 'write',
-        'capabilities'  => 'moodle/question:add',
+        'capabilities'  => 'moodle/question:add,moodle/course:manageactivities',
         'ajax'          => false,
     ],
 ];

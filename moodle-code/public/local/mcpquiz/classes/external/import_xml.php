@@ -95,17 +95,46 @@ class import_xml extends external_api {
             return self::failure('invalidxml', 'xmlcontent', implode(' ', array_filter($libxmlevents)));
         }
 
-        $course = get_course($courseid); // Throws a controlled moodle_exception for unknown course IDs.
-        $context = \context_course::instance($course->id);
-        self::validate_context($context);
-        require_capability('moodle/question:add', $context);
+        // Resolve the course with a controlled failure instead of letting a raw exception escape.
+        try {
+            $course = get_course($courseid);
+        } catch (\dml_exception $e) {
+            error_log('MCPQuizImport course lookup DB failure: ' . $e->getMessage());
+            return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcpquiz'));
+        } catch (\moodle_exception $e) {
+            // Moodle's own exceptions carry safe, user-facing messages (e.g. course not found).
+            error_log('MCPQuizImport course resolution failure: ' . $e->getMessage());
+            return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcpquiz'));
+        }
+
+        // Resolve the system question bank (mod_qbank) module context BEFORE any permission check,
+        // so 'moodle/question:add' is validated against the actual context questions are written to.
+        try {
+            $cm = question_bank_helper::get_default_open_instance_system_type($course, true);
+        } catch (\dml_exception $e) {
+            error_log('MCPQuizImport bank lookup DB failure: ' . $e->getMessage());
+            return self::failure('importfailed', 'questionbank', get_string('importerror_db', 'local_mcpquiz'));
+        } catch (\moodle_exception $e) {
+            error_log('MCPQuizImport bank resolution failure: ' . $e->getMessage());
+            return self::failure('nobankfound', 'questionbank', get_string('importerror_nobankfound', 'local_mcpquiz'));
+        }
+        if ($cm === null) {
+            return self::failure('nobankfound', 'questionbank', get_string('importerror_nobankfound', 'local_mcpquiz'));
+        }
+        $modulecontext = \context_module::instance($cm->id);
+        self::validate_context($modulecontext);
+        require_capability('moodle/question:add', $modulecontext);
 
         try {
-            return self::import_questions($course, $xmlcontent, (string) $categoryname);
-        } catch (\Throwable $e) {
-            // Log full trace for debugging PHP 8 TypeErrors and other unexpected errors.
+            return self::import_questions($course, $cm, $xmlcontent, (string) $categoryname);
+        } catch (\dml_exception $e) {
+            // Database failures may contain SQL and data: log the details, expose only a generic message.
+            error_log('MCPQuizImport DB failure during import: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+            return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcpquiz'));
+        } catch (\moodle_exception $e) {
+            // Moodle exceptions carry sanitized, user-facing messages.
             error_log('MCPQuizImport failure: ' . get_class($e) . ': "' . $e->getMessage()
-                . '" @ ' . $e->getFile() . ':' . $e->getLine() . "\n" . $e->getTraceAsString());
+                . '" @ ' . $e->getFile() . ':' . $e->getLine());
             return self::failure('importfailed', 'course', $e->getMessage());
         }
     }
@@ -114,16 +143,13 @@ class import_xml extends external_api {
      * Resolve the target category and run the qformat_xml import pipeline.
      *
      * @param \stdClass $course Course record.
+     * @param \cm_info $cm The already-resolved mod_qbank course module (from get_default_open_instance_system_type()).
      * @param string $xmlcontent Validated XML content.
      * @param string $categoryname Optional category name within the bank.
      * @return array Import result payload.
      */
-    protected static function import_questions(\stdClass $course, string $xmlcontent, string $categoryname): array {
-        // The system question bank instance (mod_qbank) of the course is created on first use.
-        $cm = question_bank_helper::get_default_open_instance_system_type($course, true);
-        if ($cm === null) {
-            return self::failure('nobankfound', 'questionbank', get_string('importerror_nobankfound', 'local_mcpquiz'));
-        }
+    protected static function import_questions(\stdClass $course, \cm_info $cm, string $xmlcontent, string $categoryname): array {
+        // The question bank module context was resolved and capability-checked in execute().
         $context = \context_module::instance($cm->id);
 
         // Default target category; it receives questions that are not preceded by a
@@ -154,36 +180,20 @@ class import_xml extends external_api {
                     $droppedcategories++;
                 }
 
-                // Find insertion point: first real question or append at end if none exist yet.
-                $insertref = self::first_question_node($root);
-                if ($insertref === null && count($root->childNodes) > 0) {
-                    // Empty category-only file (e.g., just "<quiz>...</quiz>") — find any element after last question.
-                    $lastelement = $root->lastChild;
-                    if ($lastelement instanceof \DOMElement && strtolower((string) $lastelement->nodeName) === 'question') {
-                        // We need a child *after* the category node we insert, so use the first non-category child after last question.
-                        $nextsibling = $root->nextSibling; // This won't work; better approach below...
-                    }
-                }
-
-                // Better strategy: prepend to root before all questions (including if there were none).
-                // Since we removed any category nodes above, just insert at position 0.
-                $firstnode = null;
-                foreach ($root->childNodes as $node) {
-                    $firstnode = $node;
-                    break;
-                }
-
+                // All category nodes were dropped; insert exactly one node with the requested name
+                // before the first remaining child (or append to an otherwise empty document).
                 try {
                     $newcat = self::build_category_element($xdom, trim($categoryname));
-                    if ($firstnode !== null) {
-                        $root->insertBefore($newcat, $firstnode);
+                    $firstchild = $root->firstChild;
+                    if ($firstchild !== null) {
+                        $root->insertBefore($newcat, $firstchild);
                     } else {
-                        // Document is completely empty - create quiz element and add text node? No! We don't want to mess up structure.
+                        // Document has no children at all: appending keeps the structure valid.
                         $root->appendChild($newcat);
                     }
-                } catch (\Exception $e) {
+                } catch (\DOMException $e) {
                     // Fallback for edge cases where DOM manipulation fails.
-                    throw new \moodle_exception('domerror', 'local_mcpquiz', '', $e);
+                    throw new \moodle_exception('domerror', 'local_mcpquiz');
                 }
             }
 
@@ -224,6 +234,7 @@ class import_xml extends external_api {
                     if ($prev instanceof \DOMElement && strtolower((string) $prev->nodeName) === 'question'
                             && strtolower((string) $prev->getAttribute('type')) === 'category') {
                         $catpath = self::extract_category_name($prev);
+                        break; // Only the nearest preceding category element matters.
                     }
                 }
 
@@ -268,14 +279,18 @@ class import_xml extends external_api {
             }
 
             if (self::first_question_node($root) === null) {
-                // Everything was a duplicate (e.g. the same file imported twice): success without writes.
-                return [
-                    'success' => true,
-                    'imported' => 0,
-                    'skipped' => $duplicateskipped,
-                    'categoryid' => count($targetresolvedids) > 0 ? (int) array_key_first($targetresolvedids) : (int) $category->id,
-                    'warnings' => $warnings,
-                ];
+                if ($duplicateskipped > 0) {
+                    // Everything was a duplicate (e.g. the same file imported twice): success without writes.
+                    return [
+                        'success' => true,
+                        'imported' => 0,
+                        'skipped' => $duplicateskipped,
+                        'categoryid' => count($targetresolvedids) > 0 ? (int) array_key_first($targetresolvedids) : (int) $category->id,
+                        'warnings' => $warnings,
+                    ];
+                }
+                // No real question nodes at all: only category elements or an empty <quiz>.
+                return self::failure('noquestions', 'xmlcontent', get_string('importerror_noquestions', 'local_mcpquiz'));
             }
 
             $xmlcontent = (string) $xdom->saveXML();
@@ -349,10 +364,15 @@ class import_xml extends external_api {
                 'warnings' => $warnings,
             ];
         } finally {
-            @unlink($tmpfile);
+            // Best-effort cleanup; a failed unlink/rmdir is logged for debugging only and must
+            // never mask the import result. The suppression operator was removed on purpose:
+            // failures are handled explicitly instead of being silenced.
+            if (is_file($tmpfile) && !unlink($tmpfile)) {
+                debugging('Could not remove temporary import file: ' . $tmpfile, DEBUG_DEVELOPER);
+            }
             // Remove the temporary directory created by make_request_directory().
-            if (is_dir($tmpdir)) {
-                @rmdir($tmpdir);
+            if (is_dir($tmpdir) && !rmdir($tmpdir)) {
+                debugging('Could not remove temporary import directory: ' . $tmpdir, DEBUG_DEVELOPER);
             }
         }
     }
@@ -504,10 +524,12 @@ class import_xml extends external_api {
 
         $sql = 'SELECT q.name
                   FROM {question_bank_entries} be
-                  JOIN {question_versions} v ON v.questionbankentryid = be.id AND v.status = ?
+                  JOIN {question_versions} v ON v.questionbankentryid = be.id AND v.status IN (?, ?)
                   JOIN {question} q ON q.id = v.questionid
                  WHERE be.questioncategoryid = ?';
-        $rows = $DB->get_records_sql($sql, ['ready', $catid]);
+        // Count ready and hidden questions alike: importing a "duplicate" name against a hidden
+        // question would still collide once that question becomes visible again.
+        $rows = $DB->get_records_sql($sql, ["ready", "hidden", $catid]);
 
         $names = [];
         foreach ($rows as $row) {
