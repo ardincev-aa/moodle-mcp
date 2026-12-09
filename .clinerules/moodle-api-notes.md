@@ -1,14 +1,14 @@
-# Moodle 5.1+ Internal API Reference (для `local_mcpquiz`)
+# Moodle 5.1+ Internal API Reference (для `local_mcp`)
 
-## 1. Структура файлов локального плагина (`moodle-code/public/local/mcpquiz/`)
+## 1. Структура файлов локального плагина (`moodle-code/public/local/mcp/`)
 - `version.php`:
   ```php
   defined('MOODLE_INTERNAL') || die();
-  \(plugin->component = 'local_mcpquiz';\)plugin->version   = 2026120800;
+  \(plugin->component = 'local_mcp';\)plugin->version   = 2026120800;
   \(plugin->requires  = 2025041400; // Moodle 5.0+\)plugin->maturity  = MATURITY_ALPHA;
   \$plugin->release   = '0.1.0';
   ```
-- `lang/en/local_mcpquiz.php`:
+- `lang/en/local_mcp.php`:
   ```php
   defined('MOODLE_INTERNAL') || die();
   \$string['pluginname'] = 'MCP Quiz Importer';
@@ -18,7 +18,7 @@
   Обязательные ключи функции: `classname`, `methodname`, `description`, `type` (`'write'`), `capabilities` (`'moodle/question:add'`), `ajax` (`false`).
 
 ## 2. External API (`classes/external/import_xml.php`)
-- Пространство имён: `namespace local_mcpquiz\external;`
+- Пространство имён: `namespace local_mcp\external;`
 - Базовый класс: `use core_external\external_api;` (в Moodle 4.2+ и 5.x используется `core_external\external_api`, `core_external\external_function_parameters`, `core_external\external_single_structure`, `core_external\external_value`).
 - Три обязательных статических метода:
   1. `execute_parameters(): external_function_parameters`

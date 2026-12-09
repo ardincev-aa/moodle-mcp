@@ -6,7 +6,7 @@
 1. ``validate_quiz_xml(xmlcontent)`` — локальная проверка XML на `<quiz>` + синтаксис;
 2. ``generate_quiz_xml(topic, ...)`` — генерация вопросов через LM Studio (OpenAI-compatible API);
 3. ``import_quiz_xml(courseid, xmlcontent, categoryname?)`` —
-   импорт в Moodle через WS `local_mcpquiz_import_xml`.
+   импорт в Moodle через WS `local_mcp_import_xml`.
 
 Все ошибки конфигурации и сетевые сбои возвращаются структурированным ответом с ``success: false``
 и человекочитаемым сообщением — сервер не падает при пустом .env или недоступном сервисе.

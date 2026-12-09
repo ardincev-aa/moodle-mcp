@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
-namespace local_mcpquiz\external;
+namespace local_mcp\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
@@ -39,7 +39,7 @@ require_once($CFG->dirroot . '/mod/quiz/classes/quiz_settings.php');
  * Questions are attached one by one with quiz_add_quiz_question(); each failure is captured
  * as a warning instead of aborting the whole creation, since the quiz itself is already valid.
  *
- * @package    local_mcpquiz
+ * @package    local_mcp
  * @copyright  2026 onwards
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -172,7 +172,7 @@ class create_quiz extends external_api {
 
         $name = trim($name);
         if ($name === '') {
-            return self::failure('createquizfailed', 'name', get_string('createquizerror_emptyname', 'local_mcpquiz'));
+            return self::failure('createquizfailed', 'name', get_string('createquizerror_emptyname', 'local_mcp'));
         }
 
         // Resolve the course with a controlled failure instead of letting a raw exception escape.
@@ -180,15 +180,15 @@ class create_quiz extends external_api {
             $course = get_course($courseid);
         } catch (\dml_missing_record_exception $e) {
             // Course does not exist: report it as an invalid course, not a database error.
-            error_log('MCPQuizCreateQuiz course not found: ' . $e->getMessage());
-            return self::failure('createquizfailed', 'course', get_string('createquizerror_courseinvalid', 'local_mcpquiz'));
+            error_log('MCPCreateQuiz course not found: ' . $e->getMessage());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_courseinvalid', 'local_mcp'));
         } catch (\dml_exception $e) {
-            error_log('MCPQuizCreateQuiz course lookup DB failure: ' . $e->getMessage());
-            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcpquiz'));
+            error_log('MCPCreateQuiz course lookup DB failure: ' . $e->getMessage());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Moodle's own exceptions carry safe, user-facing messages.
-            error_log('MCPQuizCreateQuiz course resolution failure: ' . $e->getMessage());
-            return self::failure('createquizfailed', 'course', get_string('createquizerror_courseinvalid', 'local_mcpquiz'));
+            error_log('MCPCreateQuiz course resolution failure: ' . $e->getMessage());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_courseinvalid', 'local_mcp'));
         }
 
         $context = \context_course::instance($courseid);
@@ -200,11 +200,11 @@ class create_quiz extends external_api {
             $module = $DB->get_record('modules', ['name' => 'quiz'], '*', MUST_EXIST);
         } catch (\dml_missing_record_exception $e) {
             // Quiz module disabled or uninstalled in this site.
-            error_log('MCPQuizCreateQuiz quiz module record missing: ' . $e->getMessage());
-            return self::failure('createquizfailed', 'course', get_string('createquizerror_unknown', 'local_mcpquiz'));
+            error_log('MCPCreateQuiz quiz module record missing: ' . $e->getMessage());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_unknown', 'local_mcp'));
         } catch (\dml_exception $e) {
-            error_log('MCPQuizCreateQuiz modules lookup DB failure: ' . $e->getMessage());
-            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcpquiz'));
+            error_log('MCPCreateQuiz modules lookup DB failure: ' . $e->getMessage());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcp'));
         }
 
         // Build the full moduleinfo object exactly like mod/quiz/mod_form.php submission does.
@@ -232,11 +232,11 @@ class create_quiz extends external_api {
             $mod = add_moduleinfo($moduleinfo, $course);
         } catch (\dml_exception $e) {
             // Database failures may contain SQL and data: log the details, expose only a generic message.
-            error_log('MCPQuizCreateQuiz DB failure while creating module: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
-            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcpquiz'));
+            error_log('MCPCreateQuiz DB failure while creating module: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Moodle exceptions carry sanitized, user-facing messages.
-            error_log('MCPQuizCreateQuiz module creation failure: ' . get_class($e) . ': "' . $e->getMessage()
+            error_log('MCPCreateQuiz module creation failure: ' . get_class($e) . ': "' . $e->getMessage()
                 . '" @ ' . $e->getFile() . ':' . $e->getLine());
             return self::failure('createquizfailed', 'course', $e->getMessage());
         }
@@ -264,11 +264,11 @@ class create_quiz extends external_api {
                     // A single bad question id (e.g. random type, missing record, no 'use'
                     // capability) must not break the whole quiz: log it and continue so the
                     // caller learns what happened per id.
-                    error_log('MCPQuizCreateQuiz could not attach question ' . $qid . ': ' . $e->getMessage());
+                    error_log('MCPCreateQuiz could not attach question ' . $qid . ': ' . $e->getMessage());
                     $warnings[] = [
                         'warningcode' => 'createquizerrorquestionadd',
                         'item' => 'questionids[' . $qid . ']',
-                        'message' => get_string('createquizerror_questionadd', 'local_mcpquiz'),
+                        'message' => get_string('createquizerror_questionadd', 'local_mcp'),
                     ];
                 }
             }
@@ -282,10 +282,10 @@ class create_quiz extends external_api {
                 quiz_grade_item_update($quiz);
             }
         } catch (\dml_exception $e) {
-            error_log('MCPQuizCreateQuiz DB failure while attaching questions: ' . $e->getMessage());
-            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcpquiz'));
+            error_log('MCPCreateQuiz DB failure while attaching questions: ' . $e->getMessage());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
-            error_log('MCPQuizCreateQuiz post-creation failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            error_log('MCPCreateQuiz post-creation failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
             return self::failure('createquizfailed', 'course', $e->getMessage());
         }
 

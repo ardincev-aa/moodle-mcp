@@ -1,19 +1,19 @@
 # Текущий план: Автосоздание теста (mod_quiz) и добавление вопросов
 
 - [x] **Шаг 1:** Вернуть `questionids` из `import_xml`.
-  - **Файлы:** `moodle-code/public/local/mcpquiz/classes/external/import_xml.php`
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/import_xml.php`
   - **Контракт:**
     - Добавить `use core_external\external_multiple_structure;`.
     - В `execute_returns()` добавить: `'questionids' => new external_multiple_structure(new external_value(PARAM_INT, 'Question id'), 'IDs of imported (or matched) questions', VALUE_DEFAULT, [])`.
     - В success-return после импорта: `'questionids' => array_values(array_map('intval', $qformat->questionids))`.
     - В раннем success-return «всё дубликаты»: `'questionids' => []`.
     - В `failure()`: `'questionids' => []`.
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcpquiz -name '*.php' -exec php -l {} +`
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
 - [x] **Шаг 2:** Новый класс `create_quiz` + языковые строки ошибок.
-  - **Файлы:** `moodle-code/public/local/mcpquiz/classes/external/create_quiz.php`, `moodle-code/public/local/mcpquiz/lang/en/local_mcpquiz.php`
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/create_quiz.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**
-    - `namespace local_mcpquiz\external;` + `use core_external\{external_api, external_function_parameters, external_multiple_structure, external_single_structure, external_value, external_warnings};`
+    - `namespace local_mcp\external;` + `use core_external\{external_api, external_function_parameters, external_multiple_structure, external_single_structure, external_value, external_warnings};`
     - `require_once($CFG->dirroot . '/course/modlib.php'); require_once($CFG->dirroot . '/mod/quiz/lib.php'); require_once($CFG->dirroot . '/mod/quiz/locallib.php');`
     - `execute_parameters()`: `courseid` (PARAM_INT), `name` (PARAM_TEXT), `intro` (PARAM_RAW, VALUE_DEFAULT ''), `section` (PARAM_INT, VALUE_DEFAULT 1), `questionids` (`external_multiple_structure(external_value(PARAM_INT), VALUE_DEFAULT, [])`), `maxgrade` (PARAM_FLOAT, VALUE_DEFAULT 10.0).
     - `execute_returns()`: `success` (PARAM_BOOL), `quizid` (PARAM_INT), `cmid` (PARAM_INT), `url` (PARAM_URL), `addedcount` (PARAM_INT), `warnings` (external_warnings).
@@ -27,21 +27,21 @@
       7. `\mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades();` затем `$quiz = $DB->get_record('quiz', ['id'=>$quizid]); $quiz->cmid=$cmid; quiz_grade_item_update($quiz);`
       8. `$url = new \moodle_url('/mod/quiz/view.php', ['id'=>$cmid]);` → вернуть `['success'=>true,'quizid'=>$quizid,'cmid'=>$cmid,'url'=>$url->out(false),'addedcount'=>$addedcount,'warnings'=>[]]`.
     - Приватный `failure(string $code, string $item, string $message): array` (аналог `import_xml`).
-    - Строки в `lang/en/local_mcpquiz.php`: `createquizerror_courseinvalid`, `createquizerror_db`, `createquizerror_unknown`, `createquiz_error_questionadd` и т.п.
+    - Строки в `lang/en/local_mcp.php`: `createquizerror_courseinvalid`, `createquizerror_db`, `createquizerror_unknown`, `createquiz_error_questionadd` и т.п.
   - **Проверка:** `php -l` по обоим файлам.
 
-- [x] **Шаг 3:** Зарегистрировать WS `local_mcpquiz_create_quiz` + bump версии.
-  - **Файлы:** `moodle-code/public/local/mcpquiz/db/services.php`, `moodle-code/public/local/mcpquiz/version.php`
+- [x] **Шаг 3:** Зарегистрировать WS `local_mcp_create_quiz` + bump версии.
+  - **Файлы:** `moodle-code/public/local/mcp/db/services.php`, `moodle-code/public/local/mcp/version.php`
   - **Контракт:**
-    - В `$functions` добавить `'local_mcpquiz_create_quiz' => ['classname' => \local_mcpquiz\external\create_quiz::class, 'methodname' => 'execute', 'classpath' => '', 'description' => 'Create a Quiz activity and add questions to it.', 'type' => 'write', 'capabilities' => 'moodle/course:manageactivities,mod/quiz:addinstance', 'ajax' => false]`.
-    - В `$services['mcpquiz']['functions']` добавить `'local_mcpquiz_create_quiz'`.
+    - В `$functions` добавить `'local_mcp_create_quiz' => ['classname' => \local_mcp\external\create_quiz::class, 'methodname' => 'execute', 'classpath' => '', 'description' => 'Create a Quiz activity and add questions to it.', 'type' => 'write', 'capabilities' => 'moodle/course:manageactivities,mod/quiz:addinstance', 'ajax' => false]`.
+    - В `$services['mcp']['functions']` добавить `'local_mcp_create_quiz'`.
     - Поднять `$plugin->version` (напр. `2026121002`).
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` затем `... purge_caches.php`, затем `curl -s "http://localhost:8080/webservice/rest/server.php?wstoken=$TOKEN&wsfunction=local_mcpquiz_create_quiz&moodlewsrestformat=json" -d "courseid=2&name=Test+Quiz&section=1&questionids[0]=1&maxgrade=10.0"` → `{"success":true,"quizid":…,"cmid":…,"url":"…","addedcount":…}`.
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` затем `... purge_caches.php`, затем `curl -s "http://localhost:8080/webservice/rest/server.php?wstoken=$TOKEN&wsfunction=local_mcp_create_quiz&moodlewsrestformat=json" -d "courseid=2&name=Test+Quiz&section=1&questionids[0]=1&maxgrade=10.0"` → `{"success":true,"quizid":…,"cmid":…,"url":"…","addedcount":…}`.
 
 - [x] **Шаг 4:** Метод `create_quiz` в `MoodleClient` + типы.
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py`
   - **Контракт:**
-    - `WS_FUNCTION_CREATE_QUIZ = "local_mcpquiz_create_quiz"`.
+    - `WS_FUNCTION_CREATE_QUIZ = "local_mcp_create_quiz"`.
     - `class CreateQuizResult(TypedDict): success: Literal[True]; quizid: int; cmid: int; url: str; addedcount: int; warnings: NotRequired[list[object]]`.
     - В `ImportResult` добавить `questionids: NotRequired[list[int]]`.
     - `def create_quiz(self, courseid: int, name: str, intro: str = "", section: int = 1, questionids: list[int] | None = None, maxgrade: float = 10.0) -> CreateQuizResult:` — собирает `payload` с `wsfunction=WS_FUNCTION_CREATE_QUIZ`, `courseid/name/intro/section/maxgrade` и `for idx, qid in enumerate(questionids or []): payload[f"questionids[{idx}]"] = qid`; та же схема обработки ошибок, что в `import_quiz_xml` (validate_config → post → HTTP-check → json → exception/errorcode → success).
@@ -59,7 +59,7 @@
 - [x] **Шаг 6:** Тесты `create_quiz` и `questionids` в `pytest`.
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py`
   - **Контракт (MockTransport, без сети):**
-    - `test_create_quiz_success`: handler проверяет `wsfunction == "local_mcpquiz_create_quiz"`, `courseid == "2"`, `name`, `questionids[0] == "7"`, `questionids[1] == "8"`, `maxgrade == "10.0"`; возвращает `{"success": True, "quizid": 5, "cmid": 9, "url": "http://moodle.test/mod/quiz/view.php?id=9", "addedcount": 2}`.
+    - `test_create_quiz_success`: handler проверяет `wsfunction == "local_mcp_create_quiz"`, `courseid == "2"`, `name`, `questionids[0] == "7"`, `questionids[1] == "8"`, `maxgrade == "10.0"`; возвращает `{"success": True, "quizid": 5, "cmid": 9, "url": "http://moodle.test/mod/quiz/view.php?id=9", "addedcount": 2}`.
     - `test_create_quiz_empty_questionids`: в форме нет ключей `questionids[`….
     - `test_create_quiz_invalid_name` / `test_create_quiz_non_int_questionid`: structured `ToolFailure`.
     - `test_import_result_includes_questionids`: `_import_quiz_xml_impl` пробрасывает `questionids` из ответа WS.

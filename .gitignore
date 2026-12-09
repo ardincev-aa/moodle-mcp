@@ -12,4 +12,4 @@ moodle-code/*
 moodle-code/public/*
 !moodle-code/public/local/
 moodle-code/public/local/*
-!moodle-code/public/local/mcpquiz/
+!moodle-code/public/local/mcp/

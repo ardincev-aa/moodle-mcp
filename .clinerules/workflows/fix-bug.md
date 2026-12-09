@@ -12,6 +12,6 @@
 2. Сформулируй в 2–3 предложениях корневую причину бага до редактирования файлов.
 3. Внеси минимальное точечное исправление, не затрагивая несвязанный код.
 4. Запусти проверку воспроизведения:
-   - Для PHP: `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcpquiz/tests/external_test.php`
+   - Для PHP: `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
    - Для Python: `cd mcp-server && uv run ruff check . && uv run pytest`
 5. Если баг связан с неочевидным поведением Moodle 5.1 или MCP, добавь краткую заметку в `.clinerules/moodle-api-notes.md`.

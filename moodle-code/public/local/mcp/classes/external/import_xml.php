@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
-namespace local_mcpquiz\external;
+namespace local_mcp\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
@@ -37,7 +37,7 @@ require_once($CFG->dirroot . '/question/format/xml/format.php');
  * system question bank (mod_qbank) of the given course, which is created on
  * demand. Direct SQL access to mdl_question* tables is avoided entirely.
  *
- * @package    local_mcpquiz
+ * @package    local_mcp
  * @copyright  2026 onwards
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -89,7 +89,7 @@ class import_xml extends external_api {
         ]);
         $xmlcontent = trim($xmlcontent);
         if ($xmlcontent === '') {
-            return self::failure('emptyxml', 'xmlcontent', get_string('importerror_emptyxml', 'local_mcpquiz'));
+            return self::failure('emptyxml', 'xmlcontent', get_string('importerror_emptyxml', 'local_mcp'));
         }
 
         // Well-formedness check so broken XML is reported as a warning, not an exception.
@@ -108,15 +108,15 @@ class import_xml extends external_api {
             $course = get_course($courseid);
         } catch (\dml_missing_record_exception $e) {
             // Course does not exist: report it as an invalid course, not a database error.
-            error_log('MCPQuizImport course not found: ' . $e->getMessage());
-            return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcpquiz'));
+            error_log('MCPImport course not found: ' . $e->getMessage());
+            return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcp'));
         } catch (\dml_exception $e) {
-            error_log('MCPQuizImport course lookup DB failure: ' . $e->getMessage());
-            return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcpquiz'));
+            error_log('MCPImport course lookup DB failure: ' . $e->getMessage());
+            return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Moodle's own exceptions carry safe, user-facing messages.
-            error_log('MCPQuizImport course resolution failure: ' . $e->getMessage());
-            return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcpquiz'));
+            error_log('MCPImport course resolution failure: ' . $e->getMessage());
+            return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcp'));
         }
 
         // Resolve the system question bank (mod_qbank) module context BEFORE any permission check,
@@ -124,14 +124,14 @@ class import_xml extends external_api {
         try {
             $cm = question_bank_helper::get_default_open_instance_system_type($course, true);
         } catch (\dml_exception $e) {
-            error_log('MCPQuizImport bank lookup DB failure: ' . $e->getMessage());
-            return self::failure('importfailed', 'questionbank', get_string('importerror_db', 'local_mcpquiz'));
+            error_log('MCPImport bank lookup DB failure: ' . $e->getMessage());
+            return self::failure('importfailed', 'questionbank', get_string('importerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
-            error_log('MCPQuizImport bank resolution failure: ' . $e->getMessage());
-            return self::failure('nobankfound', 'questionbank', get_string('importerror_nobankfound', 'local_mcpquiz'));
+            error_log('MCPImport bank resolution failure: ' . $e->getMessage());
+            return self::failure('nobankfound', 'questionbank', get_string('importerror_nobankfound', 'local_mcp'));
         }
         if ($cm === null) {
-            return self::failure('nobankfound', 'questionbank', get_string('importerror_nobankfound', 'local_mcpquiz'));
+            return self::failure('nobankfound', 'questionbank', get_string('importerror_nobankfound', 'local_mcp'));
         }
         $modulecontext = \context_module::instance($cm->id);
         self::validate_context($modulecontext);
@@ -141,11 +141,11 @@ class import_xml extends external_api {
             return self::import_questions($course, $cm, $xmlcontent, (string) $categoryname);
         } catch (\dml_exception $e) {
             // Database failures may contain SQL and data: log the details, expose only a generic message.
-            error_log('MCPQuizImport DB failure during import: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
-            return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcpquiz'));
+            error_log('MCPImport DB failure during import: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+            return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Moodle exceptions carry sanitized, user-facing messages.
-            error_log('MCPQuizImport failure: ' . get_class($e) . ': "' . $e->getMessage()
+            error_log('MCPImport failure: ' . get_class($e) . ': "' . $e->getMessage()
                 . '" @ ' . $e->getFile() . ':' . $e->getLine());
             return self::failure('importfailed', 'course', $e->getMessage());
         }
@@ -168,7 +168,7 @@ class import_xml extends external_api {
         // <question type="category"> element in the import file.
         $category = question_get_default_category($context->id, true);
         if (!$category) {
-            return self::failure('nocategory', 'categoryname', get_string('importerror_nocategory', 'local_mcpquiz'));
+            return self::failure('nocategory', 'categoryname', get_string('importerror_nocategory', 'local_mcp'));
         }
 
         $categoryname = trim($categoryname);
@@ -178,7 +178,7 @@ class import_xml extends external_api {
             $xdom = new \DOMDocument('1.0', 'UTF-8');
             $previouserrors = libxml_use_internal_errors(true);
             if (!$xdom->loadXML($xmlcontent)) {
-                return self::failure('invalidxml', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
+                return self::failure('invalidxml', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcp'));
             }
 
             $root = $xdom->documentElement;
@@ -205,7 +205,7 @@ class import_xml extends external_api {
                     }
                 } catch (\DOMException $e) {
                     // Fallback for edge cases where DOM manipulation fails.
-                    throw new \moodle_exception('domerror', 'local_mcpquiz');
+                    throw new \moodle_exception('domerror', 'local_mcp');
                 }
             }
 
@@ -283,7 +283,7 @@ class import_xml extends external_api {
                 $warnings[] = [
                     'warningcode' => 'duplicatequestionsskipped',
                     'item' => 'xmlcontent',
-                    'message' => get_string('import_warning_dupnames', 'local_mcpquiz', (object) [
+                    'message' => get_string('import_warning_dupnames', 'local_mcp', (object) [
                         'count' => $duplicateskipped,
                         'skipped' => implode('; ', $names),
                     ]),
@@ -304,7 +304,7 @@ class import_xml extends external_api {
                     ];
                 }
                 // No real question nodes at all: only category elements or an empty <quiz>.
-                return self::failure('noquestions', 'xmlcontent', get_string('importerror_noquestions', 'local_mcpquiz'));
+                return self::failure('noquestions', 'xmlcontent', get_string('importerror_noquestions', 'local_mcp'));
             }
 
             $xmlcontent = (string) $xdom->saveXML();
@@ -317,9 +317,9 @@ class import_xml extends external_api {
 
         // Persist the XML in a temporary request directory and let qformat_xml read it from disk.
         $tmpdir = make_request_directory();
-        $tmpfile = $tmpdir . '/mcpquiz_questions_' . uniqid() . '.xml';
+        $tmpfile = $tmpdir . '/mcp_questions_' . uniqid() . '.xml';
         if (file_put_contents($tmpfile, $xmlcontent) === false) {
-            return self::failure('cannotwritetmp', 'xmlcontent', get_string('importerror_cannotwritetmp', 'local_mcpquiz'));
+            return self::failure('cannotwritetmp', 'xmlcontent', get_string('importerror_cannotwritetmp', 'local_mcp'));
         }
 
         try {
@@ -329,14 +329,14 @@ class import_xml extends external_api {
             $qformat->setCategory($category);
             $qformat->setContexts([$context]);
             $qformat->setFilename($tmpfile);
-            $qformat->setRealfilename('mcpquiz_questions.xml');
+            $qformat->setRealfilename('mcp_questions.xml');
             $qformat->set_display_progress(false); // No echo output in web service context.
             $qformat->setCatfromfile(true);    // Use <question type="category"> elements from the file, if any.
             $qformat->setContextfromfile(0);  // Context is fixed to the course bank.
             $qformat->setStoponerror(false);  // Import as many questions as possible, report errors as warnings.
 
             if (!$qformat->importpreprocess()) {
-                return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
+                return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcp'));
             }
 
             // The format echoes notifications on errors; keep them out of the response body
@@ -354,7 +354,7 @@ class import_xml extends external_api {
             }
 
             if (!$qformat->importpostprocess()) {
-                return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
+                return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcp'));
             }
 
             // Warnings collected during normalisation/dedup (variable $warnings) are kept below.

@@ -9,7 +9,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['pluginname'] = 'MCP Quiz Importer';
-$string['mcpquiz/import_xml_desc'] = 'Import quiz questions from Moodle XML format via MCP web service.';
+$string['mcp/import_xml_desc'] = 'Import quiz questions from Moodle XML format via MCP web service.';
 $string['importerror_emptyxml'] = 'The provided XML content is empty.';
 $string['importerror_nobankfound'] = 'Could not create or locate the system question bank of the course.';
 $string['importerror_nocategory'] = 'The target question category could not be found or created.';
@@ -26,4 +26,4 @@ $string['createquizerror_emptyname'] = 'The quiz name cannot be empty.';
 $string['createquizerror_unknown'] = 'An unexpected error prevented the quiz from being created. Check the server logs for details.';
 $string['createquizerror_questionadd'] = 'Question could not be attached to the new quiz because it no longer exists or cannot be used in a quiz (for example, a random question without content).';
 
-$string['privacy:metadata'] = 'The local_mcpquiz plugin only imports question content into the course question bank and does not store any personal data itself.';
+$string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';

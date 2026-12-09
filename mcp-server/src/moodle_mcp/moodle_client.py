@@ -1,7 +1,7 @@
 """HTTP-клиент Moodle REST Web Service для импорта вопросов.
 
-Использует WS-функцию ``local_mcpquiz_import_xml`` локального плагина
-``mcpquiz`` (см. ``db/services.php``). Конфигурация берётся только из
+Использует WS-функцию ``local_mcp_import_xml`` локального плагина
+``mcp`` (см. ``db/services.php``). Конфигурация берётся только из
 окружения / файла ``.env`` через pydantic-settings; токены в коде не
 захардкожены.
 
@@ -17,8 +17,8 @@ from urllib.parse import urlparse
 import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-WS_FUNCTION = "local_mcpquiz_import_xml"
-WS_FUNCTION_CREATE_QUIZ = "local_mcpquiz_create_quiz"
+WS_FUNCTION = "local_mcp_import_xml"
+WS_FUNCTION_CREATE_QUIZ = "local_mcp_create_quiz"
 
 # Путь к .env разрешается от файла модуля (mcp-server/.env), а не от текущей
 # рабочей директории — настройки находятся при запуске из любого места.
@@ -55,8 +55,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
 
     moodle_url: str = ""  # например http://localhost:8080
-    moodle_token: str = ""  # перманентный токен сервиса mcpquiz
-    moodle_service: str = "mcpquiz"  # shortname сервиса (для справочных сообщений)
+    moodle_token: str = ""  # перманентный токен сервиса mcp
+    moodle_service: str = "mcp"  # shortname сервиса (для справочных сообщений)
 
     lmstudio_url: str = "http://localhost:1234/v1"  # OpenAI-compatible endpoint LM Studio
     lmstudio_model: str = ""  # идентификатор загруженной модели в LM Studio
@@ -82,7 +82,7 @@ class Settings(BaseSettings):
 
 
 class ImportResult(TypedDict):
-    """Успешный ответ WS ``local_mcpquiz_import_xml`` (данные с success=true)."""
+    """Успешный ответ WS ``local_mcp_import_xml`` (данные с success=true)."""
 
     success: Literal[True]
     imported: NotRequired[int]
@@ -93,7 +93,7 @@ class ImportResult(TypedDict):
 
 
 class CreateQuizResult(TypedDict):
-    """Успешный ответ WS ``local_mcpquiz_create_quiz`` (данные с success=true)."""
+    """Успешный ответ WS ``local_mcp_create_quiz`` (данные с success=true)."""
 
     success: Literal[True]
     quizid: int

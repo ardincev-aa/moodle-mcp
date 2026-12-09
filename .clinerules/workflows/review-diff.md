@@ -1,6 +1,6 @@
 Выполни `git status --short` и `git --no-pager diff -- . ":!TASKS.md"`, затем проверь все текущие незакоммиченные изменения на соответствие `AGENTS.md`:
 
-- **PHP-плагин (`moodle-code/public/local/mcpquiz/`):** наличие `defined('MOODLE_INTERNAL') || die();`, использование `core_external\external_api` и `qformat_xml` (без прямых SQL-запросов в `mdl_question*`), отсутствие хардкода токенов/паролей.
+- **PHP-плагин (`moodle-code/public/local/mcp/`):** наличие `defined('MOODLE_INTERNAL') || die();`, использование `core_external\external_api` и `qformat_xml` (без прямых SQL-запросов в `mdl_question*`), отсутствие хардкода токенов/паролей.
 - **Python MCP-сервер (`mcp-server/`):** строгие type hints (нет `Any`), нет подавления ошибок через голый `try/except`, валидация XML, конфиги через `pydantic-settings` / `os.environ`.
 - **Безопасность и тесты:** нет захардкоженных секретов, для новых инструментов MCP есть тесты `pytest` с моками `httpx`.
 

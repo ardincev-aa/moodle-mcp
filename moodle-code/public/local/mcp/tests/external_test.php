@@ -14,19 +14,19 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://gnu.org>.
 
-namespace local_mcpquiz;
+namespace local_mcp;
 
 use core_external\external_api;
 use core_external\tests\externallib_testcase;
-use local_mcpquiz\external\create_quiz;
-use local_mcpquiz\external\import_xml;
+use local_mcp\external\create_quiz;
+use local_mcp\external\import_xml;
 
 defined('MOODLE_INTERNAL') || die();
 
 /**
- * Integration tests for local_mcpquiz external web services.
+ * Integration tests for local_mcp external web services.
  *
- * @package    local_mcpquiz
+ * @package    local_mcp
  * @category   test
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(import_xml::class)]

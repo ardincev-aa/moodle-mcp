@@ -3,9 +3,9 @@
 Проведи глубокий независимый аудит кодовой базы проекта **Moodle MCP Quiz Generator**.
 
 ## Ограничение области (Защита контекста)
-- **СТРОГО ЗАПРЕЩЕНО** читать файлы ядра Moodle в `moodle-code/` за пределами `moodle-code/public/local/mcpquiz/`.
+- **СТРОГО ЗАПРЕЩЕНО** читать файлы ядра Moodle в `moodle-code/` за пределами `moodle-code/public/local/mcp/`.
 - Анализируй только:
-  1. `moodle-code/public/local/mcpquiz/` (весь код плагина и `tests/`)
+  1. `moodle-code/public/local/mcp/` (весь код плагина и `tests/`)
   2. `mcp-server/` (исключая `.venv`, `__pycache__`, `.pytest_cache`)
   3. `AGENTS.md`, `.clinerules/`, `README.md`, `docs/`
 
@@ -19,7 +19,7 @@
    - Обработка таймаутов, сетевых ошибок `httpx` (LM Studio и Moodle REST API) и некорректного XML.
    - Актуальность зависимостей в `pyproject.toml`.
 3. **Покрытие тестами (Обязательный прогон):**
-   - Запусти `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcpquiz/tests/external_test.php` и `cd mcp-server && uv run pytest`.
+   - Запусти `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php` и `cd mcp-server && uv run pytest`.
    - Проверь, что все публичные веб-сервисы и MCP-инструменты покрыты тестами (успешные сценарии, права доступа, ошибки валидации).
 4. **Согласованность и документация:**
    - Совпадение имен параметров и типов между Python-клиентом и PHP `external_function_parameters`.

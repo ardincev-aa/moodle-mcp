@@ -18,7 +18,7 @@
             +---------------------------+                                   +---------------------------+
 
             |        LM Studio          |                                   |       Moodle 5.1.10       |
-            |  (qwen4-35b-a3b@iq2_s)    |                                   |   local_mcpquiz plugin    |
+            |  (qwen4-35b-a3b@iq2_s)    |                                   |   local_mcp plugin        |
             +---------------------------+                                   +-------------+-------------+
                                                                                           |
                                                                             +-------------v-------------+
@@ -42,12 +42,12 @@
    - **Механизм:** парсинг через стандартный `xml.etree.ElementTree`, проверка наличия корневого тега `<quiz>`, непустого списка `<question>` и базовых дочерних узлов (`<name>`, `<questiontext>`).
 3. **`import_quiz_xml`**
    - **Назначение:** отправка проверенного XML в Moodle.
-   - **Механизм:** `POST`-запрос к `/webservice/rest/server.php` с параметрами `wsfunction=local_mcpquiz_import_xml`, `moodlewsrestformat=json`, `courseid`, `xmlcontent`, `categoryname`.
+   - **Механизм:** `POST`-запрос к `/webservice/rest/server.php` с параметрами `wsfunction=local_mcp_import_xml`, `moodlewsrestformat=json`, `courseid`, `xmlcontent`, `categoryname`.
 
 ---
 
-### 2.2. Локальный плагин Moodle (`moodle-code/public/local/mcpquiz/`)
-Плагин реализует внешний веб-сервис `local_mcpquiz_import_xml` (объединенный в сервис `mcpquiz`).
+### 2.2. Локальный плагин Moodle (`moodle-code/public/local/mcp/`)
+Плагин реализует внешний веб-сервис `local_mcp_import_xml` (объединенный в сервис `mcp`).
 
 **Ключевые особенности реализации под Moodle 5.1:**
 1. **Работа с банком вопросов (`mod_qbank` и `CONTEXT_MODULE`):**
@@ -64,7 +64,7 @@
 5. **Privacy API (GDPR):**
    - Реализован `classes/privacy/provider.php` (`null_provider`), подтверждающий, что плагин не хранит персональные данные пользователей в собственных таблицах.
 
-## 3. Схема данных веб-сервиса `local_mcpquiz_import_xml`
+## 3. Схема данных веб-сервиса `local_mcp_import_xml`
 
 | Параметр / Поле | Направление | Тип | Описание |
 |---|---|---|---|
@@ -78,7 +78,7 @@
 | `questionids` | Response | `PARAM_INT[]` | ID импортированных (или найденных) вопросов |
 | `warnings` | Response | `external_warnings` | Список предупреждений |
 
-### 2.3. Автосоздание элемента «Тест» (`local_mcpquiz_create_quiz`)
+### 2.3. Автосоздание элемента «Тест» (`local_mcp_create_quiz`)
 - **MCP-инструмент `create_quiz`:** принимает `courseid`, `name`, `intro`, `section`, `questionids` (из ответа `import_quiz_xml`) и `maxgrade`.
 - **Веб-сервис Moodle (`classes/external/create_quiz.php`):**
   1. Проверяет права `moodle/course:manageactivities` и `mod/quiz:addinstance` на целевом курсе.

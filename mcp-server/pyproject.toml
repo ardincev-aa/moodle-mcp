@@ -1,7 +1,7 @@
 [project]
 name = "moodle-mcp"
 version = "0.1.0"
-description = "MCP server for generating and importing Moodle quizzes via local_mcpquiz WS API and LM Studio"
+description = "MCP server for generating and importing Moodle quizzes via local_mcp WS API and LM Studio"
 requires-python = ">=3.11"
 dependencies = [
     "mcp[cli]>=2.3",

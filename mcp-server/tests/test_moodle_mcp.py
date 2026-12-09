@@ -48,7 +48,7 @@ def make_settings(**overrides: str) -> Settings:
     base = {
         "moodle_url": "http://moodle.test",
         "moodle_token": "test-token",
-        "moodle_service": "mcpquiz",
+        "moodle_service": "mcp",
         "lmstudio_url": "http://llm.test/v1",
         "lmstudio_model": "local-test-model",
     }
@@ -219,7 +219,7 @@ def test_import_success() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
         assert request.url.path == "/webservice/rest/server.php"
-        assert form["wsfunction"] == "local_mcpquiz_import_xml"
+        assert form["wsfunction"] == "local_mcp_import_xml"
         assert form["courseid"] == "2"
         assert "<quiz>" in form["xmlcontent"]
         return httpx.Response(200, json={
@@ -345,7 +345,7 @@ def test_create_quiz_success() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
         assert request.url.path == "/webservice/rest/server.php"
-        assert form["wsfunction"] == "local_mcpquiz_create_quiz"
+        assert form["wsfunction"] == "local_mcp_create_quiz"
         assert form["courseid"] == "2"
         assert form["name"] == "Контрольная"
         # Массив кодируется индексным синтаксисом questionids[idx].

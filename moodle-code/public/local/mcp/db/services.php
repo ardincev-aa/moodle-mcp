@@ -15,9 +15,9 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Web service definitions for local_mcpquiz.
+ * Web service definitions for local_mcp.
  *
- * @package    local_mcpquiz
+ * @package    local_mcp
  * @copyright  2026 onwards
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $functions = [
-    'local_mcpquiz_import_xml' => [
-        'classname'     => \local_mcpquiz\external\import_xml::class,
+    'local_mcp_import_xml' => [
+        'classname'     => \local_mcp\external\import_xml::class,
         'methodname'    => 'execute',
         'classpath'     => '',
         'description'   => 'Import quiz questions from Moodle XML format into the course question bank.',
@@ -34,8 +34,8 @@ $functions = [
         'capabilities'  => 'moodle/question:add',
         'ajax'          => false,
     ],
-    'local_mcpquiz_create_quiz' => [
-        'classname'     => \local_mcpquiz\external\create_quiz::class,
+    'local_mcp_create_quiz' => [
+        'classname'     => \local_mcp\external\create_quiz::class,
         'methodname'    => 'execute',
         'classpath'     => '',
         'description'   => 'Create a Quiz activity in the course and attach existing questions to it.',
@@ -46,11 +46,11 @@ $functions = [
 ];
 
 $services = [
-    'mcpquiz' => [
-        'functions'       => ['local_mcpquiz_import_xml', 'local_mcpquiz_create_quiz'],
+    'mcp' => [
+        'functions'       => ['local_mcp_import_xml', 'local_mcp_create_quiz'],
         'restrictedusers' => 0,
         'enabled'         => 1,
         // Tokens for this service are scoped to the course context by default.
-        'shortname'       => 'mcpquiz',
+        'shortname'       => 'mcp',
     ],
 ];
