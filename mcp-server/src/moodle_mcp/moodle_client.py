@@ -18,6 +18,7 @@ import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 WS_FUNCTION = "local_mcpquiz_import_xml"
+WS_FUNCTION_CREATE_QUIZ = "local_mcpquiz_create_quiz"
 
 # Путь к .env разрешается от файла модуля (mcp-server/.env), а не от текущей
 # рабочей директории — настройки находятся при запуске из любого места.
@@ -86,7 +87,19 @@ class ImportResult(TypedDict):
     success: Literal[True]
     imported: NotRequired[int]
     categoryid: NotRequired[int]
+    questionids: NotRequired[list[int]]
     warnings: NotRequired[list[str]]
+
+
+class CreateQuizResult(TypedDict):
+    """Успешный ответ WS ``local_mcpquiz_create_quiz`` (данные с success=true)."""
+
+    success: Literal[True]
+    quizid: int
+    cmid: int
+    url: str
+    addedcount: int
+    warnings: NotRequired[list[object]]
 
 
 def build_client(
@@ -135,7 +148,7 @@ class MoodleClient:
             categoryname: необязательная категория внутри банка курса.
 
         Returns:
-            Dict от WS: ``{success, imported, categoryid, warnings}``.
+            Dict от WS: ``{success, imported, categoryid, questionids, warnings}``.
 
         Raises:
             MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
@@ -144,21 +157,87 @@ class MoodleClient:
             MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
                 импорт завершился с ``success=false``.
         """
-        settings = self._settings
-        settings.validate_config()
-
-        url = settings.moodle_url.rstrip("/") + "/webservice/rest/server.php"
         payload = {
-            "wstoken": settings.moodle_token,
-            "wsfunction": WS_FUNCTION,
-            "moodlewsrestformat": "json",
             "courseid": courseid,
             "xmlcontent": xmlcontent,
             "categoryname": categoryname,
         }
+        return self._post_ws(WS_FUNCTION, payload, failure_detail="Импорт вопросов не выполнен")
+
+    def create_quiz(
+        self,
+        courseid: int,
+        name: str,
+        intro: str = "",
+        section: int = 1,
+        questionids: list[int] | None = None,
+        maxgrade: float = 10.0,
+    ) -> CreateQuizResult:
+        """Создать тест (mod_quiz) в курсе и добавить к нему вопросы.
+
+        Args:
+            courseid: ID курса-приёмника.
+            name: название теста.
+            intro: необязательное описание (HTML).
+            section: номер секции курса для размещения activity.
+            questionids: список ID вопросов банка вопросов курса.
+            maxgrade: максимальный балл теста.
+
+        Returns:
+            Dict от WS: ``{success, quizid, cmid, url, addedcount, warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                создание теста завершилось с ``success=false``.
+        """
+        # REST-сервис кодирует массив элементов формы индексным синтаксисом.
+        payload: dict[str, object] = {
+            "courseid": courseid,
+            "name": name,
+            "intro": intro,
+            "section": section,
+            "maxgrade": maxgrade,
+        }
+        for idx, qid in enumerate(questionids or []):
+            payload[f"questionids[{idx}]"] = qid
+
+        return self._post_ws(
+            WS_FUNCTION_CREATE_QUIZ,
+            payload,
+            failure_detail="Создание теста не выполнено",
+        )
+
+    def _post_ws(self, wsfunction: str, payload: dict[str, object], *, failure_detail: str) -> dict:
+        """Отправить POST-запрос к Moodle REST WS и разобрать ответ.
+
+        Общая обработка ошибок для всех WS-функций клиента: валидация
+        конфигурации → POST → HTTP-check → JSON-парсинг → exception/errorcode
+        → success.
+
+        Args:
+            wsfunction: имя WS-функции (для ``wsfunction`` и сообщений об ошибках).
+            payload: параметры запроса без ``wstoken``/``moodlewsrestformat``.
+            failure_detail: префикс сообщения при ответе ``success=false``.
+
+        Returns:
+            Распарсенный JSON-ответ WS (словарь с данными успеха).
+        """
+        settings = self._settings
+        settings.validate_config()
+
+        url = settings.moodle_url.rstrip("/") + "/webservice/rest/server.php"
+        request_data = {
+            "wstoken": settings.moodle_token,
+            "wsfunction": wsfunction,
+            "moodlewsrestformat": "json",
+            **payload,
+        }
 
         try:
-            response = self._client.post(url, data=payload)
+            response = self._client.post(url, data=request_data)
         except httpx.HTTPError as exc:
             raise MoodleConnectionError(
                 f"Не удалось выполнить запрос к {url}: {exc.__class__.__name__}"
@@ -167,7 +246,7 @@ class MoodleClient:
         if response.status_code >= 400:
             snippet = response.text[:300]
             raise MoodleHTTPError(
-                f"Moodle вернул HTTP {response.status_code} для {WS_FUNCTION}: {snippet}",
+                f"Moodle вернул HTTP {response.status_code} для {wsfunction}: {snippet}",
                 status_code=response.status_code,
             )
 
@@ -189,6 +268,6 @@ class MoodleClient:
         if not data.get("success"):
             warnings = data.get("warnings") or []
             detail = "; ".join(str(w) for w in warnings[:5]) or "сервер не вернул success=true"
-            raise MoodleApiError(f"Импорт вопросов не выполнен: {detail}")
+            raise MoodleApiError(f"{failure_detail}: {detail}")
 
         return data

@@ -38,7 +38,7 @@
     - Поднять `$plugin->version` (напр. `2026121002`).
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` затем `... purge_caches.php`, затем `curl -s "http://localhost:8080/webservice/rest/server.php?wstoken=$TOKEN&wsfunction=local_mcpquiz_create_quiz&moodlewsrestformat=json" -d "courseid=2&name=Test+Quiz&section=1&questionids[0]=1&maxgrade=10.0"` → `{"success":true,"quizid":…,"cmid":…,"url":"…","addedcount":…}`.
 
-- [ ] **Шаг 4:** Метод `create_quiz` в `MoodleClient` + типы.
+- [x] **Шаг 4:** Метод `create_quiz` в `MoodleClient` + типы.
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py`
   - **Контракт:**
     - `WS_FUNCTION_CREATE_QUIZ = "local_mcpquiz_create_quiz"`.
