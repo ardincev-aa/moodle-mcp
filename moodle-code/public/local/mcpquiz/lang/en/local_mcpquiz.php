@@ -15,5 +15,6 @@ $string['importerror_nobankfound'] = 'Could not create or locate the system ques
 $string['importerror_nocategory'] = 'The target question category could not be found or created.';
 $string['importerror_cannotwritetmp'] = 'Could not write the temporary XML file on the server.';
 $string['importerror_invalidfile'] = 'The provided content is not valid Moodle question XML.';
+$string['import_warning_dupnames'] = 'Skipped {$a->count} duplicate question(s): a question with the same name already exists in the target category. Existing questions are never overwritten or duplicated. Skipped names: {$a->skipped}';
 
 $string['privacy:metadata'] = 'The local_mcpquiz plugin only imports question content into the course question bank and does not store any personal data itself.';

@@ -58,6 +58,7 @@ class import_xml extends external_api {
         return new external_single_structure([
             'success' => new external_value(PARAM_BOOL, 'Whether the import completed without errors'),
             'imported' => new external_value(PARAM_INT, 'Number of questions imported'),
+            'skipped' => new external_value(PARAM_INT, 'Number of duplicate questions skipped (already present by name)'),
             'categoryid' => new external_value(PARAM_INT, 'ID of the question category questions were imported into'),
             'warnings' => new external_warnings(),
         ]);
@@ -69,17 +70,16 @@ class import_xml extends external_api {
      * @param int $courseid Course ID.
      * @param string $xmlcontent Raw Moodle XML content to import.
      * @param string $categoryname Optional target category name inside the bank.
-     * @return array {success, imported, categoryid, warnings}
+     * @return array {success, imported, skipped, categoryid, warnings}
      */
     public static function execute(int $courseid, string $xmlcontent, string $categoryname = ''): array {
-        self::validate_parameters(self::execute_parameters(), [
-            'courseid' => $courseid,
-            'xmlcontent' => $xmlcontent,
-            'categoryname' => $categoryname,
-        ]);
+        global $DB;
 
-        // Basic content sanity: empty input is rejected before any side effects.
-        $xmlcontent = trim($xmlcontent);
+        self::validate_parameters(self::execute_parameters(), [
+            'courseid' => (int) $courseid,
+            'xmlcontent' => is_string($xmlcontent) ? trim((string) $xmlcontent) : '',
+            'categoryname' => is_string($categoryname) ? trim((string) $categoryname) : '',
+        ]);
         if ($xmlcontent === '') {
             return self::failure('emptyxml', 'xmlcontent', get_string('importerror_emptyxml', 'local_mcpquiz'));
         }
@@ -101,9 +101,11 @@ class import_xml extends external_api {
         require_capability('moodle/question:add', $context);
 
         try {
-            return self::import_questions($course, $xmlcontent, $categoryname);
-        } catch (\Exception $e) {
-            // Any unexpected failure (bank creation rights, DB issues) is a controlled result.
+            return self::import_questions($course, $xmlcontent, (string) $categoryname);
+        } catch (\Throwable $e) {
+            // Log full trace for debugging PHP 8 TypeErrors and other unexpected errors.
+            error_log('MCPQuizImport failure: ' . get_class($e) . ': "' . $e->getMessage()
+                . '" @ ' . $e->getFile() . ':' . $e->getLine() . "\n" . $e->getTraceAsString());
             return self::failure('importfailed', 'course', $e->getMessage());
         }
     }
@@ -131,48 +133,155 @@ class import_xml extends external_api {
             return self::failure('nocategory', 'categoryname', get_string('importerror_nocategory', 'local_mcpquiz'));
         }
 
-        // When the caller provided a category name and the file does not carry its own
-        // <question type="category"> element, prepend one. Category resolution/creation is then
-        // handled by qformat_default::create_category_path(), which applies context permissions
-        // (moodle/question:managecategory) and fires question_category_created events - no direct
-        // DB writes needed here. The file keeps full control when it defines categories itself.
         $categoryname = trim($categoryname);
-        if ($categoryname !== '' && !self::xml_has_category_element($xmlcontent)) {
-            try {
-                $xdom = new \DOMDocument('1.0', 'UTF-8');
-                $previouserrors = libxml_use_internal_errors(true);
-                if (!$xdom->loadXML($xmlcontent)) {
-                    return self::failure('invalidxml', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
+        $droppedcategories = 0;
+
+        try {
+            $xdom = new \DOMDocument('1.0', 'UTF-8');
+            $previouserrors = libxml_use_internal_errors(true);
+            if (!$xdom->loadXML($xmlcontent)) {
+                return self::failure('invalidxml', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
+            }
+
+            $root = $xdom->documentElement;
+            $catnodes = iterator_to_array(self::get_category_elements($xdom), false);
+            if ($categoryname !== '') {
+                // The caller-provided name always wins: drop any category element the file carries and
+                // prepend exactly one node with the requested name. create_category_path() then resolves/
+                // creates it under the bank context - permissions and events included, no direct DB writes.
+                foreach ($catnodes as $catnode) {
+                    $root->removeChild($catnode);
+                    $droppedcategories++;
                 }
 
-                // A plain "top > sub" style name becomes a nested path; qformat_default splits on '/'.
-                $catquestion = $xdom->createElement('question');
-                $catquestion->setAttribute('type', 'category');
-                $textnode = $xdom->createElement('text');
-                $textnode->appendChild($xdom->createTextNode($categoryname));
-                $categorynode = $xdom->createElement('category');
-                $categorynode->appendChild($textnode);
-                $catquestion->appendChild($categorynode);
-
-                // Import the node into the document first, then place it before the first question.
-                $root = $xdom->documentElement;
-                $imported = $root->appendChild($xdom->importNode($catquestion, true));
-
-                $firstquestion = null;
-                foreach ($root->childNodes as $node) {
-                    if ($node instanceof \DOMElement
-                            && strtolower((string) $node->nodeName) === 'question'
-                            && strtolower((string) $node->getAttribute('type')) !== 'category') {
-                        $firstquestion = $node;
-                        break;
+                // Find insertion point: first real question or append at end if none exist yet.
+                $insertref = self::first_question_node($root);
+                if ($insertref === null && count($root->childNodes) > 0) {
+                    // Empty category-only file (e.g., just "<quiz>...</quiz>") — find any element after last question.
+                    $lastelement = $root->lastChild;
+                    if ($lastelement instanceof \DOMElement && strtolower((string) $lastelement->nodeName) === 'question') {
+                        // We need a child *after* the category node we insert, so use the first non-category child after last question.
+                        $nextsibling = $root->nextSibling; // This won't work; better approach below...
                     }
                 }
-                if ($firstquestion !== null) {
-                    $root->insertBefore($imported, $firstquestion);
+
+                // Better strategy: prepend to root before all questions (including if there were none).
+                // Since we removed any category nodes above, just insert at position 0.
+                $firstnode = null;
+                foreach ($root->childNodes as $node) {
+                    $firstnode = $node;
+                    break;
                 }
-                $xmlcontent = (string) $xdom->saveXML();
-            } finally {
-                libxml_clear_errors();
+
+                try {
+                    $newcat = self::build_category_element($xdom, trim($categoryname));
+                    if ($firstnode !== null) {
+                        $root->insertBefore($newcat, $firstnode);
+                    } else {
+                        // Document is completely empty - create quiz element and add text node? No! We don't want to mess up structure.
+                        $root->appendChild($newcat);
+                    }
+                } catch (\Exception $e) {
+                    // Fallback for edge cases where DOM manipulation fails.
+                    throw new \moodle_exception('domerror', 'local_mcpquiz', '', $e);
+                }
+            }
+
+            $warnings = [];
+            if ($droppedcategories > 0) {
+                $warnings[] = [
+                    'warningcode' => 'llm_categories_ignored',
+                    'item' => 'xmlcontent',
+                    'message' => "Removed {$droppedcategories} category element(s) from the file: the requested categoryname takes precedence.",
+                ];
+            }
+
+            // Make the import idempotent: drop questions whose normalised name already exists in the
+            // category they would be imported into. Only existing categories are considered - a fresh
+            // path cannot hold duplicates yet, and unresolvable file-defined paths skip dedup safely.
+            $contextid = (int) $context->id;
+            $existingnamesbycatid = [];   // catid => [normalisedname, ...] loaded from the DB
+            $seenbeforebycatid = [];      // catid => [normalisedname, ...] already accepted in this file
+            $duplicateskipped = 0;
+            $skippedsample = [];
+            $targetresolvedids = [];
+
+            $nodecandidates = iterator_to_array($root->childNodes, false);
+            foreach ($nodecandidates as $node) {
+                if (!($node instanceof \DOMElement) || strtolower((string) $node->nodeName) !== 'question') {
+                    continue; // Text nodes and anything else are irrelevant here.
+                }
+                if (strtolower((string) $node->getAttribute('type')) === 'category') {
+                    continue;
+                }
+
+                $name = self::extract_question_name($node);
+                $normalized = self::normalize_name($name);
+
+                // The last <question type="category"> before this node defines the target path (null = default).
+                $catpath = null;
+                for ($prev = $node->previousSibling; $prev !== null; $prev = $prev->previousSibling) {
+                    if ($prev instanceof \DOMElement && strtolower((string) $prev->nodeName) === 'question'
+                            && strtolower((string) $prev->getAttribute('type')) === 'category') {
+                        $catpath = self::extract_category_name($prev);
+                    }
+                }
+
+                if ($normalized === '') {
+                    continue; // No usable name means no reliable duplicate key either.
+                }
+
+                $catid = self::find_existing_category_id($catpath, $contextid, (int) $category->id);
+                if ($catid === null) {
+                    continue; // New (or unresolvable) category: nothing to dedup against yet.
+                }
+                $targetresolvedids[$catid] = true;
+                if (!isset($existingnamesbycatid[$catid])) {
+                    $existingnamesbycatid[$catid] = self::load_existing_question_names($catid);
+                    $seenbeforebycatid[$catid] = [];
+                }
+                if (in_array($normalized, $existingnamesbycatid[$catid], true) || isset($seenbeforebycatid[$catid][$normalized])) {
+                    // Drop the node so qformat never sees it; duplicates inside one request count once.
+                    $root->removeChild($node);
+                    $duplicateskipped++;
+                    if (count($skippedsample) < 10 && $name !== '') {
+                        $skippedsample[] = $name;
+                    }
+                } else {
+                    $seenbeforebycatid[$catid][$normalized] = true;
+                }
+            }
+
+            if ($duplicateskipped > 0) {
+                $names = $skippedsample;
+                if (count($skippedsample) >= 10) {
+                    $names[] = '...';
+                }
+                $warnings[] = [
+                    'warningcode' => 'duplicate_questions_skipped',
+                    'item' => 'xmlcontent',
+                    'message' => get_string('import_warning_dupnames', 'local_mcpquiz', (object) [
+                        'count' => $duplicateskipped,
+                        'skipped' => implode('; ', $names),
+                    ]),
+                ];
+            }
+
+            if (self::first_question_node($root) === null) {
+                // Everything was a duplicate (e.g. the same file imported twice): success without writes.
+                return [
+                    'success' => true,
+                    'imported' => 0,
+                    'skipped' => $duplicateskipped,
+                    'categoryid' => count($targetresolvedids) > 0 ? (int) array_key_first($targetresolvedids) : (int) $category->id,
+                    'warnings' => $warnings,
+                ];
+            }
+
+            $xmlcontent = (string) $xdom->saveXML();
+        } finally {
+            libxml_clear_errors();
+            if (isset($previouserrors)) {
                 libxml_use_internal_errors($previouserrors);
             }
         }
@@ -194,8 +303,8 @@ class import_xml extends external_api {
             $qformat->setRealfilename('mcpquiz_questions.xml');
             $qformat->set_display_progress(false); // No echo output in web service context.
             $qformat->setCatfromfile(true);    // Use <question type="category"> elements from the file, if any.
-            $qformat->contextfromfile = 0;     // Context is fixed to the course bank.
-            $qformat->stoponerror = false; // Import as many questions as possible, report errors as warnings.
+            $qformat->setContextfromfile(0);  // Context is fixed to the course bank.
+            $qformat->setStoponerror(false);  // Import as many questions as possible, report errors as warnings.
 
             if (!$qformat->importpreprocess()) {
                 return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
@@ -219,7 +328,7 @@ class import_xml extends external_api {
                 return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
             }
 
-            $warnings = [];
+            // Warnings collected during normalisation/dedup (variable $warnings) are kept below.
             if (!empty(trim($output))) {
                 // Some questions were skipped by the format; surface its messages as warnings.
                 $warnings[] = ['warningcode' => 'importmessages', 'item' => 'xmlcontent', 'message' => trim($output)];
@@ -235,6 +344,7 @@ class import_xml extends external_api {
             return [
                 'success' => true,
                 'imported' => count($qformat->questionids),
+                'skipped' => $duplicateskipped,
                 'categoryid' => (int) $qformat->category->id,
                 'warnings' => $warnings,
             ];
@@ -248,29 +358,162 @@ class import_xml extends external_api {
     }
 
     /**
-     * Check whether the XML already contains a <question type="category"> element.
+     * Collect the <question type="category"> elements of a parsed document, in file order.
      *
-     * @param string $xmlcontent Raw Moodle XML question content (already well-formed).
-     * @return bool True when at least one category element is present.
+     * @param \DOMDocument $xdom The already-parsed quiz document (must be a full DOMDocument:
+     *                           DOMXPath cannot be built from a lone element).
+     * @return \DOMNodeList Matching category question nodes (possibly empty).
      */
-    protected static function xml_has_category_element(string $xmlcontent): bool {
-        try {
-            $xdom = new \DOMDocument();
-            $previouserrors = libxml_use_internal_errors(true);
-            if (!$xdom->loadXML($xmlcontent)) {
-                return false;
+    protected static function get_category_elements(\DOMDocument $xdom): \DOMNodeList {
+        $xpath = new \DOMXPath($xdom);
+        $matches = $xpath->query('//question[@type="category"]');
+        return $matches !== false ? $matches : new \DOMNodeList();
+    }
+
+    /**
+     * Build a detached <question type="category"> element for the given path name.
+     * qformat_default::split_category_path() resolves '/'-delimited segments, so nested paths work as-is.
+     *
+     * @param \DOMDocument $xdom Document that will own the node.
+     * @param string $name Category path name (e.g. "top" or "Course1/Quizzes").
+     * @return \DOMElement The created element, ready for insertion.
+     */
+    protected static function build_category_element(\DOMDocument $xdom, string $name): \DOMElement {
+        $catquestion = $xdom->createElement('question');
+        $catquestion->setAttribute('type', 'category');
+        $textnode = $xdom->createElement('text');
+        $textnode->appendChild($xdom->createTextNode($name));
+        $categorynode = $xdom->createElement('category');
+        $categorynode->appendChild($textnode);
+        $catquestion->appendChild($categorynode);
+        return $catquestion;
+    }
+
+    /**
+     * Find the first real question node (type != category) in document order.
+     *
+     * @param \DOMElement $root The <quiz> root element.
+     * @return ?\DOMElement Matching element or null when nothing can be imported yet.
+     */
+    protected static function first_question_node(\DOMElement $root): ?\DOMElement {
+        foreach ($root->childNodes as $node) {
+            if ($node instanceof \DOMElement && strtolower((string) $node->nodeName) === 'question'
+                    && strtolower($node->getAttribute('type')) !== 'category') {
+                return $node;
             }
-            foreach ($xdom->getElementsByTagName('question') as $node) {
-                /** @var \DOMNode $node */
-                if (strtolower((string) $node->getAttribute('type')) === 'category') {
-                    return true;
-                }
-            }
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previouserrors);
         }
-        return false;
+        return null;
+    }
+
+    /**
+     * Read the stored <name> of a question element.
+     *
+     * @param \DOMElement $qnode A &lt;question&gt; element (not a category).
+     * @return string Raw name text, empty when absent.
+     */
+    protected static function extract_question_name(\DOMElement $qnode): string {
+        $names = $qnode->getElementsByTagName('name');
+        if ($names->length === 0) {
+            return '';
+        }
+        return trim((string) $names->item(0)->textContent);
+    }
+
+    /**
+     * Read the category path name declared by a <question type="category"> element.
+     *
+     * @param \DOMElement $catnode A category question node.
+     * @return string Path name (may contain '/' separators), empty when absent.
+     */
+    protected static function extract_category_name(\DOMElement $catnode): string {
+        $texts = $catnode->getElementsByTagName('text');
+        if ($texts->length === 0) {
+            return trim((string) $catnode->textContent);
+        }
+        return trim((string) $texts->item(0)->textContent);
+    }
+
+    /**
+     * Normalise a question name for duplicate comparison: HTML stripped, whitespace collapsed.
+     * Applied to both stored and incoming names so the keys are directly comparable.
+     *
+     * @param string $name Raw question name from XML or the database.
+     * @return string Normalised key ('' when nothing usable remains).
+     */
+    protected static function normalize_name(string $name): string {
+        $name = strip_tags($name);
+        $name = preg_replace('~\s+~u', ' ', $name);
+        return trim((string) $name);
+    }
+
+    /**
+     * Resolve an existing category id for a file-declared path, mirroring the read-only parts of
+     * qformat_default::create_category_path() (same splitting/cleaning and 'top' handling).
+     *
+     * @param ?string $catpath Path as declared in XML ('/'-delimited) or null for the default category.
+     * @param int $contextid Question bank module context to search within.
+     * @param int $defaultcatid Id of the already-created default category, used when $catpath is null.
+     * @return ?int Existing category id, or null when the path does not exist yet (no duplicates possible).
+     */
+    protected static function find_existing_category_id(?string $catpath, int $contextid, int $defaultcatid): ?int {
+        global $DB;
+
+        if ($catpath === null || trim($catpath) === '') {
+            return $defaultcatid > 0 ? $defaultcatid : null;
+        }
+
+        // Identical preprocessing to qformat_default::split_category_path().
+        $names = preg_split('~(?<!/)/(?!/)~', str_replace('//', '/', $catpath));
+        $cleaned = [];
+        foreach ($names as $rawname) {
+            $cleaned[] = clean_param(trim($rawname), PARAM_TEXT);
+        }
+
+        // Mirrors create_category_path(): everything lives under the special 'top' category.
+        if (isset($cleaned[0]) && ($cleaned[0] !== 'top' || count($cleaned) < 3)) {
+            array_unshift($cleaned, 'top');
+        }
+
+        $parent = null;
+        foreach ($cleaned as $catname) {
+            if ($parent === null) {
+                $topcategory = question_get_top_category($contextid, false);
+                if (!$topcategory || (string) $topcategory->name !== $catname) {
+                    return null;
+                }
+                $parent = (int) $topcategory->id;
+                continue;
+            }
+            $existing = $DB->get_record('question_categories', ['name' => $catname, 'contextid' => $contextid, 'parent' => $parent]);
+            if (!$existing) {
+                return null; // Path segment missing: the category will be created fresh at import time.
+            }
+            $parent = (int) $existing->id;
+        }
+        return $parent;
+    }
+
+    /**
+     * Load normalised names of every question currently stored in a category.
+     *
+     * @param int $catid Category id within the bank context.
+     * @return list<string> Normalised duplicate keys ('' entries simply never match real names).
+     */
+    protected static function load_existing_question_names(int $catid): array {
+        global $DB;
+
+        $sql = 'SELECT q.name
+                  FROM {question_bank_entries} be
+                  JOIN {question_versions} v ON v.questionbankentryid = be.id AND v.status = ?
+                  JOIN {question} q ON q.id = v.questionid
+                 WHERE be.questioncategoryid = ?';
+        $rows = $DB->get_records_sql($sql, ['ready', $catid]);
+
+        $names = [];
+        foreach ($rows as $row) {
+            $names[] = self::normalize_name((string) $row->name);
+        }
+        return $names;
     }
 
     /**
@@ -285,6 +528,7 @@ class import_xml extends external_api {
         return [
             'success' => false,
             'imported' => 0,
+            'skipped' => 0,
             'categoryid' => 0,
             'warnings' => [['warningcode' => $code, 'item' => $item, 'message' => $message]],
         ];
