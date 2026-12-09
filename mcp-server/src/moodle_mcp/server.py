@@ -1,0 +1,338 @@
+"""MCP-сервер для генерации и импорта вопросов в Moodle.
+
+Пакет mcp-server: FastMCP-обвязка поверх готовых модулей ``moodle_client`` (web services) и
+``quiz_xml`` (валидация). Инструменты сервера:
+
+1. ``validate_quiz_xml(xmlcontent)`` — локальная проверка XML на `<quiz>` + синтаксис;
+2. ``generate_quiz_xml(topic, ...)`` — генерация вопросов через LM Studio (OpenAI-compatible API);
+3. ``import_quiz_xml(courseid, xmlcontent, categoryname?)`` — импорт в Moodle через WS `local_mcpquiz_import_xml`.
+
+Все ошибки конфигурации и сетевые сбои возвращаются структурированным ответом с ``success: false``
+и человекочитаемым сообщением — сервер не падает при пустом .env или недоступном сервисе.
+
+@package mcp-server
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+import httpx
+from mcp.server.mcpserver import MCPServer  # в SDK mcp 2.x FastMCP переименован в MCPServer
+
+from moodle_mcp.moodle_client import MoodleApiError, Settings, build_client
+from moodle_mcp.quiz_xml import QuizXmlError
+
+# Алиас: имя validate_quiz_xml ниже занята MCP-инструментом с тем же именем,
+# поэтому внутренняя проверка вызывает исходный валидатор через явный псевдоним.
+from moodle_mcp.quiz_xml import validate_quiz_xml as _validate_quiz_xml
+
+# Имя сервера, которое видят MCP-клиенты.
+SERVER_NAME = "moodle-mcp"
+
+# Поддерживаемые типы вопросов в промпте (расширяется добавлением примеров в _QUESTION_EXAMPLES).
+ALLOWED_QUESTION_TYPES: tuple[str, ...] = ("multichoice", "truefalse")
+
+# Максимальное число вопросов за один запрос — защита локальной модели от раздутого контекста.
+MAX_QUESTIONS_PER_REQUEST = 30
+
+# Примеры структуры Moodle XML, которые выдаются модели в промпте (соответствуют qformat_xml).
+_QUESTION_EXAMPLES: dict[str, str] = {
+    "multichoice": """<quiz>
+  <question type="multichoice">
+    <name><text>Заголовок вопроса</text></name>
+    <questiontext format="html"><text><![CDATA[Текст вопроса.]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <single>true</single>
+    <shuffleanswers>false</shuffleanswers>
+    <answernumbering>abc</answernumbering>
+    <answer fraction="100" format="html"><text><![CDATA[Правильный ответ.]]></text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="0" format="html"><text><![CDATA[Неверный вариант 1.]]></text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="0" format="html"><text><![CDATA[Неверный вариант 2.]]></text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="0" format="html"><text><![CDATA[Неверный вариант 3.]]></text><feedback format="html"><text></text></feedback></answer>
+  </question>
+</quiz>""",
+    "truefalse": """<quiz>
+  <question type="truefalse">
+    <name><text>Заголовок вопроса</text></name>
+    <questiontext format="html"><text><![CDATA[Текст утверждения.]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <answer fraction="100" format="html"><text>true</text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="0" format="html"><text>false</text><feedback format="html"><text></text></feedback></answer>
+  </question>
+</quiz>""",
+}
+
+# Инструкции для модели: строгий формат вывода и пример структуры.
+PROMPT_TEMPLATE = """Ты — генератор тестовых вопросов в формате Moodle XML (импорт qformat_xml).
+Создай {num_questions} вопрос(а) типа "{question_type}" на тему: «{topic}».
+
+Требования к ответу:
+1. Выведи ТОЛЬКО XML, начинающийся с <quiz> и заканчивающийся </quiz>. Без markdown-блоков и пояснений.
+2. Каждый вопрос оформляй строго по структуре из примера (теги name/questiontext/defaultgrade обязательны).
+3. Текст вопроса — на русском языке, без HTML-разметки кроме базовых тегов <p>, <strong>.
+
+Пример структуры ({question_type}):
+{example}
+"""
+
+
+class LLMError(Exception):
+    """Ошибка обращения к LM Studio или разбора его ответа."""
+
+
+def _build_prompt(topic: str, num_questions: int, question_type: str) -> str:
+    """Собирает промпт для LM Studio по теме, числу и типу вопросов.
+
+    @param topic тема генерации;
+    @param num_questions сколько вопросов запросить;
+    @param question_type тип вопроса (ALLOWED_QUESTION_TYPES);
+    @return текст промпта.
+    """
+    return PROMPT_TEMPLATE.format(
+        num_questions=num_questions,
+        question_type=question_type,
+        topic=topic.strip(),
+        example=_QUESTION_EXAMPLES[question_type],
+    )
+
+
+def _extract_quiz_xml(text: str) -> str:
+    """Вырезает корневой блок <quiz>...</quiz> из ответа модели.
+
+    Демонтирует markdown-обёртки и любой текст до/после XML.
+
+    @param text ответ модели (может содержать ```xml-блоки);
+    @return строка с корневым тегом <quiz>;
+    @raises LLMError если блок <quiz> не найден.
+    """
+    match = re.search(r"<quiz\b[^>]*>.*?</quiz>", text, flags=re.DOTALL | re.IGNORECASE)
+    if not match:
+        snippet = text.strip()[:200]
+        raise LLMError(f"Модель не вернула XML с корневым тегом <quiz>. Получено: {snippet!r}")
+    return match.group(0).strip()
+
+
+def _llm_chat_completion(
+    settings: Settings, prompt: str, transport: httpx.BaseTransport | None = None
+) -> str:
+    """Отправляет промпт в LM Studio (OpenAI-compatible /chat/completions) и возвращает текст ответа.
+
+    @param settings конфигурация с lmstudio_url/lmstudio_model;
+    @param prompt текст запроса;
+    @param transport необязательный httpx-транспорт (для тестов через MockTransport);
+    @return content первого сообщения choices[0];
+    @raises LLMError при сетевых ошибках, HTTP-статусе != 2xx или пустом ответе.
+    """
+    if not settings.lmstudio_url.strip():
+        raise LLMError("LLM Studio недоступен: не задан LMSTUDIO_URL")
+    if not settings.lmstudio_model.strip():
+        raise LLMError(
+            "LLM Studio недоступен: не задан LMSTUDIO_MODEL (загрузите модель и укажите её id)"
+        )
+
+    url = f"{settings.lmstudio_url.rstrip('/')}/chat/completions"
+    payload = {
+        "model": settings.lmstudio_model.strip(),
+        # temperature 0.4 — компромисс между разнообразием вопросов и следованием формату XML.
+        "temperature": 0.4,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    try:
+        # Локальная генерация может быть медленной, поэтому таймаут увеличенный.
+        client_kwargs: dict[str, Any] = {"timeout": 300.0}
+        if transport is not None:
+            client_kwargs["transport"] = transport
+        with httpx.Client(**client_kwargs) as client:
+            response = client.post(url, json=payload)
+    except httpx.HTTPError as exc:
+        raise LLMError(f"Ошибка сети при обращении к LM Studio ({url}): {exc}") from exc
+
+    if response.status_code != 200:
+        body = response.text[:300]
+        raise LLMError(f"LM Studio вернул HTTP {response.status_code}: {body}")
+
+    try:
+        data = response.json()
+    except json.JSONDecodeError as exc:
+        raise LLMError(f"LM Studio вернул некорректный JSON: {exc}") from exc
+
+    try:
+        content = str(data["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError) as exc:
+        snippet = json.dumps(data, ensure_ascii=False)[:300]
+        raise LLMError(f"Структура ответа LM Studio неожиданна: {snippet}") from exc
+
+    if not content.strip():
+        raise LLMError("Модель вернула пустой ответ")
+    return content
+
+
+def _failure(message: str) -> dict[str, Any]:
+    """Строит стандартный результат ошибки инструмента."""
+    return {"success": False, "error": message}
+
+
+def _generate_quiz_xml_impl(
+    settings: Settings,
+    topic: str,
+    num_questions: int = 5,
+    question_type: str = "multichoice",
+    *,
+    llm_transport: httpx.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """Генерирует XML вопросов (реализация инструмента; тестируется через MockTransport).
+
+    @param settings конфигурация приложения;
+    @param topic тема генерации;
+    @param num_questions число вопросов (1..MAX_QUESTIONS_PER_REQUEST);
+    @param question_type тип вопроса;
+    @param llm_transport транспорт для HTTP-вызовов LLM (только тесты);
+    @return {"success": True, "xmlcontent", "question_count", "types"} либо {"success": False, "error"}.
+    """
+    if not topic.strip():
+        return _failure("Тема не может быть пустой")
+    if question_type not in ALLOWED_QUESTION_TYPES:
+        allowed = ", ".join(ALLOWED_QUESTION_TYPES)
+        return _failure(f"Неизвестный тип вопроса '{question_type}'. Допустимые типы: {allowed}")
+    try:
+        num_questions = int(num_questions)
+    except (TypeError, ValueError):
+        return _failure("num_questions должен быть целым числом")
+    if not 1 <= num_questions <= MAX_QUESTIONS_PER_REQUEST:
+        return _failure(f"num_questions должно быть в диапазоне 1..{MAX_QUESTIONS_PER_REQUEST}")
+
+    prompt = _build_prompt(topic, num_questions, question_type)
+    try:
+        raw_answer = _llm_chat_completion(settings, prompt, transport=llm_transport)
+        xmlcontent = _extract_quiz_xml(raw_answer)
+    except LLMError as exc:
+        return {"success": False, "error": str(exc)}
+
+    # Валидация сгенерированного XML до возврата результата (защита от «мусора» от модели).
+    try:
+        info = _validate_quiz_xml(xmlcontent)
+    except QuizXmlError as exc:
+        return {"success": False, "error": f"Сгенерированный XML не прошёл валидацию: {exc}"}
+
+    return {
+        "success": True,
+        "xmlcontent": xmlcontent,
+        "question_count": info.question_count,
+        "types": dict(info.types),
+    }
+
+
+def _import_quiz_xml_impl(
+    settings: Settings,
+    courseid: int,
+    xmlcontent: str,
+    categoryname: str = "",
+    *,
+    moodle_transport: httpx.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """Импортирует XML вопросов в Moodle (реализация инструмента; тестируется через MockTransport).
+
+    @param settings конфигурация приложения;
+    @param courseid id курса;
+    @param xmlcontent полный документ Moodle XML с корневым тегом <quiz>;
+    @param categoryname необязательное имя категории вопросов;
+    @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
+    @return данные успешного импорта либо {"success": False, "error", "errorcode"?}.
+    """
+    try:
+        courseid = int(courseid)
+    except (TypeError, ValueError):
+        return _failure("courseid должен быть целым числом")
+    if not xmlcontent.strip():
+        return _failure("xmlcontent пуст — нечего импортировать")
+
+    # Предварительная локальная проверка: экономит сетевой вызов и даёт понятную ошибку до Moodle.
+    try:
+        _validate_quiz_xml(xmlcontent)
+    except QuizXmlError as exc:
+        return {"success": False, "error": f"XML не прошёл валидацию: {exc}"}
+
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    client = build_client(settings, transport=moodle_transport)
+    try:
+        data = client.import_quiz_xml(courseid, xmlcontent, categoryname=categoryname)
+    except MoodleApiError as exc:
+        result: dict[str, Any] = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            result["errorcode"] = exc.errorcode
+        return result
+
+    # client.import_quiz_xml бросает исключение при success=false, поэтому здесь success=True.
+    data["success"] = True
+    return data
+
+
+# === Инструменты MCP =========================================================
+
+mcp = MCPServer(SERVER_NAME)
+
+
+@mcp.tool()
+def validate_quiz_xml(xmlcontent: str) -> dict[str, Any]:
+    """Проверяет документ Moodle XML вопросов перед импортом.
+
+    @param xmlcontent полный XML-документ с корневым тегом <quiz>;
+    @return {"valid": True, "question_count", "types"} либо {"valid": False, "error"}.
+    """
+    try:
+        info = _validate_quiz_xml(xmlcontent)
+    except QuizXmlError as exc:
+        return {"valid": False, "error": str(exc)}
+
+    return {
+        "valid": True,
+        "question_count": info.question_count,
+        "types": dict(info.types),
+    }
+
+
+@mcp.tool()
+def generate_quiz_xml(
+    topic: str, num_questions: int = 5, question_type: str = "multichoice"
+) -> dict[str, Any]:
+    """Генерирует вопросы в формате Moodle XML через локальную LLM (LM Studio).
+
+    @param topic тема генерации;
+    @param num_questions число вопросов (1..30);
+    @param question_type тип вопроса: 'multichoice' или 'truefalse';
+    @return {"success": True, "xmlcontent", "question_count", "types"} либо {"success": False, "error"}.
+    """
+    return _generate_quiz_xml_impl(Settings(), topic, num_questions, question_type)
+
+
+@mcp.tool()
+def import_quiz_xml(courseid: int, xmlcontent: str, categoryname: str = "") -> dict[str, Any]:
+    """Импортирует вопросы из Moodle XML в банк вопросов указанного курса.
+
+    @param courseid id курса Moodle;
+    @param xmlcontent полный документ Moodle XML с корневым тегом <quiz>;
+    @param categoryname необязательное имя категории вопросов внутри курса;
+    @return данные успешного импорта либо {"success": False, "error"} при ошибке конфигурации или Moodle.
+    """
+    return _import_quiz_xml_impl(Settings(), courseid, xmlcontent, categoryname)
+
+
+def main() -> None:
+    """Точка входа: запускает MCP-сервер по транспорту stdio."""
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
+

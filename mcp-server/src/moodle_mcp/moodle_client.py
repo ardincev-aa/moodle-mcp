@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     moodle_token: str = ""  # перманентный токен сервиса mcpquiz
     moodle_service: str = "mcpquiz"  # shortname сервиса (для справочных сообщений)
 
+    lmstudio_url: str = "http://localhost:1234/v1"  # OpenAI-compatible endpoint LM Studio
+    lmstudio_model: str = ""  # идентификатор загруженной модели в LM Studio
+
     def validate_config(self) -> None:
         """Проверить обязательные поля и понятным образом сообщить о проблеме."""
         if not self.moodle_url.strip():

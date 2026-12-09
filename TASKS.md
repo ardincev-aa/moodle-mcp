@@ -30,7 +30,7 @@
   Файлы: `mcp-server/src/moodle_mcp/quiz_xml.py`, `mcp-server/src/moodle_mcp/moodle_client.py`
   -> Проверка: `uv run ruff check .` + smoke `validate_quiz_xml('<quiz></quiz>')` (поднимает `QuizXmlError` — нет вопросов, что корректно) + негативные кейсы (битый XML / чужой корень); реальный импорт через `MoodleClient` на живой Moodle (курс id=2, токен из `.env`) → `success: true`, `imported: 1`.
 
-- [ ] **Шаг 6:** FastMCP-сервер: инструменты `validate_quiz_xml`, `generate_quiz_xml` (LM Studio, OpenAI-compatible chat completions + валидация результата перед возвратом), `import_quiz_xml` (вызов WS), запуск `main()`; тесты с мок-транспортом `httpx.MockTransport` (без сети).
+- [x] **Шаг 6:** FastMCP-сервер: инструменты `validate_quiz_xml`, `generate_quiz_xml` (LM Studio, OpenAI-compatible chat completions + валидация результата перед возвратом), `import_quiz_xml` (вызов WS), запуск `main()`; тесты с мок-транспортом `httpx.MockTransport` (без сети).
   Файлы: `mcp-server/src/moodle_mcp/server.py`, `mcp-server/tests/test_moodle_mcp.py`
   -> Проверка: `uv run ruff check . && uv run pytest -q`; список инструментов `uv run python -c 'import asyncio; from moodle_mcp.server import mcp; print(sorted(t.name for t in asyncio.run(mcp.list_tools())))'`; финальный e2e: вопрос, сгенерированный LLM, появляется в банке вопросов курса (проверка `psql` + UI).
 

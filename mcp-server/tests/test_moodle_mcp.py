@@ -1,0 +1,275 @@
+"""Тесты MCP-сервера (шаг 6): логика без сети, через ``httpx.MockTransport``.
+
+Реальные LM Studio и Moodle не нужны: транспорт подменяется в чистых impl-функциях.
+
+@package mcp-server
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+from urllib.parse import parse_qsl
+
+import httpx
+
+from moodle_mcp.moodle_client import Settings
+from moodle_mcp.server import (
+    MAX_QUESTIONS_PER_REQUEST,
+    _generate_quiz_xml_impl,
+    _import_quiz_xml_impl,
+    mcp,
+)
+from moodle_mcp.server import validate_quiz_xml as tool_validate_quiz_xml
+
+VALID_XML = (
+    '<quiz>'
+    '  <question type="multichoice">'
+    '    <name><text>Вопрос 1</text></name>'
+    '    <questiontext format="html"><text><![CDATA[Сколько секунд в минуте?]]></text></questiontext>'
+    '    <defaultgrade>1.0000000</defaultgrade><single>true</single>'
+    '    <answer fraction="0" format="html"><text><![CDATA[30]]></text></answer>'
+    '    <answer fraction="100" format="html"><text><![CDATA[60]]></text></answer>'
+    '  </question>'
+    '</quiz>'
+)
+
+
+def make_settings(**overrides: Any) -> Settings:
+    """Settings без влияния реального .env: все значения заданы явно."""
+    base = {
+        "moodle_url": "http://moodle.test",
+        "moodle_token": "test-token",
+        "moodle_service": "mcpquiz",
+        "lmstudio_url": "http://llm.test/v1",
+        "lmstudio_model": "local-test-model",
+    }
+    return Settings(**{**base, **overrides})
+
+
+def llm_transport(content: str) -> httpx.MockTransport:
+    """MockTransport с ответом LM Studio в формате OpenAI chat.completion."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        assert request.url.path == "/v1/chat/completions"
+        return httpx.Response(200, json={
+            "id": "cmpl-test",
+            "object": "chat.completion",
+            "model": payload.get("model", ""),
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": content},
+                "finish_reason": "stop",
+            }],
+        })
+
+    return httpx.MockTransport(handler)
+
+
+def moodle_transport(json_body: dict[str, Any]) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=json_body)
+
+    return httpx.MockTransport(handler)
+
+
+# === validate_quiz_xml (чистая функция, сеть не нужна) ========================
+
+def test_validate_tool_ok() -> None:
+    result = tool_validate_quiz_xml(VALID_XML)
+    assert result["valid"] is True
+    assert result["question_count"] == 1
+
+
+def test_validate_wrong_root_tag() -> None:
+    result = tool_validate_quiz_xml("<html><body>not a quiz</body></html>")
+    assert result["valid"] is False
+    assert "<quiz>" in result["error"]
+
+
+def test_validate_broken_syntax() -> None:
+    result = tool_validate_quiz_xml("<quiz><unclosed></quiz>")
+    assert result["valid"] is False
+    assert "ParseError" in result["error"]
+
+
+# === generate_quiz_xml ========================================================
+
+def test_generate_success_strips_markdown_fences() -> None:
+    """Модель обёрнула XML в ```xml ... ``` — экстрактор должен это почистить."""
+    content = f"Вот ваш квиз:\n```xml\n{VALID_XML}\n```\nНадеюсь, поможет!"
+    result = _generate_quiz_xml_impl(
+        make_settings(), "Секунды в минуте", num_questions=1,
+        question_type="multichoice", llm_transport=llm_transport(content),
+    )
+    assert result["success"] is True
+    assert result["question_count"] == 1
+    assert "<quiz>" in result["xmlcontent"]
+
+
+def test_generate_truefalse_example_accepted() -> None:
+    tf_xml = (
+        '<quiz><question type="truefalse"><name><text>TF</text></name>'
+        '<questiontext format="html"><text><![CDATA[Утверждение]]></text></questiontext>'
+        '<defaultgrade>1.0000000</defaultgrade>'
+        '<answer fraction="100" format="html"><text>true</text></answer>'
+        '</question></quiz>'
+    )
+    result = _generate_quiz_xml_impl(
+        make_settings(), "Логика", num_questions=2, question_type="truefalse",
+        llm_transport=llm_transport(tf_xml),
+    )
+    assert result["success"] is True
+
+
+def test_generate_unknown_question_type() -> None:
+    result = _generate_quiz_xml_impl(make_settings(), "Тема", question_type="essay")
+    assert result["success"] is False
+    assert "Неизвестный тип вопроса" in result["error"]
+    assert "multichoice" in result["error"]
+
+
+def test_generate_num_questions_out_of_range() -> None:
+    for bad in (0, MAX_QUESTIONS_PER_REQUEST + 1):
+        result = _generate_quiz_xml_impl(make_settings(), "Тема", num_questions=bad)
+        assert result["success"] is False
+        assert "num_questions" in result["error"].lower() or "количество" in result["error"].lower()
+
+
+def test_generate_missing_model_config() -> None:
+    """Пустой LMSTUDIO_MODEL — понятная ошибка конфигурации, исключений нет."""
+    result = _generate_quiz_xml_impl(
+        make_settings(lmstudio_model=""), "Тема", llm_transport=llm_transport(VALID_XML),
+    )
+    assert result["success"] is False
+    assert "LMSTUDIO_MODEL" in result["error"]
+
+
+def test_generate_llm_http_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": "model not loaded"})
+
+    result = _generate_quiz_xml_impl(
+        make_settings(), "Тема", llm_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "HTTP 503" in result["error"]
+
+
+def test_generate_llm_returns_junk_without_quiz() -> None:
+    """LLM ответил текстом без <quiz> — controlled-ошибка валидации."""
+    result = _generate_quiz_xml_impl(
+        make_settings(), "Тема", llm_transport=llm_transport("Извините, не могу этого сделать."),
+    )
+    assert result["success"] is False
+    assert "<quiz>" in result["error"]
+
+
+def test_generate_llm_returns_invalid_quiz() -> None:
+    """<quiz> есть, но без вопросов — валидация не пропускает."""
+    result = _generate_quiz_xml_impl(
+        make_settings(), "Тема", llm_transport=llm_transport("<quiz></quiz>"),
+    )
+    assert result["success"] is False
+    assert "не прошёл валидацию" in result["error"]
+
+
+# === import_quiz_xml ==========================================================
+
+def test_import_success() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert request.url.path == "/webservice/rest/server.php"
+        assert form["wsfunction"] == "local_mcpquiz_import_xml"
+        assert form["courseid"] == "2"
+        assert "<quiz>" in form["xmlcontent"]
+        return httpx.Response(200, json={
+            "success": True, "imported": 1, "categoryid": 7, "warnings": [],
+        })
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["imported"] == 1
+
+
+def test_import_categoryname_passed_through() -> None:
+    """categoryname уходит в WS-запрос как есть."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert form["categoryname"] == "Категория A"
+        return httpx.Response(200, json={"success": True, "imported": 1})
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, categoryname="Категория A",
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+
+
+def test_import_local_validation_before_network() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("Сеть не должна вызываться при невалидном XML")
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, "<root></root>", moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "не прошёл валидацию" in result["error"]
+
+
+def test_import_ws_exception_maps_to_structured_result() -> None:
+    body = {"exception": "Invalid context id specified", "errorcode": "importfailed"}
+    result = _import_quiz_xml_impl(
+        make_settings(), 99, VALID_XML, moodle_transport=moodle_transport(body),
+    )
+    assert result["success"] is False
+    assert "Invalid context" in result["error"]
+    assert result.get("errorcode") == "importfailed"
+
+
+def test_import_success_false_maps_to_structured_result() -> None:
+    body = {"success": False, "warnings": ["Ошибка при создании банка вопросов"]}
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=moodle_transport(body),
+    )
+    assert result["success"] is False
+    assert "ошибка" in result["error"].lower()
+
+
+def test_import_missing_token_gives_config_error() -> None:
+    """Нет токена — понятная конфигурационная ошибка без исключений."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При пустом токене сети не должно быть")
+
+    result = _import_quiz_xml_impl(
+        make_settings(moodle_token=""), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "MOODLE_TOKEN" in result["error"]
+
+
+def test_import_moodle_http_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="Internal Server Error")
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "HTTP 500" in result["error"]
+
+
+# === Регистрация инструментов ==================================================
+
+def test_server_registers_three_tools() -> None:
+    result = asyncio.run(mcp.list_tools())
+    # Разные версии SDK возвращают то list, то ListToolsResult — поддержим оба.
+    tools = result if isinstance(result, list) else getattr(result, "tools", [])
+    names = sorted(t.name for t in tools)
+    assert names == ["generate_quiz_xml", "import_quiz_xml", "validate_quiz_xml"]

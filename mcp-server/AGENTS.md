@@ -1,0 +1,35 @@
+# AGENTS.md — Moodle MCP Quiz Generator
+
+## Архитектура и окружение
+- **Среда:** WSL 2 (Ubuntu), Docker Desktop, локальный сервер Moodle 5.1+ (`MOODLE_501_STABLE`).
+- **Корневая директория веб-сервера Moodle:** `./moodle-code/public` (внутри контейнера `moodle` смонтировано в `/var/www/moodle`, веб-корень `/var/www/html` -> `/var/www/moodle/public`).
+- **Локальный PHP-плагин:** `./moodle-code/public/local/mcpquiz`.
+- **Python MCP-сервер:** `./mcp-server` (стек: Python 3.11+, `uv`, `mcp[cli]` / `FastMCP`, `httpx`, `pydantic-settings`, `ruff`, `pytest`).
+- **LLM:** Локальная модель через LM Studio (OpenAI-compatible API). Читай файлы точечно, не загружай весь код ядра Moodle в контекст.
+
+## Правила разработки PHP-плагина (Moodle 5.1+)
+- Все PHP-файлы плагина должны начинаться с `<?php` и содержать `defined('MOODLE_INTERNAL') || die();` (кроме `version.php`).
+- Используй стандартный Moodle Coding Style (frankenstyle `local_mcpquiz`).
+- Веб-сервисы описывай в `db/services.php`, реализацию классов External API размещай в `classes/external/` на базе `core_external\external_api`.
+- **Банк вопросов Moodle 5.1+:** контекст категорий должен быть `CONTEXT_MODULE` (через `question_bank_helper::get_default_open_instance_system_type($course, true)`), не `CONTEXT_COURSE`.
+- **Импорт XML:** используй `qformat_xml` (`question/format/xml/format.php`) с отключённым прогрессом (`set_display_progress(false)`) и буферизацией вывода (`ob_start()`/`ob_end_clean()`), чтобы HTML-уведомления не ломали JSON-ответ WS. Никакого прямого SQL в таблицы `mdl_question*`.
+- Проверка синтаксиса PHP:
+  `docker compose exec -T -w /var/www/moodle moodle find public/local/mcpquiz -name "*.php" -exec php -l {} +`
+- После изменения `db/services.php` или `version.php` повышай `$plugin->version` и запускай обновление БД:
+  `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive`
+- Сброс кэшей Moodle:
+  `docker compose exec -T -w /var/www/moodle moodle php admin/cli/purge_caches.php`
+
+## Правила разработки Python MCP-сервера (`./mcp-server`)
+- Управление зависимостями и запуск: строго через `uv`.
+- Строгая типизация Python 3.11+ (`list[str]`, `X | None`), никаких `Any`, не подавлять ошибки через голый `try/except`.
+- Используй `FastMCP` из официального SDK `mcp`.
+- Конфигурацию (`MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`, `LMSTUDIO_URL`, `LMSTUDIO_MODEL`) бери через `pydantic-settings` из переменных окружения / `.env`, не хардкодь секреты.
+- Валидируй входной XML через `xml.etree.ElementTree` (проверка синтаксиса, корневого тега `<quiz>` и наличия вопросов) до отправки в Moodle.
+- В тестах `pytest` используй `httpx.MockTransport`, передавая `transport` в конструктор `httpx.Client(transport=...)`, без реальных сетевых запросов.
+- Проверка кода и тесты:
+  `cd mcp-server && uv run ruff check . && uv run pytest`
+
+## Управление задачами (Workflows)
+- В проекте подключены воркфлоу в `.clinerules/workflows/` (`plan-tasks.md`, `next-task.md`, `review-diff.md`, `full-review.md`, `fix-bug.md`).
+- Задачи проекта отслеживаются в `TASKS.md` в корне репозитория.
