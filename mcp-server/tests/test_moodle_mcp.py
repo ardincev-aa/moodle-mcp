@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Any
 from urllib.parse import parse_qsl
 
 import httpx
@@ -33,7 +32,8 @@ VALID_XML = (
     '<quiz>'
     '  <question type="multichoice">'
     '    <name><text>Вопрос 1</text></name>'
-    '    <questiontext format="html"><text><![CDATA[Сколько секунд в минуте?]]></text></questiontext>'
+    '    <questiontext format="html">'
+    '<text><![CDATA[Сколько секунд в минуте?]]></text></questiontext>'
     '    <defaultgrade>1.0000000</defaultgrade><single>true</single>'
     '    <answer fraction="0" format="html"><text><![CDATA[30]]></text></answer>'
     '    <answer fraction="100" format="html"><text><![CDATA[60]]></text></answer>'
@@ -42,7 +42,7 @@ VALID_XML = (
 )
 
 
-def make_settings(**overrides: Any) -> Settings:
+def make_settings(**overrides: str) -> Settings:
     """Settings без влияния реального .env: все значения заданы явно."""
     base = {
         "moodle_url": "http://moodle.test",
@@ -74,7 +74,7 @@ def llm_transport(content: str) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-def moodle_transport(json_body: dict[str, Any]) -> httpx.MockTransport:
+def moodle_transport(json_body: dict[str, object]) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=json_body)
 
@@ -99,6 +99,36 @@ def test_validate_broken_syntax() -> None:
     result = tool_validate_quiz_xml("<quiz><unclosed></quiz>")
     assert result["valid"] is False
     assert "ParseError" in result["error"]
+
+
+CATEGORY_XML = (
+    '<quiz>'
+    '  <category name="Категория A" path="/Категория A"></category>'
+    '</quiz>'
+)
+
+CATEGORY_AND_QUESTION_XML = VALID_XML.replace(
+    "<question type=\"multichoice\">",
+    '<question type="category">\n'
+    '  <name><text>Категория</text></name>\n'
+    '</question>\n'
+    '<question type="multichoice">',
+)
+
+
+def test_validate_counts_only_real_questions_not_category_nodes() -> None:
+    """<question type="category"> — служебный узел категории, не должен попадать в подсчёт."""
+    result = tool_validate_quiz_xml(CATEGORY_AND_QUESTION_XML)
+    assert result["valid"] is True
+    assert result["question_count"] == 1
+    assert "category" not in result["types"]
+
+
+def test_validate_category_only_document_is_invalid() -> None:
+    """Документ из одних category-узлов импортировать нечего — валидация должна отклонить."""
+    result = tool_validate_quiz_xml(CATEGORY_XML)
+    assert result["valid"] is False
+    assert "вопрос" in result["error"].lower() or "<quiz>" not in str(result.get("types", ""))
 
 
 # === generate_quiz_xml ========================================================

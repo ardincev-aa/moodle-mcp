@@ -4,7 +4,7 @@
 - **Среда:** WSL 2 (Ubuntu), Docker Desktop, локальный сервер Moodle 5.1+ (`MOODLE_501_STABLE`).
 - **Корневая директория веб-сервера Moodle:** `./moodle-code/public` (внутри контейнера `moodle` смонтировано в `/var/www/moodle`, веб-корень `/var/www/html` -> `/var/www/moodle/public`).
 - **Локальный PHP-плагин:** `./moodle-code/public/local/mcpquiz`.
-- **Python MCP-сервер:** `./mcp-server` (стек: Python 3.11+, `uv`, `mcp[cli]` / `FastMCP`, `httpx`, `pydantic-settings`, `ruff`, `pytest`).
+- **Python MCP-сервер:** `./mcp-server` (стек: Python 3.11+, `uv`, `mcp[cli]` ≥ 2.3 (`MCPServer`; в mcp 2.x `FastMCP` переименован), `httpx`, `pydantic-settings`, `ruff`, `pytest`).
 - **LLM:** Локальная модель через LM Studio (OpenAI-compatible API). Читай файлы точечно, не загружай весь код ядра Moodle в контекст.
 
 ## Правила разработки PHP-плагина (Moodle 5.1+)
@@ -22,8 +22,8 @@
 
 ## Правила разработки Python MCP-сервера (`./mcp-server`)
 - Управление зависимостями и запуск: строго через `uv`.
-- Строгая типизация Python 3.11+ (`list[str]`, `X | None`), никаких `Any`, не подавлять ошибки через голый `try/except`.
-- Используй `FastMCP` из официального SDK `mcp`.
+- Строгая типизация Python 3.11+ (`list[str]`, `X | None`), никаких `Any`, не подавлять ошибки через голый `try/except`. Для структурированных результатов инструментов использовать `TypedDict` (`ToolFailure`, `QuizXmlResult`, `ImportResult`) и `dict[str, object]`.
+- Используй `MCPServer` из официального SDK `mcp` (в mcp 2.x класс `FastMCP` переименован в `MCPServer`, импорт: `from mcp.server.mcpserver import MCPServer`).
 - Конфигурацию (`MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`, `LMSTUDIO_URL`, `LMSTUDIO_MODEL`) бери через `pydantic-settings` из переменных окружения / `.env`, не хардкодь секреты.
 - Валидируй входной XML через `xml.etree.ElementTree` (проверка синтаксиса, корневого тега `<quiz>` и наличия вопросов) до отправки в Moodle.
 - В тестах `pytest` используй `httpx.MockTransport`, передавая `transport` в конструктор `httpx.Client(transport=...)`, без реальных сетевых запросов.

@@ -8,6 +8,7 @@ moodledata/
 .env
 __pycache__/
 .venv/
+*.egg-info/
 .ruff_cache/
 .pytest_cache/
 # Ignore generated PhpStorm metadata entirely (overrides moodle-code/.gitignore negations)

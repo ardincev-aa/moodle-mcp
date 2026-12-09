@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Self
+from typing import Literal, NotRequired, Self, TypedDict
 from urllib.parse import urlparse
 
 import httpx
@@ -69,8 +69,8 @@ class Settings(BaseSettings):
             )
         if not self.moodle_token.strip() or self.moodle_token == "replace-with-permanent-token":
             raise MoodleConfigError(
-                f"Не задан MOODLE_TOKEN (сервис '{self.moodle_service}'): выдайте перманентный токен "
-                "и пропишите его в .env."
+                f"Не задан MOODLE_TOKEN (сервис '{self.moodle_service}'): выдайте "
+                "перманентный токен и пропишите его в .env."
             )
         parsed = urlparse(self.moodle_url.strip())
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -80,7 +80,18 @@ class Settings(BaseSettings):
             )
 
 
-def build_client(settings: Settings | None = None, transport: httpx.BaseTransport | None = None) -> MoodleClient:
+class ImportResult(TypedDict):
+    """Успешный ответ WS ``local_mcpquiz_import_xml`` (данные с success=true)."""
+
+    success: Literal[True]
+    imported: NotRequired[int]
+    categoryid: NotRequired[int]
+    warnings: NotRequired[list[str]]
+
+
+def build_client(
+    settings: Settings | None = None, transport: httpx.BaseTransport | None = None
+) -> MoodleClient:
     """Создать клиент; ``transport`` нужен только для мок-тестов."""
     return MoodleClient(settings=settings, transport=transport)
 
@@ -88,9 +99,11 @@ def build_client(settings: Settings | None = None, transport: httpx.BaseTranspor
 class MoodleClient:
     """Тонкая обёртка над REST WS Moodle (синхронный httpx.Client)."""
 
-    def __init__(self, settings: Settings | None = None, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self, settings: Settings | None = None, transport: httpx.BaseTransport | None = None
+    ) -> None:
         self._settings = settings or Settings()
-        kwargs: dict[str, Any] = {"timeout": 60.0}
+        kwargs: dict[str, object] = {"timeout": 60.0}
         if transport is not None:
             kwargs["transport"] = transport
         self._client = httpx.Client(**kwargs)
@@ -113,7 +126,7 @@ class MoodleClient:
         courseid: int,
         xmlcontent: str,
         categoryname: str = "",
-    ) -> dict[str, Any]:
+    ) -> ImportResult:
         """Импортировать вопросы Moodle XML в банк вопросов курса.
 
         Args:
@@ -166,7 +179,9 @@ class MoodleClient:
         if isinstance(data, dict) and ("exception" in data or "errorcode" in data):
             errorcode = data.get("errorcode") or None
             message = data.get("exception") or data.get("message") or "Неизвестная ошибка Moodle."
-            raise MoodleApiError(f"Moodle API: {message}", errorcode=str(errorcode) if errorcode else None)
+            raise MoodleApiError(
+                f"Moodle API: {message}", errorcode=str(errorcode) if errorcode else None
+            )
 
         if not isinstance(data, dict):
             raise MoodleApiError(f"Неожиданный формат ответа WS (не object): {str(data)[:300]}")

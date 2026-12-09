@@ -4,7 +4,7 @@
 - **Среда:** WSL 2 (Ubuntu), Docker Desktop, локальный сервер Moodle 5.1+ (`MOODLE_501_STABLE`).
 - **Корневая директория веб-сервера Moodle:** `./moodle-code/public` (внутри контейнера `moodle` смонтировано в `/var/www/moodle`, веб-корень `/var/www/html` -> `/var/www/moodle/public`).
 - **Локальный PHP-плагин:** `./moodle-code/public/local/mcpquiz`.
-- **Python MCP-сервер:** `./mcp-server` (стек: Python 3.11+, `mcp[cli]` / `FastMCP`, `httpx`).
+- **Python MCP-сервер:** `./mcp-server` (стек: Python 3.11+, `mcp[cli]` ≥ 2.3 — класс `MCPServer` (в mcp 2.x `FastMCP` переименован), `httpx`).
 - **LLM:** Локальная модель через LM Studio (OpenAI-compatible API). Учитывай ограниченный контекст локальных моделей: читай файлы точечно, не загружай весь код ядра Moodle в контекст.
 
 ## Правила разработки PHP-плагина (Moodle 5.1+)
@@ -18,7 +18,7 @@
   `docker compose exec -w /var/www/moodle moodle php admin/cli/purge_caches.php`
 
 ## Правила разработки Python MCP-сервера
-- Используй `FastMCP` из официального SDK `mcp`.
+- Используй `MCPServer` из официального SDK `mcp` (в mcp 2.x класс `FastMCP` переименован в `MCPServer`: `from mcp.server.mcpserver import MCPServer`).
 - Все параметры конфигурации (`MOODLE_URL`, `MOODLE_TOKEN`) бери из переменных окружения или `.env`, не хардкодь токены в коде.
 - Валидируй входной XML перед отправкой в Moodle (проверка корневого тега `<quiz>` и корректности синтаксиса через `xml.etree.ElementTree`).
 

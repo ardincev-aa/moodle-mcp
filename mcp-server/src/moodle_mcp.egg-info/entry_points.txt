@@ -1,2 +1,0 @@
-[console_scripts]
-moodle-mcp = moodle_mcp.server:main

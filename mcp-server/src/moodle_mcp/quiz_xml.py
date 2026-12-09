@@ -18,6 +18,11 @@ from dataclasses import dataclass, field
 
 QUIZ_ROOT_TAG = "quiz"
 
+# В Moodle XML узел <question type="category"> — служебный маркер размещения в банке
+# вопросов, а не сам вопрос. qformat_xml такие узлы не импортирует как вопросы,
+# поэтому исключаем их из подсчёта и валидации содержимого.
+CATEGORY_QUESTION_TYPE = "category"
+
 
 class QuizXmlError(ValueError):
     """Ошибка разбора/валидации Moodle XML."""
@@ -64,7 +69,9 @@ def validate_quiz_xml(xmlcontent: str) -> QuizInfo:
             f"Некорректный корневой тег <{tag}>: для Moodle XML ожидался <{QUIZ_ROOT_TAG}>."
         )
 
-    questions = [q for q in root.iter("question")]
+    questions = [
+        q for q in root.iter("question") if q.get("type", "").strip() != CATEGORY_QUESTION_TYPE
+    ]
     if not questions:
         raise QuizXmlError(
             "В документе нет ни одного вопроса (<question>): нечего импортировать в банк вопросов."
@@ -75,7 +82,8 @@ def validate_quiz_xml(xmlcontent: str) -> QuizInfo:
         qtype = question.get("type", "").strip()
         if not qtype:
             raise QuizXmlError(
-                "Элемент <question> без атрибута type: qformat_xml не сможет определить тип вопроса."
+                "Элемент <question> без атрибута type: qformat_xml не сможет "
+                "определить тип вопроса."
             )
         types[qtype] += 1
 

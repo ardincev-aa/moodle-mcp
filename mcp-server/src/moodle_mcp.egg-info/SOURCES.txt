@@ -1,9 +1,0 @@
-pyproject.toml
-src/moodle_mcp/__init__.py
-src/moodle_mcp.egg-info/PKG-INFO
-src/moodle_mcp.egg-info/SOURCES.txt
-src/moodle_mcp.egg-info/dependency_links.txt
-src/moodle_mcp.egg-info/entry_points.txt
-src/moodle_mcp.egg-info/requires.txt
-src/moodle_mcp.egg-info/top_level.txt
-tests/test_smoke.py

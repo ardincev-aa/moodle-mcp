@@ -5,7 +5,8 @@
 
 1. ``validate_quiz_xml(xmlcontent)`` — локальная проверка XML на `<quiz>` + синтаксис;
 2. ``generate_quiz_xml(topic, ...)`` — генерация вопросов через LM Studio (OpenAI-compatible API);
-3. ``import_quiz_xml(courseid, xmlcontent, categoryname?)`` — импорт в Moodle через WS `local_mcpquiz_import_xml`.
+3. ``import_quiz_xml(courseid, xmlcontent, categoryname?)`` —
+   импорт в Moodle через WS `local_mcpquiz_import_xml`.
 
 Все ошибки конфигурации и сетевые сбои возвращаются структурированным ответом с ``success: false``
 и человекочитаемым сообщением — сервер не падает при пустом .env или недоступном сервисе.
@@ -17,12 +18,12 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Literal, NotRequired, TypedDict
 
 import httpx
 from mcp.server.mcpserver import MCPServer  # в SDK mcp 2.x FastMCP переименован в MCPServer
 
-from moodle_mcp.moodle_client import MoodleApiError, Settings, build_client
+from moodle_mcp.moodle_client import ImportResult, MoodleApiError, Settings, build_client
 from moodle_mcp.quiz_xml import QuizXmlError
 
 # Алиас: имя validate_quiz_xml ниже занята MCP-инструментом с тем же именем,
@@ -38,6 +39,23 @@ ALLOWED_QUESTION_TYPES: tuple[str, ...] = ("multichoice", "truefalse")
 # Максимальное число вопросов за один запрос — защита локальной модели от раздутого контекста.
 MAX_QUESTIONS_PER_REQUEST = 30
 
+
+class ToolFailure(TypedDict):
+    """Структурированный результат инструмента при ошибке (success=false)."""
+
+    success: Literal[False]
+    error: str
+    errorcode: NotRequired[str]
+
+
+class QuizXmlResult(TypedDict):
+    """Успешный результат генерации XML вопросов."""
+
+    success: Literal[True]
+    xmlcontent: str
+    question_count: int
+    types: dict[str, int]
+
 # Примеры структуры Moodle XML, которые выдаются модели в промпте (соответствуют qformat_xml).
 _QUESTION_EXAMPLES: dict[str, str] = {
     "multichoice": """<quiz>
@@ -50,10 +68,22 @@ _QUESTION_EXAMPLES: dict[str, str] = {
     <single>true</single>
     <shuffleanswers>false</shuffleanswers>
     <answernumbering>abc</answernumbering>
-    <answer fraction="100" format="html"><text><![CDATA[Правильный ответ.]]></text><feedback format="html"><text></text></feedback></answer>
-    <answer fraction="0" format="html"><text><![CDATA[Неверный вариант 1.]]></text><feedback format="html"><text></text></feedback></answer>
-    <answer fraction="0" format="html"><text><![CDATA[Неверный вариант 2.]]></text><feedback format="html"><text></text></feedback></answer>
-    <answer fraction="0" format="html"><text><![CDATA[Неверный вариант 3.]]></text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="100" format="html">
+      <text><![CDATA[Правильный ответ.]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="0" format="html">
+      <text><![CDATA[Неверный вариант 1.]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="0" format="html">
+      <text><![CDATA[Неверный вариант 2.]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="0" format="html">
+      <text><![CDATA[Неверный вариант 3.]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
   </question>
 </quiz>""",
     "truefalse": """<quiz>
@@ -63,8 +93,14 @@ _QUESTION_EXAMPLES: dict[str, str] = {
     <defaultgrade>1.0000000</defaultgrade>
     <penalty>0.3333333</penalty>
     <hidden>0</hidden>
-    <answer fraction="100" format="html"><text>true</text><feedback format="html"><text></text></feedback></answer>
-    <answer fraction="0" format="html"><text>false</text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="100" format="html">
+      <text>true</text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="0" format="html">
+      <text>false</text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
   </question>
 </quiz>""",
 }
@@ -74,8 +110,8 @@ PROMPT_TEMPLATE = """Ты — генератор тестовых вопросо
 Создай {num_questions} вопрос(а) типа "{question_type}" на тему: «{topic}».
 
 Требования к ответу:
-1. Выведи ТОЛЬКО XML, начинающийся с <quiz> и заканчивающийся </quiz>. Без markdown-блоков и пояснений.
-2. Каждый вопрос оформляй строго по структуре из примера (теги name/questiontext/defaultgrade обязательны).
+1. Выведи ТОЛЬКО XML от <quiz> до </quiz>: без markdown-блоков и пояснений.
+2. Вопрос оформляй точно по примеру (теги name/questiontext/defaultgrade обязательны).
 3. Текст вопроса — на русском языке, без HTML-разметки кроме базовых тегов <p>, <strong>.
 
 Пример структуры ({question_type}):
@@ -122,7 +158,7 @@ def _extract_quiz_xml(text: str) -> str:
 def _llm_chat_completion(
     settings: Settings, prompt: str, transport: httpx.BaseTransport | None = None
 ) -> str:
-    """Отправляет промпт в LM Studio (OpenAI-compatible /chat/completions) и возвращает текст ответа.
+    """Отправляет промпт в LM Studio (/chat/completions), возвращает текст ответа.
 
     @param settings конфигурация с lmstudio_url/lmstudio_model;
     @param prompt текст запроса;
@@ -146,7 +182,7 @@ def _llm_chat_completion(
     }
     try:
         # Локальная генерация может быть медленной, поэтому таймаут увеличенный.
-        client_kwargs: dict[str, Any] = {"timeout": 300.0}
+        client_kwargs: dict[str, object] = {"timeout": 300.0}
         if transport is not None:
             client_kwargs["transport"] = transport
         with httpx.Client(**client_kwargs) as client:
@@ -174,7 +210,7 @@ def _llm_chat_completion(
     return content
 
 
-def _failure(message: str) -> dict[str, Any]:
+def _failure(message: str) -> ToolFailure:
     """Строит стандартный результат ошибки инструмента."""
     return {"success": False, "error": message}
 
@@ -186,7 +222,7 @@ def _generate_quiz_xml_impl(
     question_type: str = "multichoice",
     *,
     llm_transport: httpx.BaseTransport | None = None,
-) -> dict[str, Any]:
+) -> QuizXmlResult | ToolFailure:
     """Генерирует XML вопросов (реализация инструмента; тестируется через MockTransport).
 
     @param settings конфигурация приложения;
@@ -194,7 +230,7 @@ def _generate_quiz_xml_impl(
     @param num_questions число вопросов (1..MAX_QUESTIONS_PER_REQUEST);
     @param question_type тип вопроса;
     @param llm_transport транспорт для HTTP-вызовов LLM (только тесты);
-    @return {"success": True, "xmlcontent", "question_count", "types"} либо {"success": False, "error"}.
+    @return QuizXmlResult либо ToolFailure с описанием ошибки.
     """
     if not topic.strip():
         return _failure("Тема не может быть пустой")
@@ -236,7 +272,7 @@ def _import_quiz_xml_impl(
     categoryname: str = "",
     *,
     moodle_transport: httpx.BaseTransport | None = None,
-) -> dict[str, Any]:
+) -> ImportResult | ToolFailure:
     """Импортирует XML вопросов в Moodle (реализация инструмента; тестируется через MockTransport).
 
     @param settings конфигурация приложения;
@@ -269,7 +305,7 @@ def _import_quiz_xml_impl(
         with build_client(settings, transport=moodle_transport) as client:
             data = client.import_quiz_xml(courseid, xmlcontent, categoryname=categoryname)
     except MoodleApiError as exc:
-        result: dict[str, Any] = {"success": False, "error": str(exc)}
+        result: ToolFailure = {"success": False, "error": str(exc)}
         if exc.errorcode:
             result["errorcode"] = exc.errorcode
         return result
@@ -285,7 +321,7 @@ mcp = MCPServer(SERVER_NAME)
 
 
 @mcp.tool()
-def validate_quiz_xml(xmlcontent: str) -> dict[str, Any]:
+def validate_quiz_xml(xmlcontent: str) -> dict[str, object]:
     """Проверяет документ Moodle XML вопросов перед импортом.
 
     @param xmlcontent полный XML-документ с корневым тегом <quiz>;
@@ -306,25 +342,27 @@ def validate_quiz_xml(xmlcontent: str) -> dict[str, Any]:
 @mcp.tool()
 def generate_quiz_xml(
     topic: str, num_questions: int = 5, question_type: str = "multichoice"
-) -> dict[str, Any]:
+) -> QuizXmlResult | ToolFailure:
     """Генерирует вопросы в формате Moodle XML через локальную LLM (LM Studio).
 
     @param topic тема генерации;
     @param num_questions число вопросов (1..30);
     @param question_type тип вопроса: 'multichoice' или 'truefalse';
-    @return {"success": True, "xmlcontent", "question_count", "types"} либо {"success": False, "error"}.
+    @return QuizXmlResult либо ToolFailure с описанием ошибки.
     """
     return _generate_quiz_xml_impl(Settings(), topic, num_questions, question_type)
 
 
 @mcp.tool()
-def import_quiz_xml(courseid: int, xmlcontent: str, categoryname: str = "") -> dict[str, Any]:
+def import_quiz_xml(
+    courseid: int, xmlcontent: str, categoryname: str = ""
+) -> ImportResult | ToolFailure:
     """Импортирует вопросы из Moodle XML в банк вопросов указанного курса.
 
     @param courseid id курса Moodle;
     @param xmlcontent полный документ Moodle XML с корневым тегом <quiz>;
     @param categoryname необязательное имя категории вопросов внутри курса;
-    @return данные успешного импорта либо {"success": False, "error"} при ошибке конфигурации или Moodle.
+    @return данные успешного импорта либо ToolFailure при ошибке.
     """
     return _import_quiz_xml_impl(Settings(), courseid, xmlcontent, categoryname)
 
