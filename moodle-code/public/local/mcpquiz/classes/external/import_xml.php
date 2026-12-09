@@ -18,6 +18,7 @@ namespace local_mcpquiz\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
@@ -60,6 +61,12 @@ class import_xml extends external_api {
             'imported' => new external_value(PARAM_INT, 'Number of questions imported'),
             'skipped' => new external_value(PARAM_INT, 'Number of duplicate questions skipped (already present by name)'),
             'categoryid' => new external_value(PARAM_INT, 'ID of the question category questions were imported into'),
+            'questionids' => new external_multiple_structure(
+                new external_value(PARAM_INT, 'Question id'),
+                'IDs of imported (or matched) questions',
+                VALUE_DEFAULT,
+                [],
+            ),
             'warnings' => new external_warnings(),
         ]);
     }
@@ -70,7 +77,7 @@ class import_xml extends external_api {
      * @param int $courseid Course ID.
      * @param string $xmlcontent Raw Moodle XML content to import.
      * @param string $categoryname Optional target category name inside the bank.
-     * @return array {success, imported, skipped, categoryid, warnings}
+     * @return array {success, imported, skipped, categoryid, questionids, warnings}
      */
     public static function execute(int $courseid, string $xmlcontent, string $categoryname = ''): array {
         global $DB;
@@ -286,6 +293,8 @@ class import_xml extends external_api {
                         'imported' => 0,
                         'skipped' => $duplicateskipped,
                         'categoryid' => count($targetresolvedids) > 0 ? (int) array_key_first($targetresolvedids) : (int) $category->id,
+                        // No new question was created or matched for reuse: report no ids.
+                        'questionids' => [],
                         'warnings' => $warnings,
                     ];
                 }
@@ -361,6 +370,8 @@ class import_xml extends external_api {
                 'imported' => count($qformat->questionids),
                 'skipped' => $duplicateskipped,
                 'categoryid' => (int) $qformat->category->id,
+                // Return the actual question ids so callers (e.g. create_quiz) can attach them to an activity.
+                'questionids' => array_values(array_map('intval', $qformat->questionids)),
                 'warnings' => $warnings,
             ];
         } finally {
@@ -552,6 +563,7 @@ class import_xml extends external_api {
             'imported' => 0,
             'skipped' => 0,
             'categoryid' => 0,
+            'questionids' => [],
             'warnings' => [['warningcode' => $code, 'item' => $item, 'message' => $message]],
         ];
     }
