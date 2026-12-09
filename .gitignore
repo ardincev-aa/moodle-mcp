@@ -4,4 +4,12 @@ __pycache__/
 *.egg-info/
 .ruff_cache/
 .pytest_cache/
-.phpstorm.meta.php/
+moodledata/
+
+# Игнорируем всё ядро Moodle, кроме нашего плагина
+moodle-code/*
+!moodle-code/public/
+moodle-code/public/*
+!moodle-code/public/local/
+moodle-code/public/local/*
+!moodle-code/public/local/mcpquiz/
