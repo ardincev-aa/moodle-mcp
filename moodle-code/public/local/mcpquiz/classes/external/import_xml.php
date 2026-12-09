@@ -129,11 +129,11 @@ class import_xml extends external_api {
         // Resolve the target category: by name (creating it when needed) or the bank default.
         if ($categoryname !== '') {
             require_capability('moodle/question:managecategory', $context);
+            // Search for a named category anywhere under this context (not just root level).
             $existing = $DB->get_record('question_categories', [
                 'contextid' => $context->id,
-                'parent' => 0,
                 'name' => $categoryname,
-            ]);
+            ], '*', IGNORE_MULTIPLE);
             if ($existing) {
                 $category = $existing;
             } else {
@@ -146,9 +146,11 @@ class import_xml extends external_api {
                 $record->info = '';
                 $record->contextid = $context->id;
                 $record->stamp = make_unique_id_code();
-                $record->idnumber = '';
-                $category = new \stdClass();
-                $category->id = $DB->insert_record('question_categories', $record);
+                // idnumber intentionally not set to preserve NULL (unique constraint on contextid+idnumber)
+                $record->id = $DB->insert_record('question_categories', $record);
+                // qformat_default::setCategory() reads category->contextid, so the full
+                // record (with id and contextid) must be passed through.
+                $category = $record;
             }
         } else {
             $category = question_get_default_category($context->id, true);
