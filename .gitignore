@@ -1,21 +1,7 @@
-moodle-code/*
-!moodle-code/public/
-moodle-code/public/*
-!moodle-code/public/local/
-moodle-code/public/local/*
-!moodle-code/public/local/mcpquiz/
-moodledata/
 .env
 __pycache__/
 .venv/
 *.egg-info/
 .ruff_cache/
 .pytest_cache/
-# Ignore generated PhpStorm metadata entirely (overrides moodle-code/.gitignore negations)
-moodle-code/.phpstorm.meta.php/
-moodle-code/.phpstorm.meta.php/
-moodle-code/.phpstorm.meta.php/
-moodle-code/.phpstorm.meta.php/
 .phpstorm.meta.php/
-.phpstorm.meta.php/
-moodle-code/.phpstorm.meta.php
