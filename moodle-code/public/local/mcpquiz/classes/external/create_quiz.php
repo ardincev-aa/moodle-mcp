@@ -213,6 +213,9 @@ class create_quiz extends external_api {
             'completionview' => COMPLETION_VIEW_NOT_REQUIRED,
             'completionexpected' => 0,
             'grade' => max(0.0, (float) $maxgrade),
+            // add_moduleinfo() syncs the grade item idnumber from this field; keep it
+            // explicit so the property is always defined (no PHP undefined-property notice).
+            'cmidnumber' => '',
         ]);
 
         try {
@@ -239,7 +242,9 @@ class create_quiz extends external_api {
             $quiz->cmid = $cmid;
             foreach (self::sanitize_question_ids($questionids) as $qid) {
                 try {
-                    if (quiz_add_quiz_question($qid, $quiz)) {
+                    // quiz_add_quiz_question() returns false only when the question is
+                    // already present in the quiz, and null when it was attached successfully.
+                    if (quiz_add_quiz_question($qid, $quiz) !== false) {
                         $addedcount++;
                     }
                 } catch (\moodle_exception | \coding_exception $e) {
@@ -247,7 +252,7 @@ class create_quiz extends external_api {
                     // log it and continue with the remaining ids so the caller learns what happened per id.
                     error_log('MCPQuizCreateQuiz could not attach question ' . $qid . ': ' . $e->getMessage());
                     $warnings[] = [
-                        'warningcode' => 'createquiz_error_questionadd',
+                        'warningcode' => 'createquizerrorquestionadd',
                         'item' => 'questionids[' . $qid . ']',
                         'message' => get_string('createquizerror_questionadd', 'local_mcpquiz'),
                     ];

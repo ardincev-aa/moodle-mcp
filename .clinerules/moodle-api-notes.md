@@ -43,3 +43,6 @@
 ## Создание теста (`mod_quiz`) в Moodle 5.1
 - Пересчёт суммы баллов теста выполнять строго через `\mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades()` (не использовать deprecated `quiz_update_sumgrades()`, и следить за нижним подчёркиванием в неймспейсе `\mod_quiz\`, а не `\mod\quiz\`).
 - После пересчёта вызывать `quiz_grade_item_update($quiz)` с предварительно проставленным `$quiz->cmid = $cmid`.
+- `quiz_add_quiz_question($qid, $quiz)` в Moodle 5.1 возвращает `false` только если вопрос уже есть в тесте, а при успешном добавлении возвращает `null` (void) — проверять строго через `!== false`.
+- В `$moduleinfo` для `add_moduleinfo()` обязательно передавать `'cmidnumber' => ''`, иначе `course/modlib.php` кидает PHP Warning.
+- Поле `warningcode` в `external_warnings()` имеет тип `PARAM_ALPHANUM` — не использовать подчёркивания `_` в кодах предупреждений.

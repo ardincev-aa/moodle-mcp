@@ -276,7 +276,7 @@ class import_xml extends external_api {
                     $names[] = '...';
                 }
                 $warnings[] = [
-                    'warningcode' => 'duplicate_questions_skipped',
+                    'warningcode' => 'duplicatequestionsskipped',
                     'item' => 'xmlcontent',
                     'message' => get_string('import_warning_dupnames', 'local_mcpquiz', (object) [
                         'count' => $duplicateskipped,
