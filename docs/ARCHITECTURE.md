@@ -74,3 +74,11 @@
 | `success` | Response | `PARAM_BOOL` | Флаг успешного импорта (`true`, если импортирован хотя бы 1 вопрос) |
 | `importedcount` | Response | `PARAM_INT` | Количество успешно добавленных вопросов |
 | `message` | Response | `PARAM_TEXT` | Детали импорта или описание ошибки |
+
+### 2.3. Автосоздание элемента «Тест» (`local_mcpquiz_create_quiz`)
+- **MCP-инструмент `create_quiz`:** принимает `courseid`, `name`, `intro`, `section`, `questionids` (из ответа `import_quiz_xml`) и `maxgrade`.
+- **Веб-сервис Moodle (`classes/external/create_quiz.php`):**
+  1. Проверяет права `moodle/course:manageactivities` и `mod/quiz:addinstance` на целевом курсе.
+  2. Создаёт экземпляр модуля `quiz` через `add_moduleinfo()`.
+  3. Привязывает вопросы через `quiz_add_quiz_question()` и пересчитывает сумму баллов актуальным API Moodle 5.1 (`\mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades()`).
+  4. Возвращает `quizid`, `cmid`, `addedcount` и прямую ссылку `url` (`/mod/quiz/view.php?id=<cmid>`).
