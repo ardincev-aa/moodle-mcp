@@ -34,11 +34,20 @@ $functions = [
         'capabilities'  => 'moodle/question:add,moodle/course:manageactivities',
         'ajax'          => false,
     ],
+    'local_mcpquiz_create_quiz' => [
+        'classname'     => \local_mcpquiz\external\create_quiz::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Create a Quiz activity in the course and attach existing questions to it.',
+        'type'          => 'write',
+        'capabilities'  => 'moodle/question:add,moodle/course:manageactivities,mod/quiz:addinstance',
+        'ajax'          => false,
+    ],
 ];
 
 $services = [
     'mcpquiz' => [
-        'functions'       => ['local_mcpquiz_import_xml'],
+        'functions'       => ['local_mcpquiz_import_xml', 'local_mcpquiz_create_quiz'],
         'restrictedusers' => 0,
         'enabled'         => 1,
         // Tokens for this service are scoped to the course context by default.
