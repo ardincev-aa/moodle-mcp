@@ -56,7 +56,7 @@
     - Обновить docstring `import_quiz_xml` (возвращает `questionids`).
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run python -c 'import asyncio; from moodle_mcp.server import mcp; print(sorted(t.name for t in asyncio.run(mcp.list_tools())))'` → 4 инструмента.
 
-- [ ] **Шаг 6:** Тесты `create_quiz` и `questionids` в `pytest`.
+- [x] **Шаг 6:** Тесты `create_quiz` и `questionids` в `pytest`.
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py`
   - **Контракт (MockTransport, без сети):**
     - `test_create_quiz_success`: handler проверяет `wsfunction == "local_mcpquiz_create_quiz"`, `courseid == "2"`, `name`, `questionids[0] == "7"`, `questionids[1] == "8"`, `maxgrade == "10.0"`; возвращает `{"success": True, "quizid": 5, "cmid": 9, "url": "http://moodle.test/mod/quiz/view.php?id=9", "addedcount": 2}`.

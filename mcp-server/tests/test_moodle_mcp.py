@@ -22,6 +22,7 @@ from moodle_mcp.moodle_client import (
 )
 from moodle_mcp.server import (
     MAX_QUESTIONS_PER_REQUEST,
+    _create_quiz_impl,
     _generate_quiz_xml_impl,
     _import_quiz_xml_impl,
     mcp,
@@ -336,6 +337,119 @@ def test_import_closes_http_client_on_api_error(monkeypatch: pytest.MonkeyPatch)
     assert closed == [True]
 
 
+# === create_quiz ===============================================================
+
+def test_create_quiz_success() -> None:
+    """Форма запроса содержит все параметры, ответ пробрасывается в CreateQuizResult."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert request.url.path == "/webservice/rest/server.php"
+        assert form["wsfunction"] == "local_mcpquiz_create_quiz"
+        assert form["courseid"] == "2"
+        assert form["name"] == "Контрольная"
+        # Массив кодируется индексным синтаксисом questionids[idx].
+        assert form["questionids[0]"] == "7"
+        assert form["questionids[1]"] == "8"
+        assert form["maxgrade"] == "10.0"
+        return httpx.Response(200, json={
+            "success": True,
+            "quizid": 5,
+            "cmid": 9,
+            "url": "http://moodle.test/mod/quiz/view.php?id=9",
+            "addedcount": 2,
+        })
+
+    result = _create_quiz_impl(
+        make_settings(), 2, "Контрольная", questionids=[7, 8],
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["quizid"] == 5
+    assert result["cmid"] == 9
+    assert result["url"] == "http://moodle.test/mod/quiz/view.php?id=9"
+    assert result["addedcount"] == 2
+
+
+def test_create_quiz_empty_questionids() -> None:
+    """Без вопросов форма не должна содержать ключей questionids[…]."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert not any(key.startswith("questionids[") for key in form)
+        return httpx.Response(200, json={
+            "success": True,
+            "quizid": 5,
+            "cmid": 9,
+            "url": "http://moodle.test/mod/quiz/view.php?id=9",
+            "addedcount": 0,
+        })
+
+    result = _create_quiz_impl(
+        make_settings(), 2, "Пустой тест", questionids=[],
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["addedcount"] == 0
+
+
+def test_create_quiz_invalid_name() -> None:
+    """Пустое название — controlled-ошибка до любых сетевых вызовов."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При невалидном name сеть не должна вызываться")
+
+    result = _create_quiz_impl(
+        make_settings(), 2, "   ", moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "name" in result["error"]
+
+
+def test_create_quiz_non_int_questionid() -> None:
+    """questionids со строкой вместо числа — controlled-ошибка без сети."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При невалидном questionids сеть не должна вызываться")
+
+    result = _create_quiz_impl(
+        make_settings(), 2, "Тест", questionids=["abc"],
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "questionids" in result["error"]
+
+
+def test_create_quiz_ws_exception_maps_to_structured_result() -> None:
+    """exception/errorcode от Moodle маппятся в ToolFailure со success=false."""
+    body = {"exception": "Course not found", "errorcode": "createquiz_courseinvalid"}
+    result = _create_quiz_impl(
+        make_settings(), 99, "Тест", moodle_transport=moodle_transport(body),
+    )
+    assert result["success"] is False
+    assert "Course not found" in result["error"]
+    assert result.get("errorcode") == "createquiz_courseinvalid"
+
+
+def test_import_result_includes_questionids() -> None:
+    """_import_quiz_xml_impl пробрасывает questionids из ответа WS."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "success": True,
+            "imported": 1,
+            "categoryid": 3,
+            "questionids": [41, 42],
+            "warnings": [],
+        })
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["questionids"] == [41, 42]
+
+
 def test_env_file_path_is_absolute() -> None:
     """Путь к .env разрешается от файла модуля, а не от CWD — он должен быть абсолютным."""
     env_file = Path(str(Settings.model_config.get("env_file", "")))
@@ -361,9 +475,14 @@ def test_validate_config_accepts_good_url(good_url: str) -> None:
 
 # === Регистрация инструментов ==================================================
 
-def test_server_registers_three_tools() -> None:
+def test_server_registers_four_tools() -> None:
     result = asyncio.run(mcp.list_tools())
     # Разные версии SDK возвращают то list, то ListToolsResult — поддержим оба.
     tools = result if isinstance(result, list) else getattr(result, "tools", [])
     names = sorted(t.name for t in tools)
-    assert names == ["generate_quiz_xml", "import_quiz_xml", "validate_quiz_xml"]
+    assert names == [
+        "create_quiz",
+        "generate_quiz_xml",
+        "import_quiz_xml",
+        "validate_quiz_xml",
+    ]
