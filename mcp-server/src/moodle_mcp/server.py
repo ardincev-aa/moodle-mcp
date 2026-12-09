@@ -264,9 +264,10 @@ def _import_quiz_xml_impl(
     except MoodleApiError as exc:
         return _failure(str(exc))
 
-    client = build_client(settings, transport=moodle_transport)
     try:
-        data = client.import_quiz_xml(courseid, xmlcontent, categoryname=categoryname)
+        # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
+        with build_client(settings, transport=moodle_transport) as client:
+            data = client.import_quiz_xml(courseid, xmlcontent, categoryname=categoryname)
     except MoodleApiError as exc:
         result: dict[str, Any] = {"success": False, "error": str(exc)}
         if exc.errorcode:

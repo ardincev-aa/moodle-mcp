@@ -9,12 +9,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl
 
 import httpx
+import pytest
 
-from moodle_mcp.moodle_client import Settings
+from moodle_mcp.moodle_client import (
+    MoodleClient,
+    MoodleConfigError,
+    Settings,
+)
 from moodle_mcp.server import (
     MAX_QUESTIONS_PER_REQUEST,
     _generate_quiz_xml_impl,
@@ -263,6 +269,64 @@ def test_import_moodle_http_error() -> None:
     )
     assert result["success"] is False
     assert "HTTP 500" in result["error"]
+
+
+def test_import_closes_http_client_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Клиент обязан закрываться после импорта (менеджер контекста), иначе течёт соединение."""
+    closed: list[bool] = []
+    original_close = MoodleClient.close
+
+    def spy_close(self: MoodleClient) -> None:
+        closed.append(True)
+        original_close(self)
+
+    monkeypatch.setattr(MoodleClient, "close", spy_close)
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=moodle_transport({"success": True}),
+    )
+    assert result["success"] is True
+    assert closed == [True]
+
+
+def test_import_closes_http_client_on_api_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Даже при MoodleApiError клиент должен быть закрыт."""
+    closed: list[bool] = []
+    original_close = MoodleClient.close
+
+    def spy_close(self: MoodleClient) -> None:
+        closed.append(True)
+        original_close(self)
+
+    monkeypatch.setattr(MoodleClient, "close", spy_close)
+    body = {"exception": "Invalid context id specified", "errorcode": "importfailed"}
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=moodle_transport(body),
+    )
+    assert result["success"] is False
+    assert closed == [True]
+
+
+def test_env_file_path_is_absolute() -> None:
+    """Путь к .env разрешается от файла модуля, а не от CWD — он должен быть абсолютным."""
+    env_file = Path(str(Settings.model_config.get("env_file", "")))
+    assert env_file.is_absolute()
+
+
+@pytest.mark.parametrize(
+    "bad_url", ["localhost:8080", "ftp://moodle.test", "http://", "not-a-url"],
+)
+def test_validate_config_rejects_bad_url(bad_url: str) -> None:
+    """URL без схемы http/https или без хоста — понятная конфигурационная ошибка."""
+    with pytest.raises(MoodleConfigError):
+        make_settings(moodle_url=bad_url).validate_config()
+
+
+@pytest.mark.parametrize(
+    "good_url", ["http://moodle.test:8080/", "https://moodle.example.com"],
+)
+def test_validate_config_accepts_good_url(good_url: str) -> None:
+    """Корректные URL со схемой и хостом проходят валидацию."""
+    make_settings(moodle_url=good_url).validate_config()
 
 
 # === Регистрация инструментов ==================================================

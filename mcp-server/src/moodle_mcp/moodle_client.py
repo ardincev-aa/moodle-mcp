@@ -10,12 +10,18 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Self
+from urllib.parse import urlparse
 
 import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 WS_FUNCTION = "local_mcpquiz_import_xml"
+
+# Путь к .env разрешается от файла модуля (mcp-server/.env), а не от текущей
+# рабочей директории — настройки находятся при запуске из любого места.
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class MoodleApiError(Exception):
@@ -45,7 +51,7 @@ class MoodleHTTPError(MoodleApiError):
 class Settings(BaseSettings):
     """Конфигурация из переменных окружения (и .env)."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
 
     moodle_url: str = ""  # например http://localhost:8080
     moodle_token: str = ""  # перманентный токен сервиса mcpquiz
@@ -65,6 +71,12 @@ class Settings(BaseSettings):
             raise MoodleConfigError(
                 f"Не задан MOODLE_TOKEN (сервис '{self.moodle_service}'): выдайте перманентный токен "
                 "и пропишите его в .env."
+            )
+        parsed = urlparse(self.moodle_url.strip())
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise MoodleConfigError(
+                f"MOODLE_URL '{self.moodle_url}' некорректен: ожидается полный URL вида "
+                "'http://localhost:8080' со схемой http/https и хостом."
             )
 
 
