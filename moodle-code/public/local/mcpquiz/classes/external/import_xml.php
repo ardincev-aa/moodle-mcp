@@ -117,8 +117,6 @@ class import_xml extends external_api {
      * @return array Import result payload.
      */
     protected static function import_questions(\stdClass $course, string $xmlcontent, string $categoryname): array {
-        global $DB;
-
         // The system question bank instance (mod_qbank) of the course is created on first use.
         $cm = question_bank_helper::get_default_open_instance_system_type($course, true);
         if ($cm === null) {
@@ -126,37 +124,57 @@ class import_xml extends external_api {
         }
         $context = \context_module::instance($cm->id);
 
-        // Resolve the target category: by name (creating it when needed) or the bank default.
-        if ($categoryname !== '') {
-            require_capability('moodle/question:managecategory', $context);
-            // Search for a named category anywhere under this context (not just root level).
-            $existing = $DB->get_record('question_categories', [
-                'contextid' => $context->id,
-                'name' => $categoryname,
-            ], '*', IGNORE_MULTIPLE);
-            if ($existing) {
-                $category = $existing;
-            } else {
-                // Mirror the creation pattern used by qformat_default::create_category_path().
-                $topcategory = question_get_top_category($context->id, true);
-                $record = new \stdClass();
-                $record->parent = $topcategory->id ?? 0;
-                $record->sortorder = 999;
-                $record->name = s($categoryname);
-                $record->info = '';
-                $record->contextid = $context->id;
-                $record->stamp = make_unique_id_code();
-                // idnumber intentionally not set to preserve NULL (unique constraint on contextid+idnumber)
-                $record->id = $DB->insert_record('question_categories', $record);
-                // qformat_default::setCategory() reads category->contextid, so the full
-                // record (with id and contextid) must be passed through.
-                $category = $record;
-            }
-        } else {
-            $category = question_get_default_category($context->id, true);
-        }
+        // Default target category; it receives questions that are not preceded by a
+        // <question type="category"> element in the import file.
+        $category = question_get_default_category($context->id, true);
         if (!$category) {
             return self::failure('nocategory', 'categoryname', get_string('importerror_nocategory', 'local_mcpquiz'));
+        }
+
+        // When the caller provided a category name and the file does not carry its own
+        // <question type="category"> element, prepend one. Category resolution/creation is then
+        // handled by qformat_default::create_category_path(), which applies context permissions
+        // (moodle/question:managecategory) and fires question_category_created events - no direct
+        // DB writes needed here. The file keeps full control when it defines categories itself.
+        $categoryname = trim($categoryname);
+        if ($categoryname !== '' && !self::xml_has_category_element($xmlcontent)) {
+            try {
+                $xdom = new \DOMDocument('1.0', 'UTF-8');
+                $previouserrors = libxml_use_internal_errors(true);
+                if (!$xdom->loadXML($xmlcontent)) {
+                    return self::failure('invalidxml', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
+                }
+
+                // A plain "top > sub" style name becomes a nested path; qformat_default splits on '/'.
+                $catquestion = $xdom->createElement('question');
+                $catquestion->setAttribute('type', 'category');
+                $textnode = $xdom->createElement('text');
+                $textnode->appendChild($xdom->createTextNode($categoryname));
+                $categorynode = $xdom->createElement('category');
+                $categorynode->appendChild($textnode);
+                $catquestion->appendChild($categorynode);
+
+                // Import the node into the document first, then place it before the first question.
+                $root = $xdom->documentElement;
+                $imported = $root->appendChild($xdom->importNode($catquestion, true));
+
+                $firstquestion = null;
+                foreach ($root->childNodes as $node) {
+                    if ($node instanceof \DOMElement
+                            && strtolower((string) $node->nodeName) === 'question'
+                            && strtolower((string) $node->getAttribute('type')) !== 'category') {
+                        $firstquestion = $node;
+                        break;
+                    }
+                }
+                if ($firstquestion !== null) {
+                    $root->insertBefore($imported, $firstquestion);
+                }
+                $xmlcontent = (string) $xdom->saveXML();
+            } finally {
+                libxml_clear_errors();
+                libxml_use_internal_errors($previouserrors);
+            }
         }
 
         // Persist the XML in a temporary request directory and let qformat_xml read it from disk.
@@ -175,8 +193,8 @@ class import_xml extends external_api {
             $qformat->setFilename($tmpfile);
             $qformat->setRealfilename('mcpquiz_questions.xml');
             $qformat->set_display_progress(false); // No echo output in web service context.
-            $qformat->catfromfile = 0;     // Category comes from parameters only, never from the file.
-            $qformat->contextfromfile = 0; // Context is fixed to the course bank.
+            $qformat->setCatfromfile(true);    // Use <question type="category"> elements from the file, if any.
+            $qformat->contextfromfile = 0;     // Context is fixed to the course bank.
             $qformat->stoponerror = false; // Import as many questions as possible, report errors as warnings.
 
             if (!$qformat->importpreprocess()) {
@@ -184,10 +202,14 @@ class import_xml extends external_api {
             }
 
             // The format echoes notifications on errors; keep them out of the response body
-            // but capture their text for the warnings list.
+            // but capture their text for the warnings list. Use try/finally so the output
+            // buffer is always released, even when the import throws an exception.
             ob_start();
-            $result = $qformat->importprocess();
-            $output = strip_tags((string) ob_get_clean());
+            try {
+                $result = $qformat->importprocess();
+            } finally {
+                $output = strip_tags((string) ob_get_clean());
+            }
 
             if ($result === false || count($qformat->questionids) === 0) {
                 return self::failure('importfailed', 'xmlcontent', trim($output));
@@ -195,6 +217,12 @@ class import_xml extends external_api {
 
             if (!$qformat->importpostprocess()) {
                 return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcpquiz'));
+            }
+
+            $warnings = [];
+            if (!empty(trim($output))) {
+                // Some questions were skipped by the format; surface its messages as warnings.
+                $warnings[] = ['warningcode' => 'importmessages', 'item' => 'xmlcontent', 'message' => trim($output)];
             }
 
             // Log the import into this category, same as question/bank/importquestions/import.php.
@@ -208,7 +236,7 @@ class import_xml extends external_api {
                 'success' => true,
                 'imported' => count($qformat->questionids),
                 'categoryid' => (int) $qformat->category->id,
-                'warnings' => [],
+                'warnings' => $warnings,
             ];
         } finally {
             @unlink($tmpfile);
@@ -217,6 +245,32 @@ class import_xml extends external_api {
                 @rmdir($tmpdir);
             }
         }
+    }
+
+    /**
+     * Check whether the XML already contains a <question type="category"> element.
+     *
+     * @param string $xmlcontent Raw Moodle XML question content (already well-formed).
+     * @return bool True when at least one category element is present.
+     */
+    protected static function xml_has_category_element(string $xmlcontent): bool {
+        try {
+            $xdom = new \DOMDocument();
+            $previouserrors = libxml_use_internal_errors(true);
+            if (!$xdom->loadXML($xmlcontent)) {
+                return false;
+            }
+            foreach ($xdom->getElementsByTagName('question') as $node) {
+                /** @var \DOMNode $node */
+                if (strtolower((string) $node->getAttribute('type')) === 'category') {
+                    return true;
+                }
+            }
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previouserrors);
+        }
+        return false;
     }
 
     /**
