@@ -166,4 +166,82 @@ XML;
         $this->expectException(\require_login_exception::class);
         import_xml::execute((int) $course->id, $this->get_sample_xml(), '');
     }
+
+    /**
+     * Test create_quiz rejects an empty quiz name with a structured warning.
+     */
+    public function test_create_quiz_rejects_empty_name(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+
+        $res = create_quiz::execute((int) $course->id, '   ', '', 1, [], 10.0);
+        $res = external_api::clean_returnvalue(create_quiz::execute_returns(), $res);
+
+        $this->assertFalse($res['success']);
+        $this->assertSame('createquizfailed', $res['warnings'][0]['warningcode']);
+        $this->assertSame('name', $res['warnings'][0]['item']);
+    }
+
+    /**
+     * Test create_quiz rejects attaching a question the user is not allowed to use
+     * (from another course's question bank), reporting it as a warning.
+     */
+    public function test_create_quiz_rejects_foreign_question(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $coursea = $this->getDataGenerator()->create_course();
+        $courseb = $this->getDataGenerator()->create_course();
+
+        // Import a question into course B's bank as admin.
+        $importres = import_xml::execute((int) $courseb->id, $this->get_sample_xml(), 'Foreign');
+        $importres = external_api::clean_returnvalue(import_xml::execute_returns(), $importres);
+        $this->assertTrue($importres['success']);
+        $this->assertNotEmpty($importres['questionids']);
+        $foreignqid = $importres['questionids'][0];
+
+        // A teacher enrolled only in course A must not be able to use course B's question.
+        $teacher = $this->getDataGenerator()->create_and_enrol($coursea, 'editingteacher');
+        $this->setUser($teacher);
+
+        $res = create_quiz::execute((int) $coursea->id, 'Quiz with foreign question', '', 1, [$foreignqid], 10.0);
+        $res = external_api::clean_returnvalue(create_quiz::execute_returns(), $res);
+
+        $this->assertTrue($res['success']);
+        $this->assertSame(0, $res['addedcount']);
+        $this->assertNotEmpty($res['warnings']);
+        $this->assertSame('createquizerrorquestionadd', $res['warnings'][0]['warningcode']);
+    }
+
+    /**
+     * Test that every returned warningcode is alphanumeric only (PARAM_ALPHANUM),
+     * including the renamed category-drop warning code.
+     */
+    public function test_import_warning_codes_have_no_underscore(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+
+        // A file with a <question type="category"> node plus a requested categoryname
+        // triggers the "categories ignored" warning (llmcategoriesignored).
+        $xml = str_replace(
+            '<quiz>',
+            '<quiz><question type="category"><category><text>Ignored/Path</text></category></question>',
+            $this->get_sample_xml()
+        );
+
+        $res = import_xml::execute((int) $course->id, $xml, 'Target Category');
+        $res = external_api::clean_returnvalue(import_xml::execute_returns(), $res);
+
+        $this->assertTrue($res['success']);
+        $codes = array_column($res['warnings'], 'warningcode');
+        $this->assertContains('llmcategoriesignored', $codes);
+        foreach ($codes as $code) {
+            $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $code,
+                "warningcode '{$code}' must contain only letters and digits");
+        }
+    }
 }

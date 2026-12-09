@@ -86,9 +86,10 @@ class ImportResult(TypedDict):
 
     success: Literal[True]
     imported: NotRequired[int]
+    skipped: NotRequired[int]
     categoryid: NotRequired[int]
     questionids: NotRequired[list[int]]
-    warnings: NotRequired[list[str]]
+    warnings: NotRequired[list[object]]
 
 
 class CreateQuizResult(TypedDict):

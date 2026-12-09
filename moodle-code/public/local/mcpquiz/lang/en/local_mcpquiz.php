@@ -22,6 +22,7 @@ $string['domerror'] = 'Could not modify the XML document structure.';
 $string['import_warning_dupnames'] = 'Skipped {$a->count} duplicate question(s): a question with the same name already exists in the target category. Existing questions are never overwritten or duplicated. Skipped names: {$a->skipped}';
 $string['createquizerror_db'] = 'A database error occurred while creating the quiz. Check the server logs for details.';
 $string['createquizerror_courseinvalid'] = 'The specified course could not be found or is not accessible.';
+$string['createquizerror_emptyname'] = 'The quiz name cannot be empty.';
 $string['createquizerror_unknown'] = 'An unexpected error prevented the quiz from being created. Check the server logs for details.';
 $string['createquizerror_questionadd'] = 'Question could not be attached to the new quiz because it no longer exists or cannot be used in a quiz (for example, a random question without content).';
 

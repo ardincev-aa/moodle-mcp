@@ -12,14 +12,14 @@
 
 ## Архитектура
 Проект состоит из двух компонентов:
-1. **`moodle-code/public/local/mcpquiz/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервис `local_mcpquiz_import_xml`.
-2. **`mcp-server/`** — асинхронный Python 3.12 MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`).
+1. **`moodle-code/public/local/mcpquiz/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcpquiz_import_xml` и `local_mcpquiz_create_quiz`.
+2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`).
 
 Подробное описание внутренних механизмов и схемы взаимодействия см. в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Требования
 - **Moodle:** 5.1+ (протестировано на `5.1.10`, PostgreSQL 17, Docker)
-- **Python:** 3.12+ и менеджер пакетов [uv](https://astral.sh)
+- **Python:** 3.11+ и менеджер пакетов [uv](https://astral.sh)
 - **LLM Backend:** LM Studio (или любой OpenAI-совместимый endpoint, например `http://localhost:1234/v1`)
 
 ## Быстрый старт
@@ -31,7 +31,7 @@
    php admin/cli/upgrade.php --non-interactive
    ```
 3. Включите веб-сервисы и протокол REST (**Администрирование -> Сервер -> Веб-сервисы -> Обзор**).
-4. Проверьте наличие сервиса **`mcpquiz`** (`local_mcpquiz_import_xml`), назначьте пользователя и сгенерируйте для него REST-токен.
+4. Проверьте наличие сервиса **`mcpquiz`** (`local_mcpquiz_import_xml`, `local_mcpquiz_create_quiz`), назначьте пользователя и сгенерируйте для него REST-токен.
 
 ### 2. Настройка и запуск MCP-сервера
 ```bash

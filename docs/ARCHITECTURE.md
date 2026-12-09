@@ -71,9 +71,12 @@
 | `courseid` | Request | `PARAM_INT` | ID целевого курса в Moodle |
 | `xmlcontent` | Request | `PARAM_RAW` | Валидный документ Moodle XML |
 | `categoryname` | Request | `PARAM_TEXT` | Название категории в банке вопросов (опционально) |
-| `success` | Response | `PARAM_BOOL` | Флаг успешного импорта (`true`, если импортирован хотя бы 1 вопрос) |
-| `importedcount` | Response | `PARAM_INT` | Количество успешно добавленных вопросов |
-| `message` | Response | `PARAM_TEXT` | Детали импорта или описание ошибки |
+| `success` | Response | `PARAM_BOOL` | Флаг успешного импорта (без фатальных ошибок) |
+| `imported` | Response | `PARAM_INT` | Количество успешно добавленных вопросов |
+| `skipped` | Response | `PARAM_INT` | Количество пропущенных дубликатов |
+| `categoryid` | Response | `PARAM_INT` | ID целевой категории вопросов |
+| `questionids` | Response | `PARAM_INT[]` | ID импортированных (или найденных) вопросов |
+| `warnings` | Response | `external_warnings` | Список предупреждений |
 
 ### 2.3. Автосоздание элемента «Тест» (`local_mcpquiz_create_quiz`)
 - **MCP-инструмент `create_quiz`:** принимает `courseid`, `name`, `intro`, `section`, `questionids` (из ответа `import_quiz_xml`) и `maxgrade`.

@@ -87,6 +87,7 @@ class import_xml extends external_api {
             'xmlcontent' => is_string($xmlcontent) ? trim((string) $xmlcontent) : '',
             'categoryname' => is_string($categoryname) ? trim((string) $categoryname) : '',
         ]);
+        $xmlcontent = trim($xmlcontent);
         if ($xmlcontent === '') {
             return self::failure('emptyxml', 'xmlcontent', get_string('importerror_emptyxml', 'local_mcpquiz'));
         }
@@ -105,11 +106,15 @@ class import_xml extends external_api {
         // Resolve the course with a controlled failure instead of letting a raw exception escape.
         try {
             $course = get_course($courseid);
+        } catch (\dml_missing_record_exception $e) {
+            // Course does not exist: report it as an invalid course, not a database error.
+            error_log('MCPQuizImport course not found: ' . $e->getMessage());
+            return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcpquiz'));
         } catch (\dml_exception $e) {
             error_log('MCPQuizImport course lookup DB failure: ' . $e->getMessage());
             return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcpquiz'));
         } catch (\moodle_exception $e) {
-            // Moodle's own exceptions carry safe, user-facing messages (e.g. course not found).
+            // Moodle's own exceptions carry safe, user-facing messages.
             error_log('MCPQuizImport course resolution failure: ' . $e->getMessage());
             return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcpquiz'));
         }
@@ -207,7 +212,7 @@ class import_xml extends external_api {
             $warnings = [];
             if ($droppedcategories > 0) {
                 $warnings[] = [
-                    'warningcode' => 'llm_categories_ignored',
+                    'warningcode' => 'llmcategoriesignored',
                     'item' => 'xmlcontent',
                     'message' => "Removed {$droppedcategories} category element(s) from the file: the requested categoryname takes precedence.",
                 ];

@@ -31,7 +31,7 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Import quiz questions from Moodle XML format into the course question bank.',
         'type'          => 'write',
-        'capabilities'  => 'moodle/question:add,moodle/course:manageactivities',
+        'capabilities'  => 'moodle/question:add',
         'ajax'          => false,
     ],
     'local_mcpquiz_create_quiz' => [
@@ -40,7 +40,7 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Create a Quiz activity in the course and attach existing questions to it.',
         'type'          => 'write',
-        'capabilities'  => 'moodle/question:add,moodle/course:manageactivities,mod/quiz:addinstance',
+        'capabilities'  => 'moodle/course:manageactivities,mod/quiz:addinstance,moodle/question:useall',
         'ajax'          => false,
     ],
 ];

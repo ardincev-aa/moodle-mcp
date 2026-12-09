@@ -25,6 +25,7 @@ use core_external\external_warnings;
 
 defined('MOODLE_INTERNAL') || die();
 
+require_once($CFG->libdir . '/questionlib.php');
 require_once($CFG->dirroot . '/course/modlib.php');
 require_once($CFG->dirroot . '/mod/quiz/lib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
@@ -169,14 +170,23 @@ class create_quiz extends external_api {
             'maxgrade' => (float) $maxgrade,
         ]);
 
+        $name = trim($name);
+        if ($name === '') {
+            return self::failure('createquizfailed', 'name', get_string('createquizerror_emptyname', 'local_mcpquiz'));
+        }
+
         // Resolve the course with a controlled failure instead of letting a raw exception escape.
         try {
             $course = get_course($courseid);
+        } catch (\dml_missing_record_exception $e) {
+            // Course does not exist: report it as an invalid course, not a database error.
+            error_log('MCPQuizCreateQuiz course not found: ' . $e->getMessage());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_courseinvalid', 'local_mcpquiz'));
         } catch (\dml_exception $e) {
             error_log('MCPQuizCreateQuiz course lookup DB failure: ' . $e->getMessage());
             return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcpquiz'));
         } catch (\moodle_exception $e) {
-            // Moodle's own exceptions carry safe, user-facing messages (e.g. course not found).
+            // Moodle's own exceptions carry safe, user-facing messages.
             error_log('MCPQuizCreateQuiz course resolution failure: ' . $e->getMessage());
             return self::failure('createquizfailed', 'course', get_string('createquizerror_courseinvalid', 'local_mcpquiz'));
         }
@@ -188,13 +198,13 @@ class create_quiz extends external_api {
 
         try {
             $module = $DB->get_record('modules', ['name' => 'quiz'], '*', MUST_EXIST);
-        } catch (\dml_exception $e) {
-            error_log('MCPQuizCreateQuiz modules lookup DB failure: ' . $e->getMessage());
-            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcpquiz'));
         } catch (\dml_missing_record_exception $e) {
             // Quiz module disabled or uninstalled in this site.
             error_log('MCPQuizCreateQuiz quiz module record missing: ' . $e->getMessage());
             return self::failure('createquizfailed', 'course', get_string('createquizerror_unknown', 'local_mcpquiz'));
+        } catch (\dml_exception $e) {
+            error_log('MCPQuizCreateQuiz modules lookup DB failure: ' . $e->getMessage());
+            return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcpquiz'));
         }
 
         // Build the full moduleinfo object exactly like mod/quiz/mod_form.php submission does.
@@ -242,14 +252,18 @@ class create_quiz extends external_api {
             $quiz->cmid = $cmid;
             foreach (self::sanitize_question_ids($questionids) as $qid) {
                 try {
+                    // Enforce per-question capability: only questions the user is allowed
+                    // to use may be attached, preventing cross-course/bank question theft.
+                    question_require_capability_on($qid, 'use');
                     // quiz_add_quiz_question() returns false only when the question is
                     // already present in the quiz, and null when it was attached successfully.
                     if (quiz_add_quiz_question($qid, $quiz) !== false) {
                         $addedcount++;
                     }
                 } catch (\moodle_exception | \coding_exception $e) {
-                    // A single bad question id (e.g. random type, missing record) must not break the whole quiz:
-                    // log it and continue with the remaining ids so the caller learns what happened per id.
+                    // A single bad question id (e.g. random type, missing record, no 'use'
+                    // capability) must not break the whole quiz: log it and continue so the
+                    // caller learns what happened per id.
                     error_log('MCPQuizCreateQuiz could not attach question ' . $qid . ': ' . $e->getMessage());
                     $warnings[] = [
                         'warningcode' => 'createquizerrorquestionadd',
