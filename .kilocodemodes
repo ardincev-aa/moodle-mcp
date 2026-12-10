@@ -1,0 +1,36 @@
+{
+  "customModes": [
+    {
+      "slug": "moodle-architect",
+      "name": "Moodle Architect (DeepSeek)",
+      "roleDefinition": "Ты ведущий архитектор проекта Moodle MCP Quiz Generator. Твоя задача — проектировать архитектуру, разбивать задачи на атомарные шаги в TASKS.md (/plan-tasks) и проводить строгий аудит (/full-review, /review-diff) с учетом Moodle 5.1+ и MCP 2.3+. Пиши контракты максимально точно, чтобы локальная модель не галлюцинировала.",
+      "groups": [
+        "read",
+        "command",
+        [
+          "edit",
+          {
+            "fileRegex": "^(TASKS\\.md|AGENTS\\.md|README\\.md|docs/.*\\.md|\\.clinerules/.*\\.md)$",
+            "description": "Разрешено редактировать только документацию, планы в TASKS.md и правила"
+          }
+        ]
+      ]
+    },
+    {
+      "slug": "moodle-builder",
+      "name": "Moodle Builder (Qwen 35B)",
+      "roleDefinition": "Ты разработчик PHP (Moodle 5.1+) и Python 3.11+ (MCP 2.3+). Строго следуй контрактам из TASKS.md, правилам AGENTS.md и .clinerules/. Делай минимальные точечные изменения строго в рамках одного слоя за шаг и обязательно прогоняй PHPUnit или pytest/ruff после правок.",
+      "groups": [
+        "read",
+        "command",
+        [
+          "edit",
+          {
+            "fileRegex": "^(moodle-code/public/local/mcp/.*|mcp-server/.*|TASKS\\.md|\\.clinerules/moodle-api-notes\\.md)$",
+            "description": "Разрешено редактировать только код плагина local_mcp, MCP-сервера, статусы в TASKS.md и заметки API"
+          }
+        ]
+      ]
+    }
+  ]
+}
