@@ -33,7 +33,6 @@ use core_external\external_warnings;
 use dml_exception;
 use local_mcp\content_helper;
 use moodle_exception;
-use required_capability_exception;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -145,10 +144,19 @@ class get_course_structure extends external_api {
         $context = context_course::instance($course->id);
         try {
             self::validate_context($context);
-            require_capability('moodle/course:view', $context);
-        } catch (required_capability_exception | moodle_exception $e) {
-            // A missing capability or an inaccessible context is not a database failure,
-            // so it gets its own warning code instead of being masked as a DB error.
+        } catch (moodle_exception $e) {
+            // An inaccessible context is not a database failure, so it gets its own
+            // warning code instead of being masked as a DB error.
+            return self::failure(
+                'structureerroraccessdenied',
+                '',
+                get_string('structureerroraccessdenied', 'local_mcp')
+            );
+        }
+
+        // Enrolled participants do not hold moodle/course:view (that capability means
+        // "view courses without participation"), so enrolment must grant read access too.
+        if (!is_enrolled($context) && !has_capability('moodle/course:view', $context)) {
             return self::failure(
                 'structureerroraccessdenied',
                 '',
@@ -167,8 +175,10 @@ class get_course_structure extends external_api {
 
         $allsectioninfos = [];
         foreach ($modinfo->get_section_info_all() as $section) {
-            if ((int) $section->section <= 0 || (int) $section->section > $lastsectionnumber) {
-                // Skip the general section and orphan sections beyond numsections.
+            // The general section (0) is kept: modules are often placed there and must
+            // not be lost. Only negative (invalid) and orphan sections beyond the last
+            // used section number are skipped.
+            if ((int) $section->section < 0 || (int) $section->section > $lastsectionnumber) {
                 continue;
             }
             $allsectioninfos[(int) $section->section] = $section;

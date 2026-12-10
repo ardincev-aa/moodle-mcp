@@ -33,7 +33,6 @@ use core_external\external_warnings;
 use dml_exception;
 use local_mcp\content_helper;
 use moodle_exception;
-use required_capability_exception;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -139,10 +138,13 @@ class get_module_content extends external_api {
         $context = context_course::instance($course->id);
         try {
             self::validate_context($context);
-            require_capability('moodle/course:view', $context);
-        } catch (required_capability_exception | moodle_exception $e) {
-            // A missing capability or an inaccessible context is not a database failure,
-            // so it gets its own warning code instead of being masked as a DB error.
+        } catch (moodle_exception $e) {
+            return self::failure('contenterror_accessdenied', '', get_string('contentwarning_accessdenied', 'local_mcp'));
+        }
+
+        // Enrolled participants do not hold moodle/course:view (that capability means
+        // "view courses without participation"), so enrolment must grant read access too.
+        if (!is_enrolled($context) && !has_capability('moodle/course:view', $context)) {
             return self::failure('contenterror_accessdenied', '', get_string('contentwarning_accessdenied', 'local_mcp'));
         }
 
@@ -271,11 +273,11 @@ class get_module_content extends external_api {
      * content_helper::extract_resource_text(), which returns its outcome as a warning
      * code instead of throwing.
      *
-     * @param cm_info $cm The course module record of a resource activity.
+     * @param \core_course\cm_info $cm The course module record of a resource activity.
      * @return array{0: string, 1: string, 2: ?array} [content, format, reswarning];
      *          reswarning is null on success or ['code' => string, 'key' => string].
      */
-    protected static function read_resource(cm_info $cm): array {
+    protected static function read_resource(\core_course\cm_info $cm): array {
         // Resolve the primary resource attachment (first non-directory file in 'content').
         try {
             $fs = get_file_storage();
@@ -306,13 +308,19 @@ class get_module_content extends external_api {
             return ['', 'text', self::resource_warning_mapping('unsupportedfile')];
         }
 
-        [$text, $format, $warning] = content_helper::extract_resource_text($file);
-        if ($warning !== null) {
+        // content_helper::extract_resource_text() returns an associative array
+        // (['text' => ..., 'format' => ..., 'warning' => ...]), not a list.
+        $extracted = content_helper::extract_resource_text($file);
+        if (!empty($extracted['warning'])) {
             // The helper already returns alphanumeric codes; pass them through as-is.
-            return ['', 'text', self::resource_warning_mapping((string) $warning)];
+            return ['', 'text', self::resource_warning_mapping((string) $extracted['warning'])];
         }
 
-        return [$text, $format, null];
+        return [
+            (string) ($extracted['text'] ?? ''),
+            (string) ($extracted['format'] ?? 'text'),
+            null,
+        ];
     }
 
     /**
@@ -335,10 +343,10 @@ class get_module_content extends external_api {
      * (subchapters get one more '#'), each followed by its cleaned plain text content,
      * so an LLM can navigate long books the same way it reads page modules.
      *
-     * @param cm_info $cm The course module record of a book activity.
+     * @param \core_course\cm_info $cm The course module record of a book activity.
      * @return array{0: string, 1: string} [content, format]; chapters in pagenum order.
      */
-    protected static function read_book_chapters(cm_info $cm): array {
+    protected static function read_book_chapters(\core_course\cm_info $cm): array {
         global $DB;
 
         // Sort explicitly by page number to stay cross-DB safe and deterministic.
@@ -393,10 +401,10 @@ class get_module_content extends external_api {
     /**
      * Format a module name for the API payload in a way that never leaks raw HTML.
      *
-     * @param cm_info $cm The module info object to read the name from.
+     * @param \core_course\cm_info $cm The module info object to read the name from.
      * @return string Cleaned display name, empty when unavailable.
      */
-    protected static function format_module_name(cm_info $cm): string {
+    protected static function format_module_name(\core_course\cm_info $cm): string {
         try {
             return content_helper::html_to_clean_text(format_string($cm->get_formatted_name()));
         } catch (\Throwable $e) {

@@ -73,7 +73,7 @@
     - `docker-compose.yml`: в сервисе `moodle` заменить `image: moodlehq/moodle-php-apache:8.3` на `build: { context: ./moodle-code, dockerfile: Dockerfile }` (volumes/ports/command/environment оставить без изменений).
   - **Проверка:** `docker compose build moodle` затем `docker compose up -d moodle` затем `docker compose exec -T -w /var/www/moodle moodle which pdftotext` → `/usr/bin/pdftotext`.
 
-- [ ] **Шаг 6:** Интеграционные PHPUnit-тесты для обоих WS.
+- [x] **Шаг 6:** Интеграционные PHPUnit-тесты для обоих WS.
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php`
   - **Контракт:**
     - Добавить `use local_mcp\external\get_course_structure; use local_mcp\external\get_module_content;` и `#[CoversClass(...)]` для обоих (класс `content_helper` в том же `namespace local_mcp`, вызывается без `use`).
@@ -83,7 +83,7 @@
     - `test_get_module_content_page_book_label()`: page (`<p>Page text</p>`), book + `$DB->insert_record('book_chapters', ['bookid'=>$book->id,'pagenum'=>1,'subchapter'=>0,'title'=>'Ch1','content'=>'<p>Body</p>','contentformat'=>FORMAT_HTML,'hidden'=>0,'timecreated'=>time(),'timemodified'=>time()])`, label; `execute($courseid, [$cmids])` → assert `content` содержит `Page text`, `Ch1`, `Body`, `L`; `format` markdown.
     - `test_get_module_content_resource_txt()`: `.txt`-ресурс → `content === 'hello world'`.
     - `test_get_module_content_resource_docx()`: собрать minimal `.docx` через `ZipArchive` (tmp-файл, внутри `word/document.xml` с `<w:p><w:t>DocxText</w:t></w:p>`), `create_file_from_pathname(...)`, ресурс; assert `content` содержит `DocxText`.
-    - `test_get_module_content_resource_pdf()`: PDF-ресурс-заглушка (`create_file_from_string(..., '%PDF-1.4')`); `execute`; извлечь `warnings` модуля; **ветвление:** если `content_helper::is_pdftotext_available()` → ожидать warning `pdfempty` (заглушка не содержит текста), иначе → ожидать warning `pdftotextmissing`. Так тест зелёный и до, и после сборки образа с poppler-utils (шаг 5).
+    - `test_get_module_content_resource_pdf()`: PDF-ресурс-заглушка (`create_file_from_string(..., '%PDF-1.4')`); `execute`; извлечь `warnings` модуля; контент строго пустой, warning ровно один; **ветвление:** если `content_helper::is_pdftotext_available()` → ожидать один из `pdftotextfailed` / `pdfempty` (заглушка не является валидным PDF, поэтому падение извлечения — норма; `pdfempty` остаётся валидным исходом для PDF без текстового слоя), иначе → строго `pdftotextmissing`. Так тест зелёный и до, и после сборки образа с poppler-utils (шаг 5).
     - `test_get_module_content_unknown_cmid()`: `execute($courseid, [999999])` → `success=true`, модуль с warning `cmnotfound`.
     - `test_new_warning_codes_alphanumeric()`: собрать все `warningcode` из обоих WS и проверить `/^[a-zA-Z0-9]+$/`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
@@ -133,6 +133,8 @@
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`; визуальная сверка markdown (линтера markdown в проекте нет).
 
 ## Ключевые trade-offs
+- Секция 0 («Общее») теперь **включается** в `get_course_structure`: модули часто создаются там, и раньше они терялись из дерева (`section=0` присутствует в контракте `execute_returns()`).
+- Доступ к чтению даёт либо capability `moodle/course:view`, либо **зачисление** (`is_enrolled()`): `moodle/course:view` = «View courses without participation», поэтому у студентов её нет, и прежняя проверка только через `require_capability()` давала им `structureerroraccessdenied`.
 - Обрезка контента выполняется только в Python (`max_chars=60000`): PHP отдаёт полный очищенный текст выбранных `cmids`, а LLM сам выбирает модули по `char_count_estimate` из шага A.
 - `char_count_estimate` для `resource` = `filesize` (без разбора `.docx/.pdf` на этапе структуры — дёшево).
 - Проверка видимости: `$cm->uservisible` + точечный `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info()`), т.к. у `label` её нет.
