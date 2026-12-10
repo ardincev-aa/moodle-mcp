@@ -26,9 +26,26 @@ $string['createquizerror_emptyname'] = 'The quiz name cannot be empty.';
 $string['createquizerror_unknown'] = 'An unexpected error prevented the quiz from being created. Check the server logs for details.';
 $string['createquizerror_questionadd'] = 'Question could not be attached to the new quiz because it no longer exists or cannot be used in a quiz (for example, a random question without content).';
 $string['contentwarning_pdftotextmissing'] = 'Could not read PDF: pdftotext is not installed on this server.';
+$string['contentwarning_filetoolarge'] = 'The resource file is too large to be extracted as text (limit: 15 MB).';
+$string['contentwarning_docxparse'] = 'The DOCX resource could not be parsed and its content could not be extracted.';
+$string['contentwarning_pdfempty'] = 'PDF contains no text layer and could not be extracted.';
+
+// Course structure web service error strings (get_course_structure).
 $string['structureerror_courseinvalid'] = 'The specified course could not be found or is not accessible.';
 $string['structureerror_db'] = 'A database error occurred while reading the course structure. Check the server logs for details.';
 $string['structureerroraccessdenied'] = 'You do not have permission to view the structure of this course.';
-$string['contentwarning_pdfempty'] = 'PDF contains no text layer and could not be extracted.';
+
+// Course content web service warning strings (get_module_content). The lang keys mirror
+// the alphanumeric warning codes reported per module so get_string() lookups never fail.
+$string['contentwarning_coursenotfound'] = 'The specified course could not be found or is not accessible.';
+$string['contentwarning_accessdenied'] = 'You do not have permission to read the content of this course.';
+$string['contentwarning_cmnotfound'] = 'Course module was not found in this course.';
+$string['contentwarning_cmhidden'] = 'Course module is hidden or otherwise not available and its content was skipped.';
+$string['contentwarning_unsupportedmod'] = 'This activity type has no readable text content supported by the MCP reader.';
+
+// Resource extraction warning strings: codes returned by content_helper::extract_resource_text() and read_resource().
+$string['contentwarning_unsupportedfile'] = 'The resource file type is not supported for text extraction (supported: .txt, .md, .html, .docx, .pdf).';
+$string['contentwarning_filemissing'] = 'The resource file could not be read from the file storage.';
+$string['contentwarning_pdftotextfailed'] = 'PDF text extraction failed with a non-zero exit code of pdftotext.';
 
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';

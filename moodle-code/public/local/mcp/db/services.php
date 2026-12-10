@@ -43,11 +43,34 @@ $functions = [
         'capabilities'  => 'moodle/course:manageactivities,mod/quiz:addinstance,moodle/question:useall',
         'ajax'          => false,
     ],
+    'local_mcp_get_course_structure' => [
+        'classname'     => \local_mcp\external\get_course_structure::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Read course metadata and section/module structure (without content bodies).',
+        'type'          => 'read',
+        'capabilities'  => 'moodle/course:view',
+        'ajax'          => false,
+    ],
+    'local_mcp_get_module_content' => [
+        'classname'     => \local_mcp\external\get_module_content::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Read cleaned text/Markdown content of given course modules (page, book, label, resource).',
+        'type'          => 'read',
+        'capabilities'  => 'moodle/course:view',
+        'ajax'          => false,
+    ],
 ];
 
 $services = [
     'mcp' => [
-        'functions'       => ['local_mcp_import_xml', 'local_mcp_create_quiz'],
+        'functions'       => [
+            'local_mcp_import_xml',
+            'local_mcp_create_quiz',
+            'local_mcp_get_course_structure',
+            'local_mcp_get_module_content',
+        ],
         'restrictedusers' => 0,
         'enabled'         => 1,
         // Tokens for this service are scoped to the course context by default.

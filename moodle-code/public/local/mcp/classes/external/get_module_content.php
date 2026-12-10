@@ -1,0 +1,444 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * External function to read the cleaned content of selected course modules.
+ *
+ * @package    local_mcp
+ * @copyright  2026
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace local_mcp\external;
+use context_course;
+use core_external\external_api;
+use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
+use core_external\external_single_structure;
+use core_external\external_value;
+use core_external\external_warnings;
+use dml_exception;
+use local_mcp\content_helper;
+use moodle_exception;
+use required_capability_exception;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once($CFG->dirroot . '/course/lib.php');
+
+/**
+ * External function to read the cleaned text/Markdown content of course modules.
+ *
+ * This is phase B of the two-phase course reading flow: the caller first gets the
+ * section/module tree from get_course_structure (with char_count_estimate per module)
+ * and then requests the actual content for a batch of cmids. The batch stays resilient:
+ * an unreadable or unsupported module never aborts the whole request, it is reported
+ * through per-module warnings instead.
+ *
+ * @package    local_mcp
+ * @copyright  2026 onwards
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class get_module_content extends external_api {
+
+    /**
+     * Returns description of method parameters.
+     *
+     * @return external_function_parameters
+     */
+    public static function execute_parameters(): external_function_parameters {
+        return new external_function_parameters([
+            'courseid' => new external_value(PARAM_INT, 'The course id to read module content from'),
+            'cmids' => new external_multiple_structure(
+                new external_value(PARAM_INT, 'Id of a course module to read the content of'),
+                'IDs of course modules to read',
+                VALUE_DEFAULT,
+                []
+            ),
+        ]);
+    }
+
+    /**
+     * Returns description of method result value.
+     *
+     * @return external_single_structure
+     */
+    public static function execute_returns(): external_single_structure {
+        return new external_single_structure([
+            'success' => new external_value(PARAM_BOOL, 'Whether the course could be read successfully'),
+            'courseid' => new external_value(PARAM_INT, 'The course id that was requested'),
+            'modules' => new external_multiple_structure(
+                self::module_content_structure(),
+                'List of module content results in the order they were requested'
+            ),
+            'warnings' => new external_warnings('Course-level warnings (e.g. an unreadable course)'),
+        ]);
+    }
+
+    /**
+     * Field structure describing the extracted content of a single course module.
+     *
+     * @return external_single_structure
+     */
+    protected static function module_content_structure(): external_single_structure {
+        return new external_single_structure([
+            'cmid' => new external_value(PARAM_INT, 'The id of the course module'),
+            'modname' => new external_value(PARAM_ALPHAEXT, 'The machine name of the activity module type (empty when not found)'),
+            'name' => new external_value(PARAM_TEXT, 'The display name of the module'),
+            'content' => new external_value(PARAM_RAW, 'Cleaned plain text/Markdown content of the module (empty on failure)'),
+            // Format values are constrained by PARAM_ALPHA; truncation itself is client-side only.
+            'format' => new external_value(PARAM_ALPHA, 'Content format: one of text|markdown', VALUE_DEFAULT, 'text'),
+            'truncated' => new external_value(PARAM_BOOL, 'Whether the content was truncated (always false on the server side)'),
+            'warnings' => new external_warnings('Per-module warnings describing why no/less content could be extracted'),
+        ]);
+    }
+
+    /**
+     * Read the cleaned content of the requested course modules.
+     *
+     * @param int $courseid The course id to read module content from.
+     * @param array $cmids Course module ids whose content should be returned.
+     * @return array The result structure as defined by execute_returns().
+     */
+    public static function execute(int $courseid, array $cmids = []): array {
+        global $DB;
+
+        $params = self::validate_parameters(self::execute_parameters(), [
+            'courseid' => $courseid,
+            'cmids' => $cmids,
+        ]);
+
+        // De-duplicate requested ids while keeping their order.
+        $requestedcmids = [];
+        foreach ($params['cmids'] as $cmid) {
+            $cmid = (int) $cmid;
+            if ($cmid > 0 && !in_array($cmid, $requestedcmids, true)) {
+                $requestedcmids[] = $cmid;
+            }
+        }
+
+        try {
+            $course = get_course($params['courseid']);
+        } catch (moodle_exception | dml_exception $e) {
+            return self::failure('contenterror_courseinvalid', '', get_string('contentwarning_coursenotfound', 'local_mcp'));
+        }
+
+        $context = context_course::instance($course->id);
+        try {
+            self::validate_context($context);
+            require_capability('moodle/course:view', $context);
+        } catch (required_capability_exception | moodle_exception $e) {
+            // A missing capability or an inaccessible context is not a database failure,
+            // so it gets its own warning code instead of being masked as a DB error.
+            return self::failure('contenterror_accessdenied', '', get_string('contentwarning_accessdenied', 'local_mcp'));
+        }
+
+        $modinfo = get_fast_modinfo($course);
+        $modules = [];
+
+        foreach ($requestedcmids as $cmid) {
+            // Keep the per-module outcome self-contained: content + warnings or empty + warning.
+            [$content, $format] = ['', 'text'];
+            $warnings = [];
+
+            try {
+                $cm = $modinfo->get_cm($cmid);
+            } catch (\Throwable $e) {
+                // Some backends throw instead of returning null for an unknown module id.
+                $cm = null;
+            }
+
+            if ($cm === null) {
+                $warnings[] = self::warning('cmnotfound', (string) $cmid, get_string('contentwarning_cmnotfound', 'local_mcp'));
+                $modules[] = self::module_result($cmid, '', '', '', 'text', $warnings);
+                continue;
+            }
+
+            if (!empty($cm->deletioninprogress) || !$cm->uservisible) {
+                // Hidden or restricted modules are reported but never read: content stays empty.
+                $modules[] = self::module_result(
+                    (int) $cm->id,
+                    (string) $cm->modname,
+                    self::format_module_name($cm),
+                    '',
+                    'text',
+                    [self::warning('cmhidden', (string) $cmid, get_string('contentwarning_cmhidden', 'local_mcp'))]
+                );
+                continue;
+            }
+
+            // Gate on the module's own view capability when one is registered for it.
+            $viewcap = 'mod/' . $cm->modname . ':view';
+            if (!empty(get_capability_info($viewcap)) && !has_capability($viewcap, $cm->context)) {
+                $warnings[] = self::warning('cmhidden', (string) $cmid, get_string('contentwarning_cmhidden', 'local_mcp'));
+                $modules[] = self::module_result(
+                    (int) $cm->id,
+                    (string) $cm->modname,
+                    self::format_module_name($cm),
+                    '',
+                    'text',
+                    $warnings
+                );
+                continue;
+            }
+
+            // Dispatch content extraction by module type. Failures never throw out of this loop:
+            // they surface as per-module warnings so the batch keeps working.
+            switch ($cm->modname) {
+                case 'page':
+                    $page = $DB->get_record('page', ['id' => $cm->instance], '*', IGNORE_MISSING);
+                    if ($page) {
+                        $content = content_helper::html_to_clean_text((string) $page->content);
+                        $format = 'markdown';
+                    } else {
+                        $warnings[] = self::warning('cmnotfound', (string) $cmid, get_string('contentwarning_cmnotfound', 'local_mcp'));
+                    }
+                    break;
+
+                case 'book':
+                    [$content, $format] = self::read_book_chapters($cm);
+                    break;
+
+                case 'label':
+                    $label = $DB->get_record('label', ['id' => $cm->instance], '*', IGNORE_MISSING);
+                    if ($label) {
+                        $content = content_helper::html_to_clean_text((string) $label->intro);
+                        $format = 'markdown';
+                    } else {
+                        $warnings[] = self::warning('cmnotfound', (string) $cmid, get_string('contentwarning_cmnotfound', 'local_mcp'));
+                    }
+                    break;
+
+                case 'resource':
+                    [$content, $format, $reswarning] = self::read_resource($cm);
+                    if ($reswarning !== null) {
+                        // Map the helper's warning onto its human-readable lang string.
+                        $warnings[] = self::warning(
+                            $reswarning['code'],
+                            (string) $cmid,
+                            get_string('contentwarning_' . $reswarning['key'], 'local_mcp')
+                        );
+                    }
+                    break;
+
+                default:
+                    // Quiz, forum and everything else has no single text body to read.
+                    $warnings[] = self::warning(
+                        'unsupportedmod',
+                        (string) $cmid,
+                        get_string('contentwarning_unsupportedmod', 'local_mcp')
+                    );
+                    break;
+            }
+
+            $modules[] = self::module_result(
+                (int) $cm->id,
+                (string) $cm->modname,
+                self::format_module_name($cm),
+                $content,
+                $format,
+                $warnings
+            );
+        }
+
+        return [
+            'success' => true, // The course itself is readable; per-module issues are warnings.
+            'courseid' => (int) $course->id,
+            'modules' => $modules,
+            'warnings' => [],
+        ];
+    }
+
+    /**
+     * Extract the content of a resource module from its first file attachment.
+     *
+     * The primary attachment lives in the module's own 'content' area; only supported
+     * text-extractable extensions are read (checked again defensively even though the
+     * structure phase already filters them). All heavy lifting is delegated to
+     * content_helper::extract_resource_text(), which returns its outcome as a warning
+     * code instead of throwing.
+     *
+     * @param cm_info $cm The course module record of a resource activity.
+     * @return array{0: string, 1: string, 2: ?array} [content, format, reswarning];
+     *          reswarning is null on success or ['code' => string, 'key' => string].
+     */
+    protected static function read_resource(cm_info $cm): array {
+        // Resolve the primary resource attachment (first non-directory file in 'content').
+        try {
+            $fs = get_file_storage();
+            $files = $fs->get_area_files(
+                $cm->context->id,
+                'mod_resource',
+                'content',
+                0,
+                'sortorder, filepath, filename'
+            );
+        } catch (moodle_exception | dml_exception $e) {
+            // Never surface a raw exception; report it as a generic read failure.
+            return ['', 'text', self::resource_warning_mapping('filemissing')];
+        }
+
+        $file = null;
+        foreach ($files as $storedfile) {
+            if (!$storedfile->is_directory()) {
+                $file = $storedfile; // First attached file is the resource body.
+                break;
+            }
+        }
+        if ($file === null) {
+            return ['', 'text', self::resource_warning_mapping('cmnotfound')]; // No attachment at all.
+        }
+
+        if (!content_helper::is_supported_file((string) $file->get_filename())) {
+            return ['', 'text', self::resource_warning_mapping('unsupportedfile')];
+        }
+
+        [$text, $format, $warning] = content_helper::extract_resource_text($file);
+        if ($warning !== null) {
+            // The helper already returns alphanumeric codes; pass them through as-is.
+            return ['', 'text', self::resource_warning_mapping((string) $warning)];
+        }
+
+        return [$text, $format, null];
+    }
+
+    /**
+     * Build the external warning pair for a resource read failure.
+     *
+     * The lang string key mirrors the code directly ('contentwarning_' . key), so codes
+     * must stay alphanumeric to satisfy both PARAM_ALPHANUM and get_string().
+     *
+     * @param string $code Alphanumeric warning code.
+     * @return array{code: string, key: string} Warning code plus lang string suffix.
+     */
+    protected static function resource_warning_mapping(string $code): array {
+        return ['code' => $code, 'key' => $code];
+    }
+
+    /**
+     * Assemble the cleaned Markdown body of a book from its chapters.
+     *
+     * Chapters are read in ascending pagenum order and rendered as '## Title' headings
+     * (subchapters get one more '#'), each followed by its cleaned plain text content,
+     * so an LLM can navigate long books the same way it reads page modules.
+     *
+     * @param cm_info $cm The course module record of a book activity.
+     * @return array{0: string, 1: string} [content, format]; chapters in pagenum order.
+     */
+    protected static function read_book_chapters(cm_info $cm): array {
+        global $DB;
+
+        // Sort explicitly by page number to stay cross-DB safe and deterministic.
+        $chapters = $DB->get_records('book_chapters', ['bookid' => $cm->instance], 'pagenum ASC');
+        if (empty($chapters)) {
+            return ['', 'markdown']; // Empty book: no error, just nothing to read yet.
+        }
+
+        $blocks = [];
+        foreach ($chapters as $chapter) {
+            // Hidden chapters are skipped so the text body matches what readers see.
+            if (!empty($chapter->hidden)) {
+                continue;
+            }
+            $headinglevel = !empty($chapter->subchapter) ? '###' : '##';
+            $title = trim(strip_tags((string) $chapter->title));
+            if ($title !== '') {
+                $blocks[] = $headinglevel . ' ' . $title;
+            }
+            $body = content_helper::html_to_clean_text((string) $chapter->content);
+            if ($body !== '') {
+                $blocks[] = $body;
+            }
+        }
+
+        return [trim(implode("\n\n", $blocks)), 'markdown'];
+    }
+
+    /**
+     * Build one entry of the modules result list.
+     *
+     * @param int $cmid The course module id.
+     * @param string $modname Machine name of the activity module type ('' when unknown).
+     * @param string $name Display name of the module.
+     * @param string $content Cleaned content (empty on failure).
+     * @param string $format One of text|markdown.
+     * @param array $warnings Per-module warning list.
+     * @return array Result row matching module_content_structure().
+     */
+    protected static function module_result(int $cmid, string $modname, string $name, string $content, string $format, array $warnings): array {
+        return [
+            'cmid' => $cmid,
+            'modname' => $modname,
+            'name' => $name,
+            'content' => $content,
+            'format' => $format,
+            'truncated' => false, // Truncation happens on the MCP client side only.
+            'warnings' => $warnings,
+        ];
+    }
+
+    /**
+     * Format a module name for the API payload in a way that never leaks raw HTML.
+     *
+     * @param cm_info $cm The module info object to read the name from.
+     * @return string Cleaned display name, empty when unavailable.
+     */
+    protected static function format_module_name(cm_info $cm): string {
+        try {
+            return content_helper::html_to_clean_text(format_string($cm->get_formatted_name()));
+        } catch (\Throwable $e) {
+            // A broken module record must not break the whole batch.
+            return '';
+        }
+    }
+
+    /**
+     * Build a single warning entry for external_warnings().
+     *
+     * @param string $code Alphanumeric warning code (no underscores: PARAM_ALPHANUM).
+     * @param string $item The item the warning relates to.
+     * @param string $message Human readable warning message.
+     * @return array Warning entry ready to be appended to a warnings list.
+     */
+    protected static function warning(string $code, string $item, string $message): array {
+        return [
+            'warningcode' => $code,
+            'item' => $item,
+            'message' => $message,
+        ];
+    }
+
+    /**
+     * Build a failure payload for course-level read errors.
+     *
+     * @param string $code Warning code (underscores are stripped: PARAM_ALPHANUM safe).
+     * @param string $item The item the warning relates to (empty here).
+     * @param string $message Human readable warning message.
+     * @return array Failure result matching execute_returns().
+     */
+    protected static function failure(string $code, string $item, string $message): array {
+        return [
+            'success' => false,
+            'courseid' => 0,
+            'modules' => [],
+            'warnings' => [[
+                'warningcode' => str_replace('_', '', $code),
+                'item' => $item,
+                'message' => $message,
+            ]],
+        ];
+    }
+}

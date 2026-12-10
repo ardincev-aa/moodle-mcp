@@ -7,7 +7,7 @@
 // (at your option) any later version.
 
 $plugin->component = 'local_mcp';
-$plugin->version   = 2026121004;        // YYYYMMDDXX: plugin component renamed to local_mcp.
+$plugin->version   = 2026121005;        // YYYYMMDDXX: register get_course_structure / get_module_content web services.
 $plugin->requires  = 2025041400;        // Moodle 5.0+ (branch point of MOODLE_500_STABLE).
 $plugin->maturity  = MATURITY_ALPHA;    // Alpha stage plugin.
 $plugin->release   = '0.1.0';           // Human friendly version name.

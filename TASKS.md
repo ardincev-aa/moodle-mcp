@@ -35,7 +35,7 @@
     - Lang-строки: `structureerror_courseinvalid`, `structureerror_db`, `structureerroraccessdenied` (код предупреждения строго без `_`: `structureerrorcourseinvalid`, `structureerrordb`, `structureerroraccessdenied`).
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 3:** WS `local_mcp_get_module_content` (пакетное извлечение очищенного контента по `cmids`).
+- [x] **Шаг 3:** WS `local_mcp_get_module_content` (пакетное извлечение очищенного контента по `cmids`).
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_module_content.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**
     - `namespace local_mcp\external;` + те же `use core_external\...` + `use local_mcp\content_helper;`.
@@ -57,7 +57,7 @@
     - Допустимые помодульные warning-коды (PARAM_ALPHANUM, без `_`): `cmnotfound`, `cmhidden`, `unsupportedmod`, `unsupportedfile`, `filetoolarge`, `docxparse`, `pdftotextmissing`, `pdftotextfailed`, `pdfempty`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 4:** Регистрация двух WS + bump версии.
+- [x] **Шаг 4:** Регистрация двух WS + bump версии.
   - **Файлы:** `moodle-code/public/local/mcp/db/services.php`, `moodle-code/public/local/mcp/version.php`
   - **Контракт:**
     - В `$functions` добавить `'local_mcp_get_course_structure' => ['classname' => \local_mcp\external\get_course_structure::class, 'methodname' => 'execute', 'classpath' => '', 'description' => 'Read course metadata and section/module structure (without content bodies).', 'type' => 'read', 'capabilities' => 'moodle/course:view', 'ajax' => false]`.
