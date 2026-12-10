@@ -31,9 +31,9 @@
 - Не писать прямой SQL в таблицы `mdl_question*`.
 - Подключение классов импорта:
   ```php
-  require_once(\$CFG->libdir . '/questionlib.php');
-  require_once(\$CFG->dirroot . '/question/format.php');
-  require_once(\$CFG->dirroot . '/question/format/xml/format.php');
+  require_once($CFG->libdir . '/questionlib.php');
+  require_once($CFG->dirroot . '/question/format.php');
+  require_once($CFG->dirroot . '/question/format/xml/format.php');
   ```
 - В Moodle 5.0+ банк вопросов привязан к модулю `mod_qbank` (экземпляру банка вопросов внутри курса) или контексту курса. Перед вызовом `$qformat->importprocess()` необходимо получить/создать категорию вопросов (`question_get_default_category($context->id, true)` или через `core_question\local\bank\question_edit_contexts`).
 - Временный XML-файл сохраняется через `make_request_directory()` + `file_put_contents()`, передаётся в `$qformat->setFilename($tmpfile)`, далее `$qformat->importpreprocess()`, `$qformat->importprocess()`, `$qformat->importpostprocess()`.
