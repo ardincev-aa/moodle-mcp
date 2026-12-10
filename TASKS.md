@@ -97,10 +97,10 @@
     - `def get_module_content(self, courseid: int, cmids: list[int]) -> ModuleContentResult:` → `payload = {"courseid": courseid}` + `for idx, cmid in enumerate(cmids): payload[f"cmids[{idx}]"] = cmid` → `self._post_ws(WS_FUNCTION_GET_CONTENT, payload, failure_detail="Чтение материалов курса не выполнено")`.
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (существующие тесты зелёные).
 
-- [ ] **Шаг 8:** MCP-инструменты `list_course_materials` и `get_course_materials` + обрезка `max_chars`.
+- [x] **Шаг 8:** MCP-инструменты `list_course_materials` и `get_course_materials` + обрезка `max_chars`.
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py`
   - **Контракт:**
-    - Импорты из `moodle_client`: `CourseStructureResult`, `ModuleContentResult`, `ModuleContent`.
+    - Импорты из `moodle_client`: `CourseStructureResult`, `ModuleContent` (для аннотаций результатов инструментов; `ModuleContentResult` не нужен — клиент возвращает dict, и ругался бы ruff F401).
     - `DEFAULT_MAX_CHARS = 60000`; `TRUNCATION_MARKER = "\n\n[TRUNCATED: показано {shown} из {total} символов. Оставшиеся cm_ids: {cmids} — запросите их отдельным батчем через get_course_materials(courseid, cmids=[...]).]"`.
     - `class CourseMaterialsResult(TypedDict): success:Literal[True]; courseid:int; materials:str; total_chars:int; returned_chars:int; truncated:bool; omitted_cmids:list[int]; modules:list[ModuleContent]; warnings:NotRequired[list[object]]`.
     - `def _build_materials_text(modules: list[ModuleContent], max_chars: int) -> tuple[str, bool, list[int]]:` — итеративно конкатенирует блоки `"\n\n## [{modname}] {name} (cmid={cmid})\n" + content.strip()`; при превышении `max_chars` останавливается, помечает текущий и все последующие в `omitted_cmids`, возвращает `(text_with_marker, True, omitted_cmids)`; иначе `(text, False, [])`. `total_chars` = сумма длин всех блоков.
@@ -110,7 +110,7 @@
     - `@mcp.tool() def get_course_materials(courseid: int, cmids: list[int], max_chars: int = 60000) -> CourseMaterialsResult | ToolFailure:` → `_get_course_materials_impl(Settings(), courseid, cmids, max_chars)`.
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run python -c 'import asyncio; from moodle_mcp.server import mcp; print(sorted(t.name for t in asyncio.run(mcp.list_tools())))'` → 6 инструментов.
 
-- [ ] **Шаг 9:** pytest-тесты для двух новых инструментов + обрезки.
+- [x] **Шаг 9:** pytest-тесты для двух новых инструментов + обрезки.
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py`
   - **Контракт (MockTransport, без сети):**
     - `test_list_course_materials_success`: handler проверяет `wsfunction == "local_mcp_get_course_structure"`, `courseid == "2"`; возвращает `{"success": True, "courseid": 2, "fullname": "Курс", "shortname": "K", "idnumber": "", "sections": [{"sectionid":1,"section":1,"name":"S1","summary":"","visible":True,"available":True,"modules":[{"cmid":10,"modname":"page","name":"P","visible":True,"uservisible":True,"supported":True,"char_count_estimate":12}]}]}`; assert `success` и `sections[0]["modules"][0]["cmid"] == 10`.

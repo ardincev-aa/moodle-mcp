@@ -1,4 +1,4 @@
-"""Тесты MCP-сервера (шаг 6): логика без сети, через ``httpx.MockTransport``.
+"""Тесты MCP-сервера (шаги 6 и 9): логика без сети, через ``httpx.MockTransport``.
 
 Реальные LM Studio и Moodle не нужны: транспорт подменяется в чистых impl-функциях.
 
@@ -24,7 +24,9 @@ from moodle_mcp.server import (
     MAX_QUESTIONS_PER_REQUEST,
     _create_quiz_impl,
     _generate_quiz_xml_impl,
+    _get_course_materials_impl,
     _import_quiz_xml_impl,
+    _list_course_materials_impl,
     mcp,
 )
 from moodle_mcp.server import validate_quiz_xml as tool_validate_quiz_xml
@@ -473,9 +475,163 @@ def test_validate_config_accepts_good_url(good_url: str) -> None:
     make_settings(moodle_url=good_url).validate_config()
 
 
+# === list_course_materials (шаг 9) ============================================
+
+def test_list_course_materials_success() -> None:
+    """Форма запроса содержит courseid, ответ — структура курса с modules."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert request.url.path == "/webservice/rest/server.php"
+        assert form["wsfunction"] == "local_mcp_get_course_structure"
+        assert form["courseid"] == "2"
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 2,
+            "fullname": "Курс",
+            "shortname": "K",
+            "idnumber": "",
+            "sections": [{
+                "sectionid": 1,
+                "section": 1,
+                "name": "S1",
+                "summary": "",
+                "visible": True,
+                "available": True,
+                "modules": [{
+                    "cmid": 10,
+                    "modname": "page",
+                    "name": "P",
+                    "visible": True,
+                    "uservisible": True,
+                    "supported": True,
+                    "char_count_estimate": 12,
+                }],
+            }],
+        })
+
+    result = _list_course_materials_impl(
+        make_settings(), 2, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["sections"][0]["modules"][0]["cmid"] == 10
+
+
+def test_list_course_materials_invalid_courseid() -> None:
+    """Не-int courseid — controlled-ошибка до любых сетевых вызовов."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При невалидном courseid сеть не должна вызываться")
+
+    result = _list_course_materials_impl(
+        make_settings(), "abc", moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "courseid" in result["error"]
+
+
+# === get_course_materials (шаг 9) =============================================
+
+def test_get_course_materials_success() -> None:
+    """Форма запроса содержит courseid и cmids[i], материалы собраны."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert request.url.path == "/webservice/rest/server.php"
+        assert form["wsfunction"] == "local_mcp_get_module_content"
+        assert form["courseid"] == "2"
+        assert form["cmids[0]"] == "10"
+        assert form["cmids[1]"] == "11"
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 2,
+            "modules": [
+                {
+                    "cmid": 10, "modname": "page", "name": "P1",
+                    "content": "Текст страницы 1.", "format": "markdown",
+                    "truncated": False, "warnings": [],
+                },
+                {
+                    "cmid": 11, "modname": "label", "name": "L1",
+                    "content": "Метка курса.", "format": "markdown",
+                    "truncated": False, "warnings": [],
+                },
+            ],
+            "warnings": [],
+        })
+
+    result = _get_course_materials_impl(
+        make_settings(), 2, [10, 11], moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert "## " in result["materials"]
+    assert "cmid=" in result["materials"]
+    assert result["truncated"] is False
+    assert result["omitted_cmids"] == []
+
+
+def test_get_course_materials_truncation() -> None:
+    """При max_chars=50 контент обрезается, omitted_cmids непуст, маркер присутствует."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 2,
+            "modules": [
+                {
+                    "cmid": 10, "modname": "page", "name": "A",
+                    "content": "А" * 100, "format": "markdown",
+                    "truncated": False, "warnings": [],
+                },
+                {
+                    "cmid": 11, "modname": "label", "name": "B",
+                    "content": "Б" * 200, "format": "markdown",
+                    "truncated": False, "warnings": [],
+                },
+            ],
+            "warnings": [],
+        })
+
+    result = _get_course_materials_impl(
+        make_settings(), 2, [10, 11], max_chars=50,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["truncated"] is True
+    assert len(result["omitted_cmids"]) > 0
+    assert "[TRUNCATED" in result["materials"]
+    assert result["total_chars"] > result["returned_chars"]
+
+
+def test_get_course_materials_non_int_cmid() -> None:
+    """cmids со строкой вместо числа — controlled-ошибка без сети."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При невалидном cmids сеть не должна вызываться")
+
+    result = _get_course_materials_impl(
+        make_settings(), 2, ["abc"], moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "cmids" in result["error"]
+
+
+def test_get_course_materials_invalid_max_chars() -> None:
+    """max_chars <= 0 — controlled-ошибка без сети."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При невалидном max_chars сеть не должна вызываться")
+
+    result = _get_course_materials_impl(
+        make_settings(), 2, [10], max_chars=0,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "max_chars" in result["error"].lower()
+
+
 # === Регистрация инструментов ==================================================
 
-def test_server_registers_four_tools() -> None:
+def test_server_registers_six_tools() -> None:
     result = asyncio.run(mcp.list_tools())
     # Разные версии SDK возвращают то list, то ListToolsResult — поддержим оба.
     tools = result if isinstance(result, list) else getattr(result, "tools", [])
@@ -483,6 +639,8 @@ def test_server_registers_four_tools() -> None:
     assert names == [
         "create_quiz",
         "generate_quiz_xml",
+        "get_course_materials",
         "import_quiz_xml",
+        "list_course_materials",
         "validate_quiz_xml",
     ]

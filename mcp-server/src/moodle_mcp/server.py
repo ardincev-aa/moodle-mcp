@@ -24,8 +24,10 @@ import httpx
 from mcp.server.mcpserver import MCPServer  # в SDK mcp 2.x FastMCP переименован в MCPServer
 
 from moodle_mcp.moodle_client import (
+    CourseStructureResult,
     CreateQuizResult,
     ImportResult,
+    ModuleContent,
     MoodleApiError,
     Settings,
     build_client,
@@ -45,6 +47,16 @@ ALLOWED_QUESTION_TYPES: tuple[str, ...] = ("multichoice", "truefalse")
 # Максимальное число вопросов за один запрос — защита локальной модели от раздутого контекста.
 MAX_QUESTIONS_PER_REQUEST = 30
 
+# Лимит символов materials в ответе get_course_materials (бюджет контекста LLM ~65536 токенов).
+DEFAULT_MAX_CHARS = 60000
+
+# Маркер обрезки: сообщает модели, какие cm_ids не попали в ответ и как их дочитать.
+TRUNCATION_MARKER = (
+    "\n\n[TRUNCATED: показано {shown} из {total} символов."
+    " Оставшиеся cm_ids: {cmids} — запросите их отдельным батчем"
+    " через get_course_materials(courseid, cmids=[...]).]"
+)
+
 
 class ToolFailure(TypedDict):
     """Структурированный результат инструмента при ошибке (success=false)."""
@@ -52,6 +64,20 @@ class ToolFailure(TypedDict):
     success: Literal[False]
     error: str
     errorcode: NotRequired[str]
+
+
+class CourseMaterialsResult(TypedDict):
+    """Успешный результат инструмента get_course_materials (текст с учётом обрезки)."""
+
+    success: Literal[True]
+    courseid: int
+    materials: str
+    total_chars: int
+    returned_chars: int
+    truncated: bool
+    omitted_cmids: list[int]
+    modules: list[ModuleContent]
+    warnings: NotRequired[list[object]]
 
 
 class QuizXmlResult(TypedDict):
@@ -321,6 +347,166 @@ def _import_quiz_xml_impl(
     return data
 
 
+def _build_materials_text(
+    modules: list[ModuleContent], max_chars: int
+) -> tuple[str, bool, list[int]]:
+    """Склеивает блоки материалов в один текст с обрезкой по лимиту символов.
+
+    @param modules модули в порядке чтения;
+    @param max_chars суммарный лимит текста materials (без маркера);
+    @return кортеж (text, truncated, omitted_cmids): text — собранный текст
+        (с маркером [TRUNCATED: ...] при обрезке), truncated — был ли обрезан,
+        omitted_cmids — cmid'ы модулей, не попавших в текст.
+    """
+
+    def _block(module: ModuleContent) -> str:
+        # Заголовок блока даёт модели ориентиры modname/name/cmid; отступы контента чистим.
+        return (
+            f"\n\n## [{module['modname']}] {module['name']} (cmid={module['cmid']})\n"
+            + module["content"].strip()
+        )
+
+    blocks: list[str] = []
+    total_chars = 0
+    included_len = 0
+    current_char_count = 0
+    for module in modules:
+        block = _block(module)
+        # Считаем с разделителем '\n\n' между блоками (первый блок — без него).
+        added = len(block) if not blocks else len(block) + 2
+        if current_char_count > 0 and current_char_count + added > max_chars:
+            break  # Блок не влезает — начинаем и дальше пропускаем всё.
+        current_char_count += added
+        total_chars += added
+        blocks.append(block)
+        included_len = current_char_count
+
+    if not blocks or len(blocks) == len(modules):
+        omitted: list[int] = []
+        truncated = False
+        text = "".join(blocks) if blocks else ""
+    else:
+        # Текущий и все последующие модули пропущены — перечисляем их в маркере.
+        kept_cmids = {m["cmid"] for m in modules[: len(blocks)]}
+        omitted = [m["cmid"] for m in modules if m["cmid"] not in kept_cmids]
+        truncated = True
+        text = "".join(blocks) + TRUNCATION_MARKER.format(
+            shown=included_len, total=total_chars, cmids=", ".join(str(c) for c in omitted)
+        )
+
+    return (text, truncated, omitted)
+
+
+def _list_course_materials_impl(
+    settings: Settings, courseid: int, *, moodle_transport: httpx.BaseTransport | None = None
+) -> CourseStructureResult | ToolFailure:
+    """Читает структуру курса (реализация инструмента; тестируется через MockTransport).
+
+    @param settings конфигурация приложения;
+    @param courseid id курса Moodle;
+    @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
+    @return CourseStructureResult либо ToolFailure с описанием ошибки.
+    """
+    try:
+        courseid = int(courseid)
+    except (TypeError, ValueError):
+        return _failure("courseid должен быть целым числом")
+
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    try:
+        # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
+        with build_client(settings, transport=moodle_transport) as client:
+            data = client.get_course_structure(courseid)
+    except MoodleApiError as exc:
+        result: ToolFailure = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            result["errorcode"] = exc.errorcode
+        return result
+
+    # client.get_course_structure бросает исключение при success=false, поэтому здесь success=True.
+    data["success"] = True
+    return data
+
+
+def _get_course_materials_impl(
+    settings: Settings,
+    courseid: int,
+    cmids: list[int],
+    max_chars: int = DEFAULT_MAX_CHARS,
+    *,
+    moodle_transport: httpx.BaseTransport | None = None,
+) -> CourseMaterialsResult | ToolFailure:
+    """Читает материалы курса и обрезает их по лимиту max_chars (реализация инструмента).
+
+    @param settings конфигурация приложения;
+    @param courseid id курса Moodle;
+    @param cmids список id модулей курса для чтения;
+    @param max_chars суммарный лимит символов текста materials (> 0);
+    @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
+    @return CourseMaterialsResult либо {"success": False, "error", "errorcode"?}.
+    """
+    try:
+        courseid = int(courseid)
+    except (TypeError, ValueError):
+        return _failure("courseid должен быть целым числом")
+
+    # Нормализуем cmids до списка целых чисел: LLM/клиент могли прислать строки.
+    normalized_cmids: list[int] = []
+    for raw in cmids or []:
+        try:
+            normalized_cmids.append(int(raw))
+        except (TypeError, ValueError):
+            return _failure("cmids должен содержать только целые числа")
+
+    try:
+        max_chars = int(max_chars)
+    except (TypeError, ValueError):
+        return _failure("max_chars должно быть целым числом")
+    if max_chars <= 0:
+        return _failure("max_chars должно быть больше нуля")
+
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    try:
+        with build_client(settings, transport=moodle_transport) as client:
+            data = client.get_module_content(courseid, normalized_cmids)
+    except MoodleApiError as exc:
+        result: ToolFailure = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            result["errorcode"] = exc.errorcode
+        return result
+
+    materials, truncated, omitted_cmids = _build_materials_text(data["modules"], max_chars)
+
+    # total_chars — сумма длин всех блоков до обрезки; считается той же формулой,
+    # что и в _build_materials_text (заголовок + контент + разделитель '\n\n').
+    block_total_chars = 0
+    for idx, module in enumerate(data["modules"]):
+        header = f"## [{module['modname']}] {module['name']} (cmid={module['cmid']})\n"
+        block_total_chars += len(header) + len(module["content"].strip())
+        if idx > 0:
+            block_total_chars += 2  # разделитель '\n\n' между блоками
+
+    return {
+        "success": True,
+        "courseid": courseid,
+        "materials": materials,
+        "total_chars": block_total_chars,
+        "returned_chars": len(materials),
+        "truncated": truncated,
+        "omitted_cmids": omitted_cmids,
+        "modules": data["modules"],
+        "warnings": data.get("warnings", []),  # type: ignore[typeddict-item]
+    }
+
+
 def _create_quiz_impl(
     settings: Settings,
     courseid: int,
@@ -410,6 +596,36 @@ def validate_quiz_xml(xmlcontent: str) -> dict[str, object]:
         "question_count": info.question_count,
         "types": dict(info.types),
     }
+
+
+@mcp.tool()
+def list_course_materials(courseid: int) -> CourseStructureResult | ToolFailure:
+    """Возвращает структуру курса Moodle: секции и модули без контента.
+
+    @param courseid id курса Moodle;
+    @return CourseStructureResult с деревом sections[].modules[] (поддерживаемые
+        модули помечены supported=true, объём контента — char_count_estimate) либо
+        ToolFailure при ошибке.
+    """
+    return _list_course_materials_impl(Settings(), courseid)
+
+
+@mcp.tool()
+def get_course_materials(
+    courseid: int, cmids: list[int], max_chars: int = DEFAULT_MAX_CHARS
+) -> CourseMaterialsResult | ToolFailure:
+    """Читает очищенные материалы указанных модулей курса (page, book, label, resource).
+
+    @param courseid id курса Moodle;
+    @param cmids список id модулей для чтения;
+    @param max_chars суммарный лимит символов materials (> 0); при превышении текст
+        обрезается с маркером [TRUNCATED: ...], пропущенные cm_ids возвращаются в omitted_cmids;
+    @return CourseMaterialsResult (materials, total_chars, returned_chars, truncated,
+        omitted_cmids, modules) либо ToolFailure при ошибке.
+    """
+    return _get_course_materials_impl(
+        Settings(), courseid, cmids, max_chars
+    )
 
 
 @mcp.tool()
