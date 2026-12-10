@@ -4,14 +4,16 @@
 - `version.php`:
   ```php
   defined('MOODLE_INTERNAL') || die();
-  \(plugin->component = 'local_mcp';\)plugin->version   = 2026120800;
-  \(plugin->requires  = 2025041400; // Moodle 5.0+\)plugin->maturity  = MATURITY_ALPHA;
-  \$plugin->release   = '0.1.0';
+  $plugin->component = 'local_mcp';
+  $plugin->version   = 2026121008;        // YYYYMMDDXX
+  $plugin->requires  = 2025041400;        // Moodle 5.0+
+  $plugin->maturity  = MATURITY_ALPHA;
+  $plugin->release   = '0.1.0';
   ```
 - `lang/en/local_mcp.php`:
   ```php
   defined('MOODLE_INTERNAL') || die();
-  \$string['pluginname'] = 'MCP Quiz Importer';
+  $string['pluginname'] = 'MCP Quiz Importer';
   ```
 - `db/services.php`:
   Регистрация функции в массиве `$functions` и (опционально) предустановленного сервиса в `$services`.

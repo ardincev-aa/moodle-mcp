@@ -46,11 +46,17 @@
 4. **`create_quiz`** — создание теста (`mod_quiz`) и привязка импортированных вопросов (см. раздел 2.3).
 5. **`list_course_materials`** (шаг A чтения материалов) — возвращает структуру курса без тел контента: метаданные + дерево `sections[] -> modules[]` с флагами видимости/доступности, поддержкой чтения (`supported`) и оценкой объёма (`char_count_estimate`). Механизм — WS `local_mcp_get_course_structure`.
 6. **`get_course_materials`** (шаг B чтения материалов) — пакетно извлекает очищенный текст/Markdown модулей по списку `cmids` (WS `local_mcp_get_module_content`) и обрезает результат под бюджет контекста LLM (`max_chars`, по умолчанию 60000; при превышении — маркер `[TRUNCATED: ...]` и список пропущенных `omitted_cmids`).
+7. **`build_or_update_course`** (v0.3.0) — идемпотентное создание и наполнение курса по Markdown-схеме `CourseSchema` за один вызов: `find_or_create_category` -> `ensure_course` -> импорт inline-Moodle XML вопросов quiz-модулей -> `populate_course`. Детали цикла, правила схемы и контракты трёх новых WS — в разделе 2.4.
 
 ---
 
 ### 2.2. Локальный плагин Moodle (`moodle-code/public/local/mcp/`)
-Плагин реализует веб-сервисы в сервисе `mcp`: запись — `local_mcp_import_xml`, `local_mcp_create_quiz`; чтение — `local_mcp_get_course_structure` и `local_mcp_get_module_content` (тип `read`, capabilities => `moodle/course:view`).
+Плагин реализует веб-сервисы в сервисе `mcp`: запись — `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`; чтение — `local_mcp_get_course_structure` и `local_mcp_get_module_content` (тип `read`).
+
+**Разграничение прав (v0.3.0):**
+- Write-сервисы декларируют capabilities в `db/services.php` (`moodle/question:add`; `moodle/category:manage`; `moodle/course:create`+`moodle/course:update`; `moodle/course:manageactivities`+`mod/quiz:addinstance`+`moodle/question:useall`).
+- Read-сервисы **намеренно не декларируют** capability на уровне функции: `execute()` допускает либо `moodle/course:view`, либо активную запись на курс (`is_enrolled()`). Гейт в `db/services.php` отклонил бы записанных на курс пользователей без привилегий, поэтому контроль доступа целиком сосредоточен в `execute()`.
+- Смена категории существующего курса дополнительно требует `moodle/course:changecategory` (`ensure_course`: сервисная декларация содержит только `create`/`update`, поэтому проверка выполняется в `execute()` при фактической смене `category`).
 
 **Ключевые особенности реализации под Moodle 5.1:**
 1. **Работа с банком вопросов (`mod_qbank` и `CONTEXT_MODULE`):**
@@ -92,7 +98,7 @@
 
 ### Веб-сервисы чтения: `local_mcp_get_course_structure` / `local_mcp_get_module_content`
 
-Оба сервиса — тип `read`, capability `moodle/course:view`, ответ в виде JSON-структур (`TypedDict` на стороне Python: `CourseStructureResult`, `ModuleContentResult`).
+Оба сервиса — тип `read`; capability на уровне функции не декларируется, доступ проверяется в `execute()` (`moodle/course:view` либо активная запись на курс). Ответ в виде JSON-структур (`TypedDict` на стороне Python: `CourseStructureResult`, `ModuleContentResult`).
 
 | Сервис | Запрос | Ответ (ключевые поля) |
 |---|---|---|
@@ -112,3 +118,31 @@
   2. Создаёт экземпляр модуля `quiz` через `add_moduleinfo()`.
   3. Привязывает вопросы через `quiz_add_quiz_question()` и пересчитывает сумму баллов актуальным API Moodle 5.1 (`\mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades()`).
   4. Возвращает `quizid`, `cmid`, `addedcount` и прямую ссылку `url` (`/mod/quiz/view.php?id=<cmid>`).
+
+### 2.4. Идемпотентное создание курса по CourseSchema (v0.3.0)
+
+**MCP-инструмент `build_or_update_course`** (`src/moodle_mcp/server.py`: `build_or_update_course` -> `_build_or_update_course_impl`) выполняет полный цикл за один вызов:
+
+1. Валидация схемы: `CourseSchema.model_validate(schema)` (Pydantic v2, `discriminated union` модулей по полю `type`); `ValidationError` превращается в `ToolFailure` с перечнем `loc: msg`.
+2. Предполётная проверка inline-XML: для каждого quiz-модуля с `xmlcontent` вызывается локальный `_validate_quiz_xml()` (разбор `xml.etree.ElementTree`, корневой тег `<quiz>`, наличие хотя бы одного `<question type="...">`) **до** сетевых вызовов; невалидный XML -> `ToolFailure` без обращения к Moodle. Quiz без `question_ids` и без `xmlcontent` ошибкой не считается — возвращается warning `quizwithoutquestions`.
+3. `find_or_create_category(category_name)` -> `categoryid` (`created=false`, если категория уже есть).
+4. `ensure_course(shortname, fullname, categoryid, summary_html, visible=visible_on_create)` -> `courseid`, `created`. Курс ищется по `shortname`; `visible` применяется только при создании, при обновлении флаг видимости не перетирается.
+5. Для каждого quiz-модуля с inline `xmlcontent`: `import_quiz_xml(courseid, xmlcontent, categoryname=f"{fullname[:80]}/Quiz {n}")`; полученные `questionids` подставляются в позиционно соответствующий payload-модуль (`section_to_payload()` сохраняет порядок модулей, поэтому подстановка не зависит от количества quiz-модулей).
+6. `populate_course(courseid, sections[], mode)` -> `sectionsprocessed`, `modulescreated`, `modulesdeleted`.
+
+**Идемпотентность:** повторный вызов с теми же `shortname`/`category_name` не создаёт дублей — категория и курс находятся существующими, а модули секций пересоздаются при `mode="replace"` и только добавляются при `mode="append"`. `sectionsprocessed` считает количество **секций из запроса**, реально обработанных на стороне Moodle, а не общее число секций курса (исправлено в v0.3.0).
+
+**Схема `CourseSchema` (Markdown -> HTML):**
+- Модели: `CourseSchema` (`shortname`, `fullname`, `summary`, `sections[]`), `CourseSectionSchema` (`sectionnum`, `name`, `summary`, `visible` 0/1, `modules[]`), модули `LabelModule` / `PageModule` / `BookModule` / `QuizModule` (`course_schema.py`).
+- Все человекочитаемые тексты (`summary`, `intro`, `content`, главы) задаются в Markdown и конвертируются в HTML функцией `markdown_to_html()`: `markdown` с расширениями `extra`/`sane_lists`, затем `nh3.clean()` по whitelist тегов (`p`, `br`, `strong`, `em`, `ul/ol/li`, `h1`–`h6`, `a`, `code`, `pre`, `blockquote`, `table`, `hr`) и атрибутов (`a[href,title]`). Moodle получает уже очищенный HTML и хранит его как `PARAM_RAW`.
+- `section_to_payload()` — единственная точка сериализации схемы в payload WS `local_mcp_populate_course`; название `label` выводится из текста без тегов (`_label_name()`).
+- `QuizModule` принимает **ровно один** источник вопросов: `question_ids` (id из банка курса) или `xmlcontent` (inline Moodle XML); одновременная передача обоих -> `ValueError` на этапе валидации. `maxgrade` (`float > 0`, по умолчанию 10.0) уходит в payload как `maxgrade` и применяется плагином при создании `mod_quiz` (в v0.3.0 исправлена сериализация: ранее значение терялось в `moodle_client.payload()`).
+- `sectionnum = -1` — секция резолвится по точному совпадению `name` и создаётся в конце курса, если не найдена.
+
+**Три новых веб-сервиса записи:**
+
+| Сервис | Capabilities (`db/services.php`) | Запрос | Ответ |
+|---|---|---|---|
+| `local_mcp_find_or_create_category` | `moodle/category:manage` | `name`, `parentname` (опц.; родитель ищется сравнением имён в PHP — кросс-БД, верхний уровень при пустом значении) | `success`, `categoryid`, `created`, `warnings[]` |
+| `local_mcp_ensure_course` | `moodle/course:create`, `moodle/course:update` (+ `moodle/course:changecategory` в `execute()` при переносе курса) | `shortname`, `fullname`, `categoryid`, `summary` (HTML), `visible` (только при создании) | `success`, `courseid`, `created`, `visible` (фактический флаг), `warnings[]` |
+| `local_mcp_populate_course` | `moodle/course:manageactivities`, `mod/quiz:addinstance`, `moodle/question:useall` | `courseid`, `mode` (`replace` / `append`), `sections[]` -> `modules[]`: `modname` (`label`/`page`/`book`/`quiz`), `name`, `intro`, `content`, `visible`, `chapters[]` (book), `questionids[]` + `maxgrade` (quiz) | `success`, `courseid`, `sectionsprocessed`, `modulescreated`, `modulesdeleted`, `warnings[]` |

@@ -4,17 +4,20 @@
 
 Проект связывает AI-агентов (VS Code Cline, DeepSeek Harness и др.) с Moodle 5.1: генерирует вопросы в формате Moodle XML через локальную модель, валидирует структуру и импортирует их в выбранный курс через собственный REST-веб-сервис, а также читает материалы курса (конспекты) для генерации вопросов на их основе.
 
+> **Текущий релиз: v0.3.0** — идемпотентное создание и наполнение корпоративных курсов по Markdown-схеме `CourseSchema`.
+
 ## Возможности
 - **Генерация Moodle XML (`generate_quiz_xml`):** создание вопросов по заданной теме, сложности и количеству через OpenAI-совместимый API (LM Studio).
 - **Валидация XML (`validate_quiz_xml`):** проверка синтаксиса и структуры `<quiz>/<question>` до отправки в LMS.
 - **Прямой импорт в Moodle 5.1 (`import_quiz_xml`):** загрузка вопросов в банк вопросов курса (`mod_qbank` / `CONTEXT_MODULE`) с дедупликацией и автоматическим созданием категорий.
 - **Автосоздание теста (`create_quiz`):** создание элемента «Тест» (`mod_quiz`) на странице курса с привязкой переданных ID вопросов и пересчётом баллов.
+- **Создание и наполнение курса (`build_or_update_course`, v0.3.0):** один вызов превращает Markdown-схему `CourseSchema` в категорию + курс + секции + модули `label`/`page`/`book`/`quiz`; повторный запуск идемпотентно обновляет тот же курс (поиск по `shortname`), тексты конвертируются Markdown -> очищенный HTML.
 - **Чтение структуры курса (`list_course_materials`):** дерево `sections[] -> modules[]` без контента — для выбора модулей по `char_count_estimate`.
 - **Чтение материалов курса (`get_course_materials`):** пакетное извлечение очищенного текста/Markdown модулей `page`, `book`, `label`, `resource` (файлы `.txt/.md/.html/.docx/.pdf`) с обрезкой под бюджет контекста LLM.
 
 ## Архитектура
 Проект состоит из двух компонентов:
-1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure` и `local_mcp_get_module_content`.
+1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course` и `local_mcp_populate_course`.
 2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`).
 
 Подробное описание внутренних механизмов и схемы взаимодействия см. в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -34,7 +37,7 @@
    php admin/cli/upgrade.php --non-interactive
    ```
 3. Включите веб-сервисы и протокол REST (**Администрирование -> Сервер -> Веб-сервисы -> Обзор**).
-4. Проверьте наличие сервиса **`mcp`** (`local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`), назначьте пользователя и сгенерируйте для него REST-токен.
+4. Проверьте наличие сервиса **`mcp`** (`local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`), назначьте пользователя и сгенерируйте для него REST-токен.
 
 ### 2. Настройка и запуск MCP-сервера
 ```bash
@@ -89,8 +92,51 @@ LMSTUDIO_MODEL=qwen4-35b-a3b@iq2_s
 - *«Сгенерируй 5 вопросов средней сложности по теме "Нормализация баз данных" и импортируй их в курс ID 2 в категорию "БД / Лекция 3"».*
 - *«Проверь этот Moodle XML на ошибки и загрузи его в курс 2».*
 - *«Прочитай материалы курса 5 (сначала структура, затем выбранные модули) и сгенерируй тест по конспектам».*
+- *«Создай курс "DB-101" в категории "Корпоративное обучение" по схеме из 2 секций: конспект, книга и тест на 25.5 балла».* — один вызов `build_or_update_course` создаст категорию, курс, секции и модули; повторный вызов обновит тот же курс.
 
 Чтение материалов двухэтапное: `list_course_materials(courseid)` возвращает дерево секций/модулей с оценкой объёма (`char_count_estimate`), после чего `get_course_materials(courseid, cmids=[...])` отдаёт очищенный текст выбранных модулей. По умолчанию суммарный лимит — 60000 символов (`max_chars`); при превышении текст обрезается с маркером `[TRUNCATED: ...]`, а пропущенные `cm_ids` возвращаются в `omitted_cmids`.
+
+## Создание и наполнение курса (`build_or_update_course`, v0.3.0)
+
+Инструмент `build_or_update_course` за один вызов проходит цепочку
+`find_or_create_category` -> `ensure_course` -> (импорт inline-XML вопросов quiz-модулей) -> `populate_course`,
+принимая структуру курса как Markdown-схему `CourseSchema`:
+
+```json
+{
+  "shortname": "DB-101",
+  "fullname": "Базы данных, часть 1",
+  "summary": "## Цели курса\nОсновы проектирования реляционных БД.",
+  "sections": [
+    {
+      "sectionnum": 0,
+      "name": "Общее",
+      "visible": 1,
+      "modules": [{"type": "label", "content": "Добро пожаловать на курс **DB-101**!"}]
+    },
+    {
+      "sectionnum": 1,
+      "name": "Нормализация",
+      "summary": "1НФ -> 3НФ",
+      "visible": 1,
+      "modules": [
+        {"type": "page", "name": "Конспект: 1НФ-3НФ", "intro": "Кратко о теме", "content": "## 1НФ\n..."},
+        {"type": "book", "name": "Практикум",
+         "chapters": [{"title": "Глава 1", "content": "...", "subchapter": 0}]},
+        {"type": "quiz", "name": "Тест по нормализации", "xmlcontent": "<quiz>...</quiz>", "maxgrade": 25.5}
+      ]
+    }
+  ]
+}
+```
+
+Правила схемы:
+- **Markdown -> HTML:** все тексты (`summary`, `intro`, `content`, главы книги) задаются в Markdown и конвертируются в очищенный HTML (`markdown` с расширениями `extra`/`sane_lists` + `nh3.clean()` по whitelist тегов и атрибутов) до отправки в Moodle.
+- **Типы модулей:** `label` (`content`), `page` (`name`, `intro`, `content`), `book` (`name`, `intro`, `chapters[]`), `quiz` (`name`, `intro`, `maxgrade`).
+- **Источник вопросов quiz:** ровно один из `question_ids` (id из банка вопросов курса) **или** `xmlcontent` (inline Moodle XML, проверяется локально до сетевых вызовов); при одновременной передаче обоих — ошибка валидации, при отсутствии обоих — предупреждение `quizwithoutquestions`. Inline-XML импортируется в подкатегорию `"<fullname>/Quiz N"`.
+- **Секции:** `sectionnum = -1` — секция ищется по точному имени `name` и добавляется в конец курса, если не найдена.
+- **Идемпотентность:** курс ищется по `shortname` и обновляется, а не дублируется; категория ищется по имени. `mode="replace"` (по умолчанию) пересоздаёт модули целевых секций, `mode="append"` только добавляет новые. `visible_on_create` (0/1) задаёт видимость только при создании курса.
+- **Ответ:** `courseid`, `categoryid`, `created`, `sectionsprocessed`, `modulescreated`, `modulesdeleted`, `warnings[]`.
 
 ## Лицензия
 MIT
