@@ -4,7 +4,7 @@
 > Поддерживаемые модули (MVP): `page`, `book`, `label`, `resource` (+ `course_sections.summary`). Форматы файлов `resource`: `.txt`, `.md`, `.html`, `.docx`, `.pdf`.
 > Единая симметричная схема курса: `course -> sections[] -> modules[]`, пригодная в будущем для обратной операции создания курса.
 
-- [ ] **Шаг 1:** PHP-хелпер извлечения и очистки контента `content_helper`.
+- [x] **Шаг 1:** PHP-хелпер извлечения и очистки контента `content_helper`.
   - **Файлы:** `moodle-code/public/local/mcp/classes/content_helper.php`
   - **Контракт:**
     - `namespace local_mcp;` + `defined('MOODLE_INTERNAL') || die();` + `require_once($CFG->libdir . '/weblib.php');` (для `html_to_text()`).

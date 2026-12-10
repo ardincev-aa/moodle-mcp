@@ -25,5 +25,7 @@ $string['createquizerror_courseinvalid'] = 'The specified course could not be fo
 $string['createquizerror_emptyname'] = 'The quiz name cannot be empty.';
 $string['createquizerror_unknown'] = 'An unexpected error prevented the quiz from being created. Check the server logs for details.';
 $string['createquizerror_questionadd'] = 'Question could not be attached to the new quiz because it no longer exists or cannot be used in a quiz (for example, a random question without content).';
+$string['contentwarning_pdftotextmissing'] = 'Could not read PDF: pdftotext is not installed on this server.';
+$string['contentwarning_pdfempty'] = 'PDF contains no text layer and could not be extracted.';
 
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
