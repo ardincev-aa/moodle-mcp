@@ -1,12 +1,15 @@
 """MCP-сервер для генерации и импорта вопросов в Moodle.
 
-Пакет mcp-server: FastMCP-обвязка поверх готовых модулей ``moodle_client`` (web services) и
-``quiz_xml`` (валидация). Инструменты сервера:
+Пакет mcp-server: MCPServer-обвязка поверх готовых модулей ``moodle_client`` (web services),
+``quiz_xml`` (валидация) и ``course_schema`` (структура курса). Инструменты сервера:
 
 1. ``validate_quiz_xml(xmlcontent)`` — локальная проверка XML на `<quiz>` + синтаксис;
 2. ``generate_quiz_xml(topic, ...)`` — генерация вопросов через LM Studio (OpenAI-compatible API);
 3. ``import_quiz_xml(courseid, xmlcontent, categoryname?)`` —
-   импорт в Moodle через WS `local_mcp_import_xml`.
+   импорт в Moodle через WS `local_mcp_import_xml`;
+4. ``build_or_update_course(shortname, fullname, category_name, schema, ...)`` —
+   полный цикл наполнения курса: категория → курс → inline-импорт XML вопросов →
+   populate_course (WS `local_mcp_*`).
 
 Все ошибки конфигурации и сетевые сбои возвращаются структурированным ответом с ``success: false``
 и человекочитаемым сообщением — сервер не падает при пустом .env или недоступном сервисе.
@@ -18,11 +21,19 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict, cast
 
 import httpx
 from mcp.server.mcpserver import MCPServer  # в SDK mcp 2.x FastMCP переименован в MCPServer
+from pydantic import ValidationError
 
+from moodle_mcp.course_schema import (
+    CourseModule,
+    CourseSchema,
+    QuizModule,
+    markdown_to_html,
+    section_to_payload,
+)
 from moodle_mcp.moodle_client import (
     CourseStructureResult,
     CreateQuizResult,
@@ -87,6 +98,23 @@ class QuizXmlResult(TypedDict):
     xmlcontent: str
     question_count: int
     types: dict[str, int]
+
+
+class BuildCourseResult(TypedDict):
+    """Успешный результат инструмента build_or_update_course (шаг 7)."""
+
+    success: Literal[True]
+    courseid: int
+    categoryid: int
+    created: bool
+    sectionsprocessed: int
+    modulescreated: int
+    modulesdeleted: int
+    warnings: NotRequired[list[object]]
+
+
+# Имя inline-категории для XML вопросов quiz-модуля; суффикс — порядковый номер.
+_QUIZ_CATEGORY_PREFIX = "Quiz "
 
 # Примеры структуры Moodle XML, которые выдаются модели в промпте (соответствуют qformat_xml).
 _QUESTION_EXAMPLES: dict[str, str] = {
@@ -575,6 +603,162 @@ def _create_quiz_impl(
     return data
 
 
+def _build_or_update_course_impl(
+    settings: Settings,
+    shortname: str,
+    fullname: str,
+    category_name: str,
+    schema: CourseSchema,
+    mode: Literal["replace", "append"] = "replace",
+    visible_on_create: Literal[0, 1] = 0,
+    *,
+    moodle_transport: httpx.BaseTransport | None = None,
+) -> BuildCourseResult | ToolFailure:
+    """Оркестрация полного цикла наполнения курса (инструмент build_or_update_course).
+
+    Порядок шагов: пред-полётная валидация XML и пустых quiz → find_or_create_category →
+    ensure_course → (для каждого quiz-модуля со xmlcontent) import_quiz_xml →
+    populate_course с подстановкой импортированных questionids. XML проверяется
+    локально до сетевых вызовов (AGENTS.md: qformat-совместимость обязательна).
+    Ошибки MoodleApiError преобразуются в ToolFailure.
+
+    Args:
+        settings: конфигурация Moodle из окружения / .env;
+        shortname, fullname, category_name: реквизиты курса и категории;
+        schema: валидированная схема курса;
+        mode: ``replace`` — пересоздать модули секций, ``append`` — только добавить;
+        visible_on_create: видимость курса при создании (0 — скрыт, 1 — виден);
+        moodle_transport: транспорт httpx для мок-тестов.
+
+    Returns:
+        BuildCourseResult со сводкой либо ToolFailure с текстом ошибки.
+    """
+    if not shortname.strip():
+        return _failure("shortname не может быть пустой строкой")
+    if not fullname.strip():
+        return _failure("fullname не может быть пустой строкой")
+    if not category_name.strip():
+        return _failure("category_name не может быть пустой строкой")
+
+    warnings: list[object] = []
+
+    # Пред-полётная валидация схемы: XML quiz-модулей проверяется локально до любых
+    # сетевых вызовов (AGENTS.md), а quiz без источников вопросов помечается warning'ом.
+    for schema_module in _iter_modules(schema):
+        if not isinstance(schema_module, QuizModule):
+            continue
+        if schema_module.xmlcontent.strip():
+            try:
+                _validate_quiz_xml(schema_module.xmlcontent)
+            except QuizXmlError as exc:
+                return _failure(
+                    f"XML quiz-модуля '{schema_module.name}' не прошёл валидацию: {exc}"
+                )
+        elif not schema_module.question_ids:
+            warnings.append({
+                "warningcode": "quizwithoutquestions",
+                "message": "У quiz-модуля нет ни question_ids, ни xmlcontent",
+                "item": schema_module.name,
+            })
+
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    courseid = -1
+    categoryid = -1
+    created = False
+    sectionsprocessed = 0
+    modulescreated = 0
+    modulesdeleted = 0
+
+    try:
+        # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
+        with build_client(settings, transport=moodle_transport, timeout=120.0) as client:
+            category = client.find_or_create_category(category_name)
+            categoryid = int(category["categoryid"])
+
+            course = client.ensure_course(
+                shortname.strip(),
+                fullname.strip(),
+                categoryid,
+                markdown_to_html(schema.summary),
+                visible=visible_on_create,
+            )
+            courseid = int(course["courseid"])
+            created = bool(course["created"])
+
+            # Quiz-модули с inline-Moodle XML: импортируем вопросы ДО populate_course,
+            # чтобы подставить полученные questionids в payload секций.
+            sections_payload: list[dict[str, object]] = [
+                section_to_payload(s) for s in schema.sections
+            ]
+            # Секции и модули обходим попарно по индексам: section_to_payload сохраняет
+            # порядок модулей, поэтому payload-модуль сопоставим позиционно и подстановка
+            # questionids не зависит от числа/типа quiz-модулей в схеме.
+            quiz_index = 0
+            for section_index, schema_section in enumerate(schema.sections):
+                payload_modules = cast(
+                    list[dict[str, object]],
+                    sections_payload[section_index].get("modules") or [],
+                )
+                for module_index, schema_module in enumerate(schema_section.modules):
+                    if not isinstance(schema_module, QuizModule):
+                        continue
+                    payload_module = payload_modules[module_index]
+                    if schema_module.question_ids:
+                        continue  # вопросы из банка уже в payload (section_to_payload)
+                    if not schema_module.xmlcontent.strip():
+                        continue  # пустой quiz отмечен warning'ом до сетевых вызовов
+                    quiz_index += 1
+                    categoryname = f"{fullname.strip()[:80]}/{_QUIZ_CATEGORY_PREFIX}{quiz_index}"
+                    import_result: ImportResult = client.import_quiz_xml(
+                        courseid, schema_module.xmlcontent, categoryname=categoryname
+                    )
+                    question_ids = [int(q) for q in (import_result.get("questionids") or [])]
+                    warnings.extend(import_result.get("warnings") or [])
+                    # section_to_payload отдаёт quiz-модуль с пустым списком questionids —
+                    # подставляем импортированные id в соответствующий payload-модуль.
+                    if question_ids:
+                        payload_module["questionids"] = question_ids
+            warnings.extend(course.get("warnings") or [])
+
+            result_data: dict[str, object] = client.populate_course(
+                courseid, sections_payload, mode=mode
+            )
+        # populate_course бросает исключение при success=false — здесь success=True.
+        sectionsprocessed = int(result_data["sectionsprocessed"])
+        modulescreated = int(result_data["modulescreated"])
+        modulesdeleted = int(result_data["modulesdeleted"])
+    except MoodleApiError as exc:
+        failure: ToolFailure = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            failure["errorcode"] = exc.errorcode
+        return failure
+
+    summary: BuildCourseResult = {
+        "success": True,
+        "courseid": courseid,
+        "categoryid": categoryid,
+        "created": created,
+        "sectionsprocessed": sectionsprocessed,
+        "modulescreated": modulescreated,
+        "modulesdeleted": modulesdeleted,
+    }
+    if warnings:
+        summary["warnings"] = warnings
+    return summary
+
+
+def _iter_modules(schema: CourseSchema) -> list[CourseModule]:
+    """Все модули курса в порядке объявления (обходит секции плоским списком)."""
+    modules: list[CourseModule] = []
+    for section in schema.sections:
+        modules.extend(section.modules)
+    return modules
+
+
 # === Инструменты MCP =========================================================
 
 mcp = MCPServer(SERVER_NAME)
@@ -685,6 +869,46 @@ def create_quiz(
         section=section,
         questionids=questionids,
         maxgrade=maxgrade,
+    )
+
+
+@mcp.tool()
+def build_or_update_course(
+    shortname: str,
+    fullname: str,
+    category_name: str,
+    schema: dict[str, object],
+    mode: Literal["replace", "append"] = "replace",
+    visible_on_create: Literal[0, 1] = 0,
+) -> BuildCourseResult | ToolFailure:
+    """Создать (или обновить) курс и наполнить его из схемы CourseSchema.
+
+    Полный цикл за один вызов: find_or_create_category → ensure_course → импорт
+    inline-Moodle XML вопросов quiz-модулей в банк вопросов курса → populate_course.
+
+    @param shortname уникальный короткий идентификатор курса;
+    @param fullname полное название курса;
+    @param category_name имя категории (родительской категории в Moodle 4.x нет);
+    @param schema словарь CourseSchema: shortname, fullname, summary, sections[] с
+        modules (label/page/book/quiz); quiz принимает question_ids из банка или
+        inline xmlcontent (Moodle XML с корневым тегом <quiz>);
+    @param mode replace — пересоздать модули целевых секций, append — добавить;
+    @param visible_on_create видимость курса при создании (0 — скрыт, 1 — виден);
+    @return сводка BuildCourseResult либо ToolFailure {"success": False, "error"}.
+    """
+    try:
+        parsed = CourseSchema.model_validate(schema)
+    except ValidationError as exc:
+        details = "; ".join(
+            f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
+            for err in exc.errors()
+        )
+        return _failure(f"Схема CourseSchema некорректна. {details}")
+
+    settings = Settings()  # pydantic BaseSettings читает MOODLE_URL/MOODLE_TOKEN из .env
+    return _build_or_update_course_impl(
+        settings, shortname, fullname, category_name, parsed, mode=mode,
+        visible_on_create=visible_on_create,
     )
 
 

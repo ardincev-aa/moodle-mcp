@@ -1,4 +1,4 @@
-"""Тесты MCP-сервера (шаги 6 и 9): логика без сети, через ``httpx.MockTransport``.
+"""Тесты MCP-сервера (шаги 7, 9): логика без сети, через ``httpx.MockTransport``.
 
 Реальные LM Studio и Moodle не нужны: транспорт подменяется в чистых impl-функциях.
 
@@ -14,7 +14,14 @@ from urllib.parse import parse_qsl
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
+from moodle_mcp.course_schema import (
+    BookChapterSchema,
+    CourseSchema,
+    QuizModule,
+    markdown_to_html,
+)
 from moodle_mcp.moodle_client import (
     MoodleClient,
     MoodleConfigError,
@@ -22,11 +29,13 @@ from moodle_mcp.moodle_client import (
 )
 from moodle_mcp.server import (
     MAX_QUESTIONS_PER_REQUEST,
+    _build_or_update_course_impl,
     _create_quiz_impl,
     _generate_quiz_xml_impl,
     _get_course_materials_impl,
     _import_quiz_xml_impl,
     _list_course_materials_impl,
+    build_or_update_course,
     mcp,
 )
 from moodle_mcp.server import validate_quiz_xml as tool_validate_quiz_xml
@@ -642,14 +651,342 @@ def test_get_course_materials_invalid_max_chars() -> None:
     assert "max_chars" in result["error"].lower()
 
 
+# === markdown_to_html (шаг 5) ===================================================
+
+def test_markdown_to_html_formats_and_sanitizes() -> None:
+    """Жирный текст и списки конвертируются; script/onclick вырезаются nh3."""
+    html = markdown_to_html("**Важно**\n\n- пункт 1\n- пункт 2")
+    assert "<strong>Важно</strong>" in html
+    assert "<li>пункт 1</li>" in html
+
+    clean = markdown_to_html('<script>alert(1)</script><a href="#" onclick="x()">ссылка</a>')
+    assert "<script" not in clean
+    assert "alert" not in clean
+    assert "onclick" not in clean
+
+
+# === Валидация CourseSchema (шаг 5) =============================================
+
+def test_course_schema_valid_parses() -> None:
+    """Полная валидная схема парсится без ошибок."""
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1",
+        "fullname": "Тестовый курс",
+        "summary": "**Привет**",
+        "sections": [{
+            "sectionnum": 0,
+            "name": "Введение",
+            "modules": [
+                {"type": "label", "content": "# Привет"},
+                {
+                    "type": "quiz", "name": "Тест",
+                    "question_ids": [5, 6], "maxgrade": 10.0,
+                },
+            ],
+        }],
+    })
+    assert schema.shortname == "course-1"
+
+
+def test_course_schema_invalid_rejected() -> None:
+    """Невалидные схемы → ValidationError."""
+    # Пустой shortname (strip_required_text / min_length).
+    with pytest.raises(ValidationError):
+        CourseSchema(shortname="   ", fullname="C")
+
+    # subchapter вне 0..1.
+    with pytest.raises(ValidationError):
+        BookChapterSchema(title="Т", content="", subchapter=2)
+
+    # Неизвестный тип модуля (discriminated union).
+    with pytest.raises(ValidationError):
+        CourseSchema.model_validate({
+            "shortname": "c", "fullname": "C",
+            "sections": [{"modules": [{"type": "forum", "name": "Форум"}]}],
+        })
+
+    # quiz с обоими источниками вопросов одновременно.
+    with pytest.raises(ValidationError):
+        QuizModule(type="quiz", name="Q", question_ids=[1], xmlcontent="<quiz/>")
+
+
+# === Оркестрация build_or_update_course (шаг 7) ==================================
+
+def _build_course_mock_transport() -> tuple[httpx.MockTransport, list[str]]:
+    """MockTransport с ответами по wsfunction; фиксирует порядок вызовов."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        calls.append(function)
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": True,
+                "visible": form.get("visible", "0"), "warnings": [],
+            })
+        if function == "local_mcp_import_xml":
+            return httpx.Response(200, json={
+                "success": True, "imported": 1, "skipped": 0, "categoryid": 8,
+                "questionids": [42], "warnings": [{"warningcode": "x", "item": None}],
+            })
+        if function == "local_mcp_populate_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "sectionsprocessed": 1,
+                "modulescreated": 3, "modulesdeleted": 0, "warnings": [],
+            })
+        raise AssertionError(f"Неожиданный wsfunction: {function}")
+
+    return httpx.MockTransport(handler), calls
+
+
+def test_build_or_update_course_impl_happy_path() -> None:
+    """4 WS-вызова в правильном порядке; questionids из import_xml подставлены."""
+    transport, calls = _build_course_mock_transport()
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс", "summary": "**Привет**",
+        "sections": [{
+            "sectionnum": 0, "name": "Введение", "modules": [
+                {"type": "label", "content": "# Привет"},
+                {
+                    "type": "book", "name": "Книга",
+                    "chapters": [{"title": "Глава 1", "content": "Текст"}],
+                },
+                {
+                    "type": "quiz", "name": "Тест", "xmlcontent": VALID_XML,
+                },
+            ],
+        }],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=transport,
+    )
+    assert result["success"] is True
+    assert calls == [
+        "local_mcp_find_or_create_category",
+        "local_mcp_ensure_course",
+        "local_mcp_import_xml",
+        "local_mcp_populate_course",
+    ]
+    assert result["courseid"] == 15 and result["categoryid"] == 7
+    assert result["created"] is True
+    assert result["sectionsprocessed"] == 1 and result["modulescreated"] == 3
+
+
+def test_build_or_update_course_populates_form_fields() -> None:
+    """Поля формы populate/import/ensure передаются корректно (включая подстановку questionids)."""
+    captured: dict[str, list[str]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            # summary передаётся как скалярное поле (не индексный синтаксис).
+            captured["summary"] = [form[k] for k in form if k == "summary"]
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": False,
+                "visible": form.get("visible", "0"), "warnings": [],
+            })
+        if function == "local_mcp_import_xml":
+            # categoryname также скалярное поле.
+            captured["categoryname"] = [v for k, v in form.items() if k == "categoryname"]
+            return httpx.Response(200, json={
+                "success": True, "imported": 1, "skipped": 0, "categoryid": 8,
+                "questionids": [42], "warnings": [],
+            })
+        if function == "local_mcp_populate_course":
+            captured["quiz_questionids"] = [v for k, v in form.items() if "[questionids][" in k]
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "sectionsprocessed": 1,
+                "modulescreated": 2, "modulesdeleted": 1, "warnings": [],
+            })
+        raise AssertionError(f"Неожиданный wsfunction: {function}")
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "summary": "**Привет**",
+        "sections": [{"modules": [
+            {"type": "page", "name": "Страница", "content": "Текст"},
+            {"type": "quiz", "name": "Тест", "xmlcontent": VALID_XML},
+        ]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    # ensure_course: summary передан как HTML (markdown → <strong>).
+    assert any("<strong>" in value for value in captured.get("summary", []))
+    # import_xml: имя категории вида "Курс/Quiz 1".
+    assert captured["categoryname"] == ["Тестовый курс/Quiz 1"]
+    # populate_course: questionids импортированного quiz подставлены.
+    assert captured["quiz_questionids"] == ["42"]
+
+
+def test_build_or_update_course_empty_args_tool_failure() -> None:
+    """Пустые shortname/fullname/category_name → controlled-ошибка ToolFailure без сети."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При невалидной схеме сеть не должна вызываться")
+
+    settings = make_settings()
+    result = _build_or_update_course_impl(
+        settings, "course-1", "", "Категория",
+        CourseSchema(shortname="ok", fullname="OK"),
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False and "fullname" in result["error"].lower()
+
+    # Пустые shortname и category_name → те же controlled-ошибки без сети.
+    for bad_short, bad_cat in (("   ", "Категория"), ("ok", "")):
+        res = _build_or_update_course_impl(
+            settings, bad_short, "Полное имя", bad_cat,
+            CourseSchema(shortname="ok", fullname="OK"),
+            moodle_transport=httpx.MockTransport(handler),
+        )
+        assert res["success"] is False
+
+
+def test_build_or_update_course_moodle_api_error_propagated() -> None:
+    """MoodleApiError (success=false) преобразуется в ToolFailure с errorcode."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        function = dict(parse_qsl(request.content.decode())).get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        # ensure_course падает с ошибкой Moodle.
+        return httpx.Response(200, json={
+            "success": False, "errorcode": "coursecreationfailed",
+            "error": "Не удалось создать курс",
+        })
+
+    schema = CourseSchema.model_validate({"shortname": "c", "fullname": "C"})
+    result = _build_or_update_course_impl(
+        make_settings(), "c", "C", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert result.get("errorcode") == "coursecreationfailed"
+
+
+def test_build_or_update_course_tool_rejects_invalid_schema() -> None:
+    """Невалидный словарь schema → ToolFailure из ValidationError CourseSchema.model_validate."""
+    result = build_or_update_course(
+        shortname="course-1",
+        fullname="Тестовый курс",
+        category_name="Категория",
+        schema={"shortname": "", "fullname": "Курс"},
+    )
+    assert result["success"] is False
+    assert "Схема CourseSchema некорректна" in result["error"]
+    assert "shortname" in result["error"]
+
+
+def test_build_or_update_course_invalid_xml_rejected_before_network() -> None:
+    """Некорректный XML quiz-модуля → ToolFailure до сетевых вызовов (см. AGENTS.md)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При невалидном XML сеть не должна вызываться")
+
+    schema = CourseSchema.model_validate({
+        "shortname": "c", "fullname": "C",
+        "sections": [{"modules": [{"type": "quiz", "name": "Тест", "xmlcontent": "<notquiz/>"}]}],
+    })
+    result = _build_or_update_course_impl(
+        make_settings(), "c", "C", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "не прошёл валидацию" in result["error"]
+
+
+def test_build_or_update_course_mixed_quiz_sources() -> None:
+    """Смесь quiz: xmlcontent импортируется, question_ids сохраняются, пустой → warning."""
+    captured: dict[str, list[tuple[str, str]]] = {}
+    import_categorynames: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": False,
+                "visible": form.get("visible", "0"), "warnings": [],
+            })
+        if function == "local_mcp_import_xml":
+            import_categorynames.append(form.get("categoryname", ""))
+            return httpx.Response(200, json={
+                "success": True, "imported": 1, "skipped": 0, "categoryid": 8,
+                "questionids": [42], "warnings": [],
+            })
+        if function == "local_mcp_populate_course":
+            captured["questionids"] = [
+                (key, value) for key, value in form.items() if "questionids" in key
+            ]
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "sectionsprocessed": 1,
+                "modulescreated": 3, "modulesdeleted": 0, "warnings": [],
+            })
+        raise AssertionError(f"Неожиданный wsfunction: {function}")
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "sections": [{"modules": [
+            {"type": "quiz", "name": "Из XML", "xmlcontent": VALID_XML},
+            {"type": "quiz", "name": "Из банка", "question_ids": [5, 6]},
+            {"type": "quiz", "name": "Пустой"},
+        ]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    # Импортируется ровно один quiz (только с xmlcontent), нумерация категорий с 1.
+    assert import_categorynames == ["Тестовый курс/Quiz 1"]
+    # questionids подставлены позиционно: модуль 0 — из XML, модуль 1 — из банка.
+    assert dict(captured["questionids"]) == {
+        "sections[0][modules][0][questionids][0]": "42",
+        "sections[0][modules][1][questionids][0]": "5",
+        "sections[0][modules][1][questionids][1]": "6",
+    }
+    # Пустой quiz без источников вопросов помечен warning'ом, а не потерян молча.
+    warning_codes = [
+        warning["warningcode"]
+        for warning in result.get("warnings", [])
+        if isinstance(warning, dict)
+    ]
+    assert "quizwithoutquestions" in warning_codes
+
+
 # === Регистрация инструментов ==================================================
 
-def test_server_registers_six_tools() -> None:
+def test_server_registers_seven_tools() -> None:
+
     result = asyncio.run(mcp.list_tools())
     # Разные версии SDK возвращают то list, то ListToolsResult — поддержим оба.
     tools = result if isinstance(result, list) else getattr(result, "tools", [])
     names = sorted(t.name for t in tools)
     assert names == [
+        "build_or_update_course",
         "create_quiz",
         "generate_quiz_xml",
         "get_course_materials",
