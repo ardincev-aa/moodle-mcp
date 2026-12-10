@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal, NotRequired, Self, TypedDict
+from typing import Literal, NotRequired, Self, TypedDict, cast
 from urllib.parse import urlparse
 
 import httpx
@@ -21,6 +21,9 @@ WS_FUNCTION = "local_mcp_import_xml"
 WS_FUNCTION_CREATE_QUIZ = "local_mcp_create_quiz"
 WS_FUNCTION_GET_STRUCTURE = "local_mcp_get_course_structure"
 WS_FUNCTION_GET_CONTENT = "local_mcp_get_module_content"
+WS_FUNCTION_FIND_CATEGORY = "local_mcp_find_or_create_category"
+WS_FUNCTION_ENSURE_COURSE = "local_mcp_ensure_course"
+WS_FUNCTION_POPULATE_COURSE = "local_mcp_populate_course"
 
 # Путь к .env разрешается от файла модуля (mcp-server/.env), а не от текущей
 # рабочей директории — настройки находятся при запуске из любого места.
@@ -162,21 +165,56 @@ class ModuleContentResult(TypedDict):
     warnings: NotRequired[list[object]]
 
 
+class FindCategoryResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_find_or_create_category`` (данные с success=true)."""
+
+    success: Literal[True]
+    categoryid: int
+    created: bool
+    warnings: NotRequired[list[object]]
+
+
+class EnsureCourseResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_ensure_course`` (данные с success=true)."""
+
+    success: Literal[True]
+    courseid: int
+    created: bool
+    visible: int
+    warnings: NotRequired[list[object]]
+
+
+class PopulateCourseResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_populate_course`` (данные с success=true)."""
+
+    success: Literal[True]
+    courseid: int
+    sectionsprocessed: int
+    modulescreated: int
+    modulesdeleted: int
+    warnings: NotRequired[list[object]]
+
+
 def build_client(
-    settings: Settings | None = None, transport: httpx.BaseTransport | None = None
+    settings: Settings | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout: float = 60.0,
 ) -> MoodleClient:
     """Создать клиент; ``transport`` нужен только для мок-тестов."""
-    return MoodleClient(settings=settings, transport=transport)
+    return MoodleClient(settings=settings, transport=transport, timeout=timeout)
 
 
 class MoodleClient:
     """Тонкая обёртка над REST WS Moodle (синхронный httpx.Client)."""
 
     def __init__(
-        self, settings: Settings | None = None, transport: httpx.BaseTransport | None = None
+        self,
+        settings: Settings | None = None,
+        transport: httpx.BaseTransport | None = None,
+        timeout: float = 60.0,
     ) -> None:
         self._settings = settings or Settings()
-        kwargs: dict[str, object] = {"timeout": 60.0}
+        kwargs: dict[str, object] = {"timeout": timeout}
         if transport is not None:
             kwargs["transport"] = transport
         self._client = httpx.Client(**kwargs)
@@ -320,7 +358,151 @@ class MoodleClient:
             failure_detail="Чтение материалов курса не выполнено",
         )
 
-    def _post_ws(self, wsfunction: str, payload: dict[str, object], *, failure_detail: str) -> dict:
+    def find_or_create_category(self, name: str, parentname: str = "") -> FindCategoryResult:
+        """Найти категорию по имени (опционально — у родителя) или создать её.
+
+        Args:
+            name: имя категории; при пустой строке Moodle вернёт ошибку
+                ``categoryemptyname`` (валидация на стороне плагина).
+            parentname: имя родительской категории (пустая строка — корень,
+                категория уровня 0).
+
+        Returns:
+            Dict от WS: ``{success, categoryid, created, warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                поиск/создание категории завершилось с ``success=false``.
+        """
+        payload: dict[str, object] = {"name": name, "parentname": parentname}
+        return cast(
+            FindCategoryResult,
+            self._post_ws(
+                WS_FUNCTION_FIND_CATEGORY,
+                payload,
+                failure_detail="Поиск/создание категории не выполнено",
+            ),
+        )
+
+    def ensure_course(
+        self,
+        shortname: str,
+        fullname: str,
+        categoryid: int,
+        summary: str = "",
+        visible: int = 0,
+    ) -> EnsureCourseResult:
+        """Гарантировать наличие курса (создать или обновить метаданные).
+
+        Args:
+            shortname: короткий идентификатор курса (должен быть уникальным).
+            fullname: полное название курса.
+            categoryid: ID категории-владельца курса.
+            summary: описание курса в HTML.
+            visible: видимость курса при создании (0 — скрыт); при обновлении
+                существующего курса значение ``visible`` не меняется.
+
+        Returns:
+            Dict от WS: ``{success, courseid, created, visible, warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                создание/обновление курса завершилось с ``success=false``.
+        """
+        payload: dict[str, object] = {
+            "shortname": shortname,
+            "fullname": fullname,
+            "categoryid": categoryid,
+            "summary": summary,
+            "visible": visible,
+        }
+        return cast(
+            EnsureCourseResult,
+            self._post_ws(
+                WS_FUNCTION_ENSURE_COURSE,
+                payload,
+                failure_detail="Создание/обновление курса не выполнено",
+            ),
+        )
+
+    def populate_course(
+        self,
+        courseid: int,
+        sections: list[dict[str, object]],
+        mode: Literal["replace", "append"] = "replace",
+    ) -> PopulateCourseResult:
+        """Наполнить курс секциями и модулями (label/page/book/quiz).
+
+        Args:
+            courseid: ID курса-приёмника.
+            sections: список словарей-секций в формате ``section_to_payload``;
+                вложенные списки сериализуются индексным синтаксисом REST
+                (``sections[{i}][modules][{j}][chapters][{k}][title]`` и т.д.).
+            mode: ``replace`` — удалять существующие модули целевых секций
+                перед созданием новых; ``append`` — только добавлять.
+
+        Returns:
+            Dict от WS: ``{success, courseid, sectionsprocessed, modulescreated,
+            modulesdeleted, warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                наполнение курса завершилось с ``success=false``.
+        """
+        # REST кодирует вложенные массивы индексным синтаксисом.
+        payload: dict[str, object] = {"courseid": courseid, "mode": mode}
+        for i, section in enumerate(sections):
+            base_s = f"sections[{i}]"
+            payload[f"{base_s}[sectionnum]"] = section.get("sectionnum", -1)
+            payload[f"{base_s}[name]"] = section.get("name", "")
+            payload[f"{base_s}[summary]"] = section.get("summary", "")
+            payload[f"{base_s}[visible]"] = section.get("visible", 1)
+            modules = cast(list[dict[str, object]], section.get("modules") or [])
+            for j, module in enumerate(modules):
+                base_m = f"{base_s}[modules][{j}]"
+                payload[f"{base_m}[modname]"] = module["modname"]
+                payload[f"{base_m}[name]"] = module.get("name", "")
+                payload[f"{base_m}[intro]"] = module.get("intro", "")
+                payload[f"{base_m}[content]"] = module.get("content", "")
+                payload[f"{base_m}[visible]"] = module.get("visible", 1)
+                chapters = cast(list[dict[str, object]], module.get("chapters") or [])
+                for k, chapter in enumerate(chapters):
+                    base_c = f"{base_m}[chapters][{k}]"
+                    payload[f"{base_c}[title]"] = chapter["title"]
+                    payload[f"{base_c}[content]"] = chapter.get("content", "")
+                    payload[f"{base_c}[subchapter]"] = chapter.get("subchapter", 0)
+                questionids = cast(list[int], module.get("questionids") or [])
+                for k, qid in enumerate(questionids):
+                    payload[f"{base_m}[questionids][{k}]"] = qid
+
+        # Наполнение курса может занять продолжительное время (много модулей).
+        return cast(
+            PopulateCourseResult,
+            self._post_ws(
+                WS_FUNCTION_POPULATE_COURSE,
+                payload,
+                failure_detail="Наполнение курса не выполнено",
+                timeout=120.0,
+            ),
+        )
+
+    def _post_ws(
+        self,
+        wsfunction: str,
+        payload: dict[str, object],
+        *,
+        failure_detail: str,
+        timeout: float | None = None,
+    ) -> dict[str, object]:
         """Отправить POST-запрос к Moodle REST WS и разобрать ответ.
 
         Общая обработка ошибок для всех WS-функций клиента: валидация
@@ -331,6 +513,8 @@ class MoodleClient:
             wsfunction: имя WS-функции (для ``wsfunction`` и сообщений об ошибках).
             payload: параметры запроса без ``wstoken``/``moodlewsrestformat``.
             failure_detail: префикс сообщения при ответе ``success=false``.
+            timeout: необязательный таймаут запроса в секундах; если задан,
+                переопределяет значение по умолчанию на уровне клиента.
 
         Returns:
             Распарсенный JSON-ответ WS (словарь с данными успеха).
@@ -347,7 +531,11 @@ class MoodleClient:
         }
 
         try:
-            response = self._client.post(url, data=request_data)
+            response = self._client.post(
+                url,
+                data=request_data,
+                timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
+            )
         except httpx.HTTPError as exc:
             raise MoodleConnectionError(
                 f"Не удалось выполнить запрос к {url}: {exc.__class__.__name__}"
