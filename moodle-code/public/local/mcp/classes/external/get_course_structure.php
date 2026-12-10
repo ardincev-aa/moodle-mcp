@@ -1,0 +1,378 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * External function to read the structure (sections and modules) of a course.
+ *
+ * @package    local_mcp
+ * @copyright  2026
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace local_mcp\external;
+use context_course;
+use core_external\external_api;
+use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
+use core_external\external_single_structure;
+use core_external\external_value;
+use core_external\external_warnings;
+use dml_exception;
+use local_mcp\content_helper;
+use moodle_exception;
+use required_capability_exception;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once($CFG->dirroot . '/course/lib.php');
+
+/**
+ * External function to read the structure (sections and modules) of a course.
+ *
+ * @package    local_mcp
+ * @copyright  2026 onwards
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class get_course_structure extends external_api {
+
+    /**
+     * Returns description of method parameters.
+     *
+     * @return external_function_parameters
+     */
+    public static function execute_parameters(): external_function_parameters {
+        return new external_function_parameters([
+            'courseid' => new external_value(PARAM_INT, 'The course id to read the structure from'),
+        ]);
+    }
+    /**
+     * Returns description of method result value.
+     *
+     * @return external_single_structure
+     */
+    public static function execute_returns(): external_single_structure {
+        return new external_single_structure([
+            'success' => new external_value(PARAM_BOOL, 'Whether the structure was read successfully'),
+            'courseid' => new external_value(PARAM_INT, 'The course id that was requested'),
+            'fullname' => new external_value(PARAM_TEXT, 'The full name of the course'),
+            'shortname' => new external_value(PARAM_TEXT, 'The short name of the course'),
+            'idnumber' => new external_value(PARAM_TEXT, 'The id number of the course (empty string if not set)'),
+            'sections' => new external_multiple_structure(
+                self::section_structure(),
+                'List of visible course sections in display order'
+            ),
+            'warnings' => new external_warnings(),
+        ]);
+    }
+
+    /**
+     * Field structure describing a single section.
+     *
+     * @return external_single_structure
+     */
+    protected static function section_structure(): external_single_structure {
+        return new external_single_structure([
+            'sectionid' => new external_value(PARAM_INT, 'The id of the course_sections record'),
+            'section' => new external_value(PARAM_INT, 'The section number (0 for the general section)'),
+            'name' => new external_value(PARAM_TEXT, 'The display name of the section'),
+            'summary' => new external_value(PARAM_RAW, 'Cleaned plain text summary of the section'),
+            'visible' => new external_value(PARAM_BOOL, 'Whether the section is visible on the course page'),
+            'available' => new external_value(PARAM_BOOL, 'Whether the section is available (restrictions met)'),
+            'modules' => new external_multiple_structure(
+                self::module_structure(),
+                'List of modules in this section'
+            ),
+        ]);
+    }
+
+    /**
+     * Field structure describing a single course module.
+     *
+     * @return external_single_structure
+     */
+    protected static function module_structure(): external_single_structure {
+        return new external_single_structure([
+            'cmid' => new external_value(PARAM_INT, 'The id of the course module'),
+            'modname' => new external_value(PARAM_ALPHAEXT, 'The machine name of the activity module type'),
+            'name' => new external_value(PARAM_TEXT, 'The display name of the module'),
+            'visible' => new external_value(PARAM_BOOL, 'Whether the module is visible on the course page'),
+            'uservisible' => new external_value(PARAM_BOOL, 'Whether the module is available to the current user'),
+            'supported' => new external_value(
+                PARAM_BOOL,
+                'Whether the content of this module can be extracted for quiz generation'
+            ),
+            'char_count_estimate' => new external_value(
+                PARAM_INT,
+                'Approximate number of characters in the module content (0 when unknown)'
+            ),
+        ]);
+    }
+    /**
+     * Read the metadata, sections and modules of a course.
+     *
+     * @param int $courseid The course id to read the structure from.
+     * @return array The result structure as defined by execute_returns().
+     */
+    public static function execute(int $courseid): array {
+        global $DB;
+
+        $params = self::validate_parameters(self::execute_parameters(), [
+            'courseid' => $courseid,
+        ]);
+        try {
+            $course = get_course($params['courseid']);
+        } catch (moodle_exception | dml_exception $e) {
+            return self::failure(
+                'structureerrorcourseinvalid',
+                '',
+                get_string('structureerror_courseinvalid', 'local_mcp')
+            );
+        }
+
+        $context = context_course::instance($course->id);
+        try {
+            self::validate_context($context);
+            require_capability('moodle/course:view', $context);
+        } catch (required_capability_exception | moodle_exception $e) {
+            // A missing capability or an inaccessible context is not a database failure,
+            // so it gets its own warning code instead of being masked as a DB error.
+            return self::failure(
+                'structureerroraccessdenied',
+                '',
+                get_string('structureerroraccessdenied', 'local_mcp')
+            );
+        }
+        $modinfo = get_fast_modinfo($course);
+
+        // Map section numbers of this course to their module ids, as given by core modinfo.
+        $sectionmodules = $modinfo->get_sections();
+
+        // Only the sections up to and including the last used one are part of the course.
+        // The legacy course.numsections column is not maintained in Moodle 5.x, so the
+        // authoritative last section number is taken from the course format instead.
+        $lastsectionnumber = (int) course_get_format($course)->get_last_section_number();
+
+        $allsectioninfos = [];
+        foreach ($modinfo->get_section_info_all() as $section) {
+            if ((int) $section->section <= 0 || (int) $section->section > $lastsectionnumber) {
+                // Skip the general section and orphan sections beyond numsections.
+                continue;
+            }
+            $allsectioninfos[(int) $section->section] = $section;
+        }
+
+        // Sort remaining sections numerically by their section number (cross-DB safe).
+        ksort($allsectioninfos);
+
+        $sections = [];
+        foreach ($allsectioninfos as $sectionnumber => $sectioninfo) {
+            // Collect the visible course modules of this section, in display order.
+            $modules = [];
+            $cmids = $sectionmodules[$sectionnumber] ?? [];
+            foreach ($cmids as $cmid) {
+                $cm = $modinfo->get_cm((int) $cmid);
+                if ($cm === null) {
+                    continue;
+                }
+                // Skip modules being deleted and everything unavailable to this user.
+                if (!empty($cm->deletioninprogress) || !$cm->uservisible) {
+                    continue;
+                }
+                $builtmodule = self::build_module_structure($cm);
+                if ($builtmodule !== null) {
+                    $modules[] = $builtmodule;
+                }
+            }
+
+            // Derive the section name and clean its summary for the text payload.
+            $sectionname = trim((string) $sectioninfo->name);
+            $summarytext = content_helper::html_to_clean_text((string) $sectioninfo->summary);
+            // Fall back to the default display name when the section has no custom name.
+            if ($sectionname === '') {
+                $sectionname = get_section_name($course, $sectioninfo);
+            }
+
+            $sections[] = [
+                'sectionid' => (int) $sectioninfo->id,
+                'section' => $sectionnumber,
+                'name' => $sectionname,
+                'summary' => $summarytext,
+                'visible' => (bool) $sectioninfo->visible,
+                'available' => self::is_section_available($sectioninfo),
+                'modules' => $modules,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'courseid' => (int) $course->id,
+            'fullname' => format_string($course->fullname, true, ['context' => $context]),
+            'shortname' => format_string($course->shortname, true, ['context' => $context]),
+            'idnumber' => (string) $course->idnumber,
+            'sections' => $sections,
+            'warnings' => [],
+        ];
+    }
+    /**
+     * Build the structure entry for a single course module.
+     *
+     * Modules that are not usable by the current user (not visible to them, or
+     * failing their own view capability) return null and are omitted from the
+     * section listing entirely.
+     *
+     * @param cm_info $cm The module info object of a course modules record.
+     * @return array|null Structure for this module, or null when it should be skipped.
+     */
+    protected static function build_module_structure(\cm_info $cm): ?array {
+        if (!$cm->uservisible) {
+            return null;
+        }
+
+        // Gate on the module's own view capability, but only when such a capability is
+        // actually registered for the module (label and forum have no mod/X:view), because
+        // get_capability_info() returns null - not false - for an unknown capability.
+        $viewcap = 'mod/' . $cm->modname . ':view';
+        if (!empty(get_capability_info($viewcap))
+                && !has_capability($viewcap, $cm->context)) {
+            return null;
+        }
+        [$supported, $estimate] = self::evaluate_module_content_support($cm);
+        return [
+            'cmid' => (int) $cm->id,
+            'modname' => (string) $cm->modname,
+            'name' => format_string($cm->get_formatted_name(), true, ['context' => $cm->context]),
+            'visible' => (bool) $cm->visible,
+            'uservisible' => (bool) $cm->uservisible,
+            'supported' => $supported,
+            'char_count_estimate' => $estimate,
+        ];
+    }
+    /**
+     * Determine whether a module's content is extractable and estimate its length.
+     *
+     * Only page, book, label and resource modules count as supported here; for
+     * resources the verdict depends on whether the primary file has an extension
+     * this plugin can parse (see content_helper::SUPPORTED_FILE_EXTS).
+     *
+     * @param cm_info $cm The module info object to inspect.
+     * @return array{0: bool, 1: int} A pair of [supported, char_count_estimate].
+     */
+    protected static function evaluate_module_content_support(\cm_info $cm): array {
+        global $DB;
+
+        switch ($cm->modname) {
+            case 'page':
+                $page = $DB->get_record('page', ['id' => $cm->instance], '*', IGNORE_MISSING);
+                if (!$page) {
+                    return [false, 0];
+                }
+                return [true, mb_strlen(strip_tags($page->content))];
+
+            case 'book':
+                $estimate = 0;
+                foreach ($DB->get_records('book_chapters', ['bookid' => $cm->instance]) as $chapter) {
+                    $estimate += mb_strlen(strip_tags($chapter->content));
+                }
+                return [true, (int) $estimate];
+            case 'label':
+                $label = $DB->get_record('label', ['id' => $cm->instance], '*', IGNORE_MISSING);
+                if (!$label) {
+                    return [false, 0];
+                }
+                return [true, mb_strlen(strip_tags((string) $label->intro))];
+
+            case 'resource':
+                $file = self::get_resource_file($cm);
+                if ($file === null) {
+                    return [false, 0];
+                }
+                if (!content_helper::is_supported_file($file->get_filename())) {
+                    return [false, 0];
+                }
+                return [true, (int) $file->get_filesize()];
+
+            default:
+                return [false, 0];
+        }
+    }
+    /**
+     * Resolve the primary file attached to a resource module.
+     *
+     * @param cm_info $cm The course modules record of a resource activity.
+     * @return stored_file|null The first content file, or null when there is none.
+     */
+    protected static function get_resource_file(\cm_info $cm): ?\stored_file {
+        global $DB;
+
+        try {
+            // The primary resource attachment lives in the module's own files area.
+            $fs = get_file_storage();
+            $files = $fs->get_area_files(
+                $cm->context->id,
+                'mod_resource',
+                'content',
+                0,
+                'sortorder, filepath, filename'
+            );
+        } catch (moodle_exception | dml_exception $e) {
+            return null;
+        }
+
+        foreach ($files as $file) {
+            if (!$file->is_directory()) {
+                return $file;
+            }
+        }
+        return null;
+    }
+    /**
+     * Check whether a course section is currently available to the user.
+     *
+     * Mirrors core's own availability check so that restricted sections (for
+     * example, condition-restricted ones) report 'available' => false rather
+     * than being silently treated as visible.
+     *
+     * @param object $sectioninfo The course_sections record of the section to check.
+     * @return bool True when no active restriction blocks this section.
+     */
+    protected static function is_section_available(object $sectioninfo): bool {
+        return empty($sectioninfo->availabilityjson);
+    }
+
+    /**
+     * Build a failure payload for structure read errors.
+     *
+     * @param string $code The warning code (alphanumeric only).
+     * @param string $item The item the warning relates to (empty here).
+     * @param string $message Human readable warning message.
+     * @return array Failure result matching execute_returns().
+     */
+    protected static function failure(string $code, string $item, string $message): array {
+        return [
+            'success' => false,
+            'courseid' => 0,
+            'fullname' => '',
+            'shortname' => '',
+            'idnumber' => '',
+            'sections' => [],
+            'warnings' => [[
+                'warningcode' => $code,
+                'item' => $item,
+                'message' => $message,
+            ]],
+        ];
+    }
+}
