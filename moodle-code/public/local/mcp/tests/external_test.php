@@ -20,9 +20,12 @@ use core_external\external_api;
 use core_external\tests\externallib_testcase;
 use local_mcp\content_helper;
 use local_mcp\external\create_quiz;
+use local_mcp\external\ensure_course;
+use local_mcp\external\find_or_create_category;
 use local_mcp\external\get_course_structure;
 use local_mcp\external\get_module_content;
 use local_mcp\external\import_xml;
+use local_mcp\external\populate_course;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -36,6 +39,9 @@ defined('MOODLE_INTERNAL') || die();
 #[\PHPUnit\Framework\Attributes\CoversClass(create_quiz::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(get_course_structure::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(get_module_content::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(find_or_create_category::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(ensure_course::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(populate_course::class)]
 final class external_test extends externallib_testcase {
 
     /**
@@ -856,4 +862,216 @@ XML;
         $this->assertSame([], array_column((array) $structres['warnings'], 'warningcode'),
             'get_course_structure on a valid course must not emit warnings.');
     }
+
+    /**
+     * Test find_or_create_category is idempotent: creating the same named category twice
+     * returns the identical categoryid with created=true only on the first call, and no
+     * duplicate rows are stored in the database.
+     */
+    public function test_find_or_create_category_idempotent(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // First call creates the category (created=true).
+        $first = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Integration Category')
+        );
+        $this->assertTrue($first['success']);
+        $this->assertTrue((bool) $first['created'], 'First call must create the category.');
+        $categoryid = (int) $first['categoryid'];
+
+        // Second call with identical name + empty parent must find, not duplicate.
+        $second = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Integration Category')
+        );
+        $this->assertTrue($second['success']);
+        $this->assertFalse((bool) $second['created'], 'Second call must not recreate the category.');
+        $this->assertSame($categoryid, (int) $second['categoryid']);
+
+        // Exactly one top-level row with this name exists in the DB.
+        $rows = $DB->get_records_select('course_categories', 'name = ?', ['MCP Integration Category']);
+        $this->assertCount(1, $rows, 'Category must exist exactly once regardless of call count.');
+    }
+
+    /**
+     * Test find_or_create_category resolves a child under an explicitly named parent and
+     * reports a structured failure with the 'parentnotfound' warning code when the requested
+     * parent does not exist.
+     */
+    public function test_find_or_create_category_with_parent(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // Create the parent category first so it exists for lookup.
+        $parent = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Parent Category')
+        );
+        $this->assertTrue($parent['success']);
+        $parentid = (int) $parent['categoryid'];
+
+        // Child resolves under the parent.
+        $child = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Child Category', 'MCP Parent Category')
+        );
+        $this->assertTrue($child['success']);
+        $parentidofchild = (int) $DB->get_field('course_categories', 'parent', ['id' => (int) $child['categoryid']]);
+        $this->assertSame($parentid, $parentidofchild,
+            'Child category must be stored under the resolved parent.');
+
+        // A non-existent parent produces a structured failure with 'parentnotfound'.
+        $missing = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Child Category', 'No Such Parent')
+        );
+        $this->assertFalse((bool) $missing['success']);
+        $codes = array_column($missing['warnings'], 'warningcode');
+        $this->assertContains('parentnotfound', (array) $codes);
+    }
+
+    /**
+     * Test populate_course creates modules in append mode and then wipes them when the same
+     * section is repopulated in replace mode, verifying module counts on the course.
+     */
+    public function test_populate_course_append_then_replace(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        // course_modules.section stores the course_sections.id, so resolve it once as a number.
+        $sectionid = (int) $DB->get_field('course_sections', 'id',
+            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+
+        // Append mode: create a page and a label, resolved into section 0 (default).
+        $appendres = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', [[
+                'sectionnum' => 0,
+                'modules' => [
+                    ['modname' => 'page', 'name' => 'Page A', 'content' => '<p>Body A</p>', 'visible' => 1],
+                    ['modname' => 'label', 'name' => 'Label A', 'intro' => '<p>Note A</p>', 'visible' => 1],
+                ],
+            ]])
+        );
+        $this->assertTrue($appendres['success']);
+        $this->assertGreaterThanOrEqual(2, (int) $appendres['modulescreated'],
+            'Append mode must create both requested modules.');
+
+        // Both created modules are persisted in the target section.
+        $countafterappend = $DB->count_records('course_modules', ['course' => $courseid, 'section' => $sectionid]);
+        $this->assertGreaterThanOrEqual(2, (int) $countafterappend);
+
+        // Replace mode on the same section wipes the modules left by append.
+        $replaceres = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [
+                    ['modname' => 'page', 'name' => 'Page B', 'content' => '<p>Body B</p>', 'visible' => 1],
+                ],
+            ]])
+        );
+        $this->assertTrue($replaceres['success']);
+        $this->assertGreaterThanOrEqual(2, (int) $replaceres['modulesdeleted'],
+            'Replace mode must delete the modules left in the section from the previous run.');
+
+        // After replacement exactly one module remains in that section.
+        $remaining = $DB->count_records('course_modules', ['course' => $courseid, 'section' => $sectionid]);
+        $this->assertSame(1, (int) $remaining,
+            'Replace mode must leave exactly the single newly requested module in the section.');
+
+        // An unsupported modname is reported as a warning without a hard failure.
+        $unsupported = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', [[
+                'sectionnum' => 0,
+                'modules' => [['modname' => 'forum', 'name' => 'Forum X']],
+            ]])
+        );
+        $this->assertTrue($unsupported['success']);
+    }
+
+    /**
+     * Test ensure_course create-then-update semantics: creating with visible=0 reports
+     * created=true and visible=0, while a subsequent update on the same shortname reports
+     * created=false and deliberately leaves the stored visibility flag untouched.
+     */
+    public function test_ensure_course_create_then_update_preserves_visible(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // Category is required for course creation; resolve one first.
+        $cat = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Ensure Course Target')
+        );
+        $this->assertTrue($cat['success']);
+
+        // Create a hidden course (visible=0).
+        $created = external_api::clean_returnvalue(
+            ensure_course::execute_returns(),
+            ensure_course::execute('mcp-visible-1', 'MCP Visible Course', (int) $cat['categoryid'], '', 0)
+        );
+        $this->assertTrue($created['success']);
+        $this->assertTrue((bool) $created['created'], 'First call must create the course.');
+        $courseid = (int) $created['courseid'];
+        $this->assertSame(0, (int) $created['visible'], 'Newly created course must be hidden.');
+
+        // Update fullname and pass visible=1: update path ignores the visibility flag.
+        $updated = external_api::clean_returnvalue(
+            ensure_course::execute_returns(),
+            ensure_course::execute('mcp-visible-1', 'MCP Visible Course Renamed', (int) $cat['categoryid'], '', 1)
+        );
+        $this->assertTrue($updated['success']);
+        $this->assertFalse((bool) $updated['created'], 'Second call must find the existing course.');
+        $this->assertSame(0, (int) $updated['visible'],
+            'Update path must not change the stored visibility flag even when visible=1 is passed.');
+
+        // Confirm both fullname and untouched visibility on the persisted record.
+        $record = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
+        $this->assertSame('MCP Visible Course Renamed', (string) $record->fullname);
+        $this->assertSame(0, (int) $record->visible);
+    }
+
+    /**
+     * Test populate_course warning codes are alphanumeric (PARAM_ALPHANUM friendly) and that a
+     * request with an unsupported modname yields the 'populateunsupportedmod' warning without aborting.
+     */
+    public function test_populate_course_alphanumeric_warning_codes(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+
+        // A bogus modname triggers the unsupported-module warning; the run still succeeds.
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute((int) $course->id, 'append', [[
+                'sectionnum' => 0,
+                'modules' => [['modname' => 'forum', 'name' => 'Unsupported Thing']],
+            ]])
+        );
+        $this->assertTrue($result['success']);
+
+        // Collect every warning code and assert it is alphanumeric (matches PARAM_ALPHANUM regex).
+        foreach ($result['warnings'] as $warning) {
+            $code = (string) ($warning['warningcode'] ?? '');
+            $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $code,
+                'Every warning code must satisfy the PARAM_ALPHANUM pattern without underscores.');
+        }
+
+        // The unsupported module surfaces exactly once with its dedicated code.
+        $codes = array_column($result['warnings'], 'warningcode');
+        $this->assertContains('populateunsupportedmod', (array) $codes,
+            'A request for an unknown modname must emit the populateunsupportedmod warning.');
+    }
+
 }

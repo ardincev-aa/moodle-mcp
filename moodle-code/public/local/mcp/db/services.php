@@ -61,6 +61,33 @@ $functions = [
         'capabilities'  => 'moodle/course:view',
         'ajax'          => false,
     ],
+    'local_mcp_find_or_create_category' => [
+        'classname'     => \local_mcp\external\find_or_create_category::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Find or create a course category by name (and optional parent).',
+        'type'          => 'write',
+        'capabilities'  => 'moodle/category:manage',
+        'ajax'          => false,
+    ],
+    'local_mcp_ensure_course' => [
+        'classname'     => \local_mcp\external\ensure_course::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Find an existing course by short name and update its metadata, or create it idempotently.',
+        'type'          => 'write',
+        'capabilities'  => 'moodle/course:create,moodle/course:update',
+        'ajax'          => false,
+    ],
+    'local_mcp_populate_course' => [
+        'classname'     => \local_mcp\external\populate_course::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Populate course sections and modules (label/page/book/quiz) in replace or append mode.',
+        'type'          => 'write',
+        'capabilities'  => 'moodle/course:manageactivities,moodle/question:useall',
+        'ajax'          => false,
+    ],
 ];
 
 $services = [
@@ -70,6 +97,9 @@ $services = [
             'local_mcp_create_quiz',
             'local_mcp_get_course_structure',
             'local_mcp_get_module_content',
+            'local_mcp_find_or_create_category',
+            'local_mcp_ensure_course',
+            'local_mcp_populate_course',
         ],
         'restrictedusers' => 0,
         'enabled'         => 1,
