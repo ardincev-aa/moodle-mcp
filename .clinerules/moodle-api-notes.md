@@ -47,7 +47,7 @@
 - Для каждого модуля: пропуск при `!$cm->uservisible`; точечная проверка `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info($cap)`), т.к. у `label` capability нет; `supported` и `char_count_estimate` вычисляются без чтения тяжёлых тел (для `resource` estimate = `filesize`).
 
 ## Чтение материалов курса (`local_mcp_get_module_content`)
-- Аргументы: `courseid` (PARAM_INT) и `cmids[]` (индексный синтаксис массива в REST-запросе). Возвращает по каждому `cmid`: `content`, `format` (`text|markdown|html`), `truncated` (PHP отдаёт полный текст; обрезка батча — только в MCP-сервере) и помодульные warnings.
+- Аргументы: `courseid` (PARAM_INT) и `cmids[]` (индексный синтаксис массива в REST-запросе). Возвращает по каждому `cmid`: `content`, `format` (`text|markdown`), `truncated` (PHP отдаёт полный текст; обрезка батча — только в MCP-сервере) и помодульные warnings.
 - Dispatch: `page`/`label` → очищенный HTML; `book` → главы в Markdown с заголовками `##`/`###`; `resource` → извлечение текста по расширению через `content_helper::extract_resource_text()`.
 
 ## Чтение файлов ресурсов (`classes/content_helper.php`)

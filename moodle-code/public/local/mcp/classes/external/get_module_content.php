@@ -169,12 +169,18 @@ class get_module_content extends external_api {
                 continue;
             }
 
-            if (!empty($cm->deletioninprogress) || !$cm->uservisible) {
+            // cm_info::uservisible does not take section visibility into account, so a module
+            // placed in a hidden/restricted section would otherwise leak its content here.
+            $sectioninfo = $cm->get_section_info();
+            $sectionhidden = $sectioninfo !== null && empty($sectioninfo->uservisible);
+
+            if (!empty($cm->deletioninprogress) || !$cm->uservisible || $sectionhidden) {
                 // Hidden or restricted modules are reported but never read: content stays empty.
+                // When the whole section is inaccessible, its title must not leak either.
                 $modules[] = self::module_result(
                     (int) $cm->id,
                     (string) $cm->modname,
-                    self::format_module_name($cm),
+                    $sectionhidden ? '' : self::format_module_name($cm),
                     '',
                     'text',
                     [self::warning('cmhidden', (string) $cmid, get_string('contentwarning_cmhidden', 'local_mcp'))]

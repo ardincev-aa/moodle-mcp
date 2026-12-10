@@ -119,8 +119,15 @@ class import_xml extends external_api {
             return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcp'));
         }
 
-        // Resolve the system question bank (mod_qbank) module context BEFORE any permission check,
-        // so 'moodle/question:add' is validated against the actual context questions are written to.
+        // Authorise the caller on the course BEFORE touching the question bank helper: with
+        // $create = true the helper may create a mod_qbank instance, so a user without
+        // moodle/question:add must be rejected while the request still has no side effects.
+        $coursecontext = \context_course::instance($course->id);
+        self::validate_context($coursecontext);
+        require_capability('moodle/question:add', $coursecontext);
+
+        // Resolve the system question bank (mod_qbank) module context: questions are written
+        // there, so the same capability is re-checked against the actual target context.
         try {
             $cm = question_bank_helper::get_default_open_instance_system_type($course, true);
         } catch (\dml_exception $e) {
@@ -182,7 +189,7 @@ class import_xml extends external_api {
             }
 
             $root = $xdom->documentElement;
-            $catnodes = iterator_to_array(self::get_category_elements($xdom), false);
+            $catnodes = self::get_category_elements($xdom);
             if ($categoryname !== '') {
                 // The caller-provided name always wins: drop any category element the file carries and
                 // prepend exactly one node with the requested name. create_category_path() then resolves/
@@ -398,12 +405,17 @@ class import_xml extends external_api {
      *
      * @param \DOMDocument $xdom The already-parsed quiz document (must be a full DOMDocument:
      *                           DOMXPath cannot be built from a lone element).
-     * @return \DOMNodeList Matching category question nodes (possibly empty).
+     * @return list<\DOMElement> Matching category question nodes (possibly empty).
      */
-    protected static function get_category_elements(\DOMDocument $xdom): \DOMNodeList {
+    protected static function get_category_elements(\DOMDocument $xdom): array {
         $xpath = new \DOMXPath($xdom);
         $matches = $xpath->query('//question[@type="category"]');
-        return $matches !== false ? $matches : new \DOMNodeList();
+        if ($matches === false) {
+            // DOMXPath::query() returns false for an invalid expression; DOMNodeList cannot be
+            // instantiated directly, so an empty list is the only safe fallback here.
+            return [];
+        }
+        return iterator_to_array($matches, false);
     }
 
     /**

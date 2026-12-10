@@ -189,16 +189,20 @@ class content_helper {
         $exitcode = 0;
         exec($cmd, $stdout, $exitcode);
 
-        if ($exitcode !== 0 || trim(implode(' ', $stdout)) === '') {
+        // pdftotext always writes the extracted text into $outputpath; $stdout only ever
+        // carries diagnostics (stderr is redirected into it), so an empty $stdout is NOT a
+        // failure signal. The exit code and the existence of the output file are.
+        if ($exitcode !== 0 || !is_file($outputpath)) {
+            @unlink($outputpath);
             return ['text' => '', 'warning' => 'pdftotextfailed'];
         }
 
         // Read the generated text and drop it; never leave stray files on disk.
         $text = @file_get_contents($outputpath);
+        @unlink($outputpath);
         if ($text === false) {
             return ['text' => '', 'warning' => 'pdftotextfailed'];
         }
-        @unlink($outputpath);
 
         return ['text' => (string) $text, 'warning' => null];
     }
@@ -274,7 +278,9 @@ class content_helper {
                 if ($result['warning'] !== null) {
                     return ['text' => '', 'format' => 'text', 'warning' => $result['warning']];
                 }
-                if (trim((string) $result['text']) === '') {
+                // pdftotext emits one form feed (\x0C) per page even when the page has no
+                // glyphs, so control characters must be ignored when deciding "no text at all".
+                if (trim(str_replace("\f", '', (string) $result['text'])) === '') {
                     // Valid PDF but no text layer: most likely a scanned document.
                     return ['text' => '', 'format' => 'text', 'warning' => 'pdfempty'];
                 }

@@ -39,7 +39,7 @@
    - **Постобработка:** очищает ответ модели от markdown-оберток (`` ```xml ``) и возвращает чистый XML.
 2. **`validate_quiz_xml`**
    - **Назначение:** быстрая локальная проверка XML перед обращением к Moodle.
-   - **Механизм:** парсинг через стандартный `xml.etree.ElementTree`, проверка наличия корневого тега `<quiz>`, непустого списка `<question>` и базовых дочерних узлов (`<name>`, `<questiontext>`).
+   - **Механизм:** парсинг через стандартный `xml.etree.ElementTree`; проверяются: непустой документ, корректность синтаксиса (иначе `ParseError`), корневой тег `<quiz>`, наличие хотя бы одного элемента `<question type="...">` (служебные `<question type="category">` не считаются) и непустой атрибут `type` у каждого вопроса. Структура дочерних узлов (`<name>`, `<questiontext>`) здесь не валидируется — её проверяет `qformat_xml` на стороне Moodle.
 3. **`import_quiz_xml`**
    - **Назначение:** отправка проверенного XML в Moodle.
    - **Механизм:** `POST`-запрос к `/webservice/rest/server.php` с параметрами `wsfunction=local_mcp_import_xml`, `moodlewsrestformat=json`, `courseid`, `xmlcontent`, `categoryname`.
@@ -71,6 +71,8 @@
 - Двухэтапное чтение: WS `get_course_structure` отдаёт метаданные + дерево `course -> sections[] -> modules[]` без тел контента; WS `get_module_content` пакетно извлекает очищенный текст выбранных модулей по списку `cmids`.
 - Каноническая схема курса **симметрична**: структура чтения зеркалит будущую операцию создания курсов (`add_course`, `add_section`, `add_mod`). Поля: у секции — `sectionid/section/name/summary/visible/available`; у модуля — `cmid/modname/name/visible/uservisible/supported/char_count_estimate`.
 - Поддерживаемые модули (MVP): `page`, `book`, `label`, `resource` (+ `course_sections.summary`). Форматы файлов `resource`: `.txt/.md/.html/.docx/.pdf`, лимит файла 15 МБ.
+- Секции, недоступные текущему пользователю (`section_info::uservisible` = false: скрытые, ограниченные по доступности, осиротевшие), отдаются без утечки данных: `name` и `summary` пустые, список `modules` пуст; сама запись секции сохраняется, чтобы клиент видел её номер и флаг `visible`. Преподаватели и менеджеры (`moodle/course:viewhiddensections`, `moodle/course:ignoreavailabilityrestrictions`) видят содержимое как обычно.
+- `get_module_content` применяет те же правила видимости, включая доступность секции (`cm_info::uservisible` не учитывает видимость секции): недоступный модуль возвращается с пустым `content`, пустым `name` (если недоступна вся секция) и warning-кодом `cmhidden`; коды PDF-предупреждений — `pdftotextmissing`, `pdftotextfailed`, `pdfempty`.
 - Только DML API (`get_fast_modinfo()`): никаких сырых SQL с `LIKE`/конкатенацией; сортировка секций и модулей выполняется в PHP по числовым ID, что совместимо и с PostgreSQL (dev), и с MySQL/MariaDB (prod).
 - Извлечение текста — `classes/content_helper.php`: файлы читаются через `stored_file::copy_content_to_temp()` во временный файл (без прямых обращений к хранилищу), для HTML-контента (`page`, `label`, главы книги, секции) — `content_helper::html_to_clean_text()` поверх ядрового `html_to_text()`; `.docx` разбирается через `ZipArchive` + `DOMDocument` без внешних зависимостей, `.pdf` — внешним бинарным `pdftotext` (пакет `poppler-utils`, лимит 15 МБ).
 

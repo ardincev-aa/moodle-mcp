@@ -160,16 +160,30 @@ XML;
 
     /**
      * Test import_xml rejects users without question:add capability.
+     *
+     * The capability is checked on the course context before the question bank helper
+     * is called, so an unauthorised request must not create a mod_qbank instance.
      */
     public function test_import_xml_permissions(): void {
+        global $DB;
         $this->resetAfterTest(true);
 
         $course = $this->getDataGenerator()->create_course();
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
         $this->setUser($student);
 
-        $this->expectException(\require_login_exception::class);
-        import_xml::execute((int) $course->id, $this->get_sample_xml(), '');
+        $banksbefore = $DB->count_records('qbank');
+
+        try {
+            import_xml::execute((int) $course->id, $this->get_sample_xml(), '');
+            $this->fail('A student without moodle/question:add must be rejected.');
+        } catch (\required_capability_exception $e) {
+            // Expected: the course-level capability check fails before any side effect.
+            $this->assertSame('nopermissions', $e->errorcode);
+        }
+
+        $this->assertSame($banksbefore, $DB->count_records('qbank'),
+            'A rejected import must not create a question bank instance as a side effect.');
     }
 
     /**
@@ -339,6 +353,41 @@ XML;
     }
 
     /**
+     * Build a minimal but structurally valid PDF document with a single page.
+     *
+     * @param string $stream Content stream operators drawn on the page ('' = no text layer).
+     * @return string Raw PDF bytes including a correct xref table.
+     */
+    private function build_minimal_pdf(string $stream = ''): string {
+        $objects = [
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ' .
+                '/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+            "<< /Length " . strlen($stream) . " >>\nstream\n" . $stream . "endstream",
+        ];
+
+        // Every xref entry must point at the exact byte offset of its "N 0 obj" marker.
+        $pdf = "%PDF-1.4\n";
+        $offsets = [];
+        foreach ($objects as $index => $body) {
+            $offsets[] = strlen($pdf);
+            $pdf .= ($index + 1) . " 0 obj\n" . $body . "\nendobj\n";
+        }
+
+        $xrefoffset = strlen($pdf);
+        $size = count($objects) + 1;
+        $pdf .= "xref\n0 " . $size . "\n0000000000 65535 f \n";
+        foreach ($offsets as $offset) {
+            $pdf .= sprintf("%010d 00000 n \n", $offset);
+        }
+        $pdf .= "trailer\n<< /Size " . $size . " /Root 1 0 R >>\nstartxref\n" . $xrefoffset . "\n%%EOF\n";
+
+        return $pdf;
+    }
+
+    /**
      * Find a module entry by cmid inside the cleaned get_course_structure result.
      *
      * @param array  $result Cleaned structure payload from execute().
@@ -451,6 +500,75 @@ XML;
 
         $visiblefound = $this->find_structured_module($res, (int) $visiblepage->cmid);
         $this->assertNotNull($visiblefound, 'Visible module must be listed for a student.');
+    }
+
+    /**
+     * Test get_course_structure does not leak names/summaries of hidden sections.
+     */
+    public function test_get_course_structure_hides_hidden_section_details(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+
+        // Create section 2, then hide it and give it a recognisable name and summary.
+        $section = $this->getDataGenerator()->create_course_section([
+            'course' => $course->id,
+            'section' => 2,
+        ]);
+        $DB->update_record('course_sections', (object) [
+            'id' => (int) $section->id,
+            'name' => 'Secret Topic',
+            'summary' => '<p>Secret summary text</p>',
+            'summaryformat' => FORMAT_HTML,
+            'visible' => 0,
+        ]);
+        rebuild_course_cache($course->id, true);
+
+        // A visible activity inside the hidden section must stay hidden from students too.
+        $hiddenpage = $this->getDataGenerator()->create_module('page', [
+            'course' => $course->id,
+            'name' => 'Hidden Page In Hidden Section',
+            'content' => '<p>Secret body</p>',
+            'contentformat' => FORMAT_HTML,
+        ], ['section' => 2]);
+
+        $this->setUser($student);
+        $res = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute((int) $course->id)
+        );
+        $this->assertTrue($res['success']);
+
+        $hiddensection = null;
+        foreach ($res['sections'] as $sectionentry) {
+            if ((int) $sectionentry['section'] === 2) {
+                $hiddensection = $sectionentry;
+            }
+        }
+        $this->assertNotNull($hiddensection, 'The hidden section itself must still be reported.');
+        $this->assertSame('', $hiddensection['name'], 'A hidden section name must not leak to students.');
+        $this->assertSame('', $hiddensection['summary'], 'A hidden section summary must not leak to students.');
+        $this->assertFalse($hiddensection['visible']);
+        $this->assertNull($this->find_structured_module($res, (int) $hiddenpage->cmid),
+            'Modules of a hidden section must not be listed for a student.');
+
+        // The same activity must not become readable by asking for its cmid directly:
+        // cm_info::uservisible ignores section visibility, so access must be re-checked.
+        $contentres = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $hiddenpage->cmid])
+        );
+        $this->assertTrue($contentres['success']);
+        $contentmod = $this->find_content_module($contentres, (int) $hiddenpage->cmid);
+        $this->assertNotNull($contentmod);
+        $this->assertSame('', $contentmod['content'],
+            'Content of an activity inside a hidden section must not be readable by a student.');
+        $this->assertSame('', $contentmod['name'],
+            'The name of an activity inside a hidden section must not leak to a student.');
+        $this->assertSame(['cmhidden'], array_column((array) ($contentmod['warnings'] ?? []), 'warningcode'));
     }
 
     /**
@@ -608,6 +726,68 @@ XML;
         } else {
             $this->assertSame('pdftotextmissing', $codes[0], 'Missing poppler should warn pdftotextmissing.');
         }
+    }
+
+    /**
+     * Test get_module_content extracts the text layer of a valid PDF.
+     *
+     * Regression test for the bug where an empty pdftotext stdout (poppler writes the text
+     * into the output file, not stdout) was treated as a failure, so every successful
+     * extraction degraded to 'pdftotextfailed'.
+     */
+    public function test_get_module_content_resource_pdf_text_layer(): void {
+        if (!content_helper::is_pdftotext_available()) {
+            $this->markTestSkipped('poppler-utils (pdftotext) is not installed in this environment.');
+        }
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $stream = "BT /F1 24 Tf 72 700 Td (Hello MCP PDF) Tj ET\n";
+        $resmod = $this->create_resource_with_file($course, $this->build_minimal_pdf($stream), 'textlayer.pdf');
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $resmod->cmid])
+        );
+        $this->assertTrue($res['success']);
+
+        $mod = $this->find_content_module($res, (int) $resmod->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('text', $mod['format']);
+        $this->assertStringContainsString('Hello MCP PDF', $mod['content'],
+            'A PDF with a text layer must be extracted instead of reported as failed.');
+        $this->assertSame([], array_column((array) ($mod['warnings'] ?? []), 'warningcode'),
+            'A successful PDF extraction must not produce warnings.');
+    }
+
+    /**
+     * Test get_module_content reports 'pdfempty' for a valid PDF without a text layer.
+     *
+     * pdftotext emits one form feed (\x0C) per page even when nothing was drawn, so the
+     * emptiness check has to ignore form feeds instead of returning them as content.
+     */
+    public function test_get_module_content_resource_pdf_without_text_layer(): void {
+        if (!content_helper::is_pdftotext_available()) {
+            $this->markTestSkipped('poppler-utils (pdftotext) is not installed in this environment.');
+        }
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        // Valid document with an empty content stream: no glyphs on the page.
+        $resmod = $this->create_resource_with_file($course, $this->build_minimal_pdf(''), 'noblanktext.pdf');
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $resmod->cmid])
+        );
+        $this->assertTrue($res['success']);
+
+        $mod = $this->find_content_module($res, (int) $resmod->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('', $mod['content'], 'Page form feeds must not be returned as content.');
+        $this->assertSame(['pdfempty'], array_column((array) ($mod['warnings'] ?? []), 'warningcode'));
     }
 
     /**

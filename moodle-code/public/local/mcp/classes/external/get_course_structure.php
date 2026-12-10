@@ -189,9 +189,16 @@ class get_course_structure extends external_api {
 
         $sections = [];
         foreach ($allsectioninfos as $sectionnumber => $sectioninfo) {
+            // A section that is hidden or restricted for the current user must not leak its
+            // title, description or activities: such a section is reported with an empty name
+            // and summary and without any modules. section_info::uservisible already accounts
+            // for moodle/course:viewhiddensections and availability restrictions, so teachers
+            // and managers keep the full picture while students get nothing.
+            $sectionavailabletouser = !empty($sectioninfo->uservisible);
+
             // Collect the visible course modules of this section, in display order.
             $modules = [];
-            $cmids = $sectionmodules[$sectionnumber] ?? [];
+            $cmids = $sectionavailabletouser ? ($sectionmodules[$sectionnumber] ?? []) : [];
             foreach ($cmids as $cmid) {
                 $cm = $modinfo->get_cm((int) $cmid);
                 if ($cm === null) {
@@ -210,8 +217,11 @@ class get_course_structure extends external_api {
             // Derive the section name and clean its summary for the text payload.
             $sectionname = trim((string) $sectioninfo->name);
             $summarytext = content_helper::html_to_clean_text((string) $sectioninfo->summary);
-            // Fall back to the default display name when the section has no custom name.
-            if ($sectionname === '') {
+            if (!$sectionavailabletouser) {
+                $sectionname = '';
+                $summarytext = '';
+            } else if ($sectionname === '') {
+                // Fall back to the default display name when the section has no custom name.
                 $sectionname = get_section_name($course, $sectioninfo);
             }
 

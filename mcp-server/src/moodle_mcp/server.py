@@ -347,6 +347,21 @@ def _import_quiz_xml_impl(
     return data
 
 
+def _module_block(module: ModuleContent) -> str:
+    """Собирает текстовый блок одного модуля (заголовок-ориентир + очищенный контент).
+
+    Блок начинается с '\\n\\n', поэтому склейка блоков через ''.join() уже даёт
+    ровно один разделитель между ними — отдельный учёт разделителя не нужен.
+
+    @param module модуль в порядке чтения;
+    @return блок текста для вставки в материалы.
+    """
+    return (
+        f"\n\n## [{module['modname']}] {module['name']} (cmid={module['cmid']})\n"
+        + module["content"].strip()
+    )
+
+
 def _build_materials_text(
     modules: list[ModuleContent], max_chars: int
 ) -> tuple[str, bool, list[int]]:
@@ -358,28 +373,19 @@ def _build_materials_text(
         (с маркером [TRUNCATED: ...] при обрезке), truncated — был ли обрезан,
         omitted_cmids — cmid'ы модулей, не попавших в текст.
     """
-
-    def _block(module: ModuleContent) -> str:
-        # Заголовок блока даёт модели ориентиры modname/name/cmid; отступы контента чистим.
-        return (
-            f"\n\n## [{module['modname']}] {module['name']} (cmid={module['cmid']})\n"
-            + module["content"].strip()
-        )
+    # Полный объём всех полученных модулей считается заранее: в маркере обрезки
+    # нужно показать реальный total, а не только усечённый остаток.
+    total_all_chars = sum(len(_module_block(module)) for module in modules)
 
     blocks: list[str] = []
-    total_chars = 0
     included_len = 0
-    current_char_count = 0
     for module in modules:
-        block = _block(module)
-        # Считаем с разделителем '\n\n' между блоками (первый блок — без него).
-        added = len(block) if not blocks else len(block) + 2
-        if current_char_count > 0 and current_char_count + added > max_chars:
+        block = _module_block(module)
+        # Первый блок включается всегда: иначе при крошечном max_chars ответ будет пустым.
+        if blocks and included_len + len(block) > max_chars:
             break  # Блок не влезает — начинаем и дальше пропускаем всё.
-        current_char_count += added
-        total_chars += added
         blocks.append(block)
-        included_len = current_char_count
+        included_len += len(block)
 
     if not blocks or len(blocks) == len(modules):
         omitted: list[int] = []
@@ -391,7 +397,7 @@ def _build_materials_text(
         omitted = [m["cmid"] for m in modules if m["cmid"] not in kept_cmids]
         truncated = True
         text = "".join(blocks) + TRUNCATION_MARKER.format(
-            shown=included_len, total=total_chars, cmids=", ".join(str(c) for c in omitted)
+            shown=included_len, total=total_all_chars, cmids=", ".join(str(c) for c in omitted)
         )
 
     return (text, truncated, omitted)
@@ -485,20 +491,15 @@ def _get_course_materials_impl(
 
     materials, truncated, omitted_cmids = _build_materials_text(data["modules"], max_chars)
 
-    # total_chars — сумма длин всех блоков до обрезки; считается той же формулой,
-    # что и в _build_materials_text (заголовок + контент + разделитель '\n\n').
-    block_total_chars = 0
-    for idx, module in enumerate(data["modules"]):
-        header = f"## [{module['modname']}] {module['name']} (cmid={module['cmid']})\n"
-        block_total_chars += len(header) + len(module["content"].strip())
-        if idx > 0:
-            block_total_chars += 2  # разделитель '\n\n' между блоками
+    # total_chars — длина полного текста всех полученных модулей до обрезки. Считается
+    # тем же хелпером, что и в _build_materials_text, поэтому двойного учёта '\n\n' нет.
+    total_chars = sum(len(_module_block(module)) for module in data["modules"])
 
     return {
         "success": True,
         "courseid": courseid,
         "materials": materials,
-        "total_chars": block_total_chars,
+        "total_chars": total_chars,
         "returned_chars": len(materials),
         "truncated": truncated,
         "omitted_cmids": omitted_cmids,

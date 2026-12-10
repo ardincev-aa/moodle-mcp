@@ -568,6 +568,10 @@ def test_get_course_materials_success() -> None:
     assert "cmid=" in result["materials"]
     assert result["truncated"] is False
     assert result["omitted_cmids"] == []
+    # Без обрезки total_chars — это ровно длина собранного текста (разделители не удваиваются).
+    assert result["total_chars"] == len(result["materials"])
+    assert result["returned_chars"] == len(result["materials"])
+    assert "\n\n\n\n##" not in result["materials"]
 
 
 def test_get_course_materials_truncation() -> None:
@@ -596,10 +600,19 @@ def test_get_course_materials_truncation() -> None:
         make_settings(), 2, [10, 11], max_chars=50,
         moodle_transport=httpx.MockTransport(handler),
     )
+    # Блок = '\n\n## [modname] name (cmid=X)\n' + content; разделитель '\n\n' уже входит
+    # в блок, поэтому полный total — просто сумма длин блоков всех полученных модулей.
+    block_a = len("\n\n## [page] A (cmid=10)\n") + 100
+    block_b = len("\n\n## [label] B (cmid=11)\n") + 200
     assert result["truncated"] is True
-    assert len(result["omitted_cmids"]) > 0
+    assert result["omitted_cmids"] == [11]
     assert "[TRUNCATED" in result["materials"]
-    assert result["total_chars"] > result["returned_chars"]
+    # Первый блок включается всегда, второй в лимит не влезает и в текст не попадает.
+    assert "Б" not in result["materials"]
+    assert result["returned_chars"] == len(result["materials"])
+    assert result["total_chars"] == block_a + block_b
+    # В маркере должен быть реальный общий объём, а не только усечённый остаток.
+    assert f"показано {block_a} из {block_a + block_b} символов" in result["materials"]
 
 
 def test_get_course_materials_non_int_cmid() -> None:
