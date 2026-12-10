@@ -1,0 +1,196 @@
+"""CourseSchema: Pydantic-модели структуры курса и конвертер Markdown -> HTML.
+
+Подготовка данных для WS ``local_mcp_populate_course`` (PHP, Moodle 5.1):
+тексты секций/модулей/глав приходят в схеме как Markdown и сериализуются
+в очищенный HTML перед отправкой на сервер.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal, Union
+
+import markdown
+import nh3
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+# Whitelist тегов/атрибутов для nh3: только то, что Moodle отображает корректно.
+ALLOWED_TAGS = {
+    "p", "br", "strong", "em", "b", "i", "ul", "ol", "li",
+    "h1", "h2", "h3", "h4", "h5", "h6", "a", "code", "pre",
+    "blockquote", "table", "thead", "tbody", "tr", "th", "td", "hr",
+}
+ALLOWED_ATTRS = {"a": {"href", "title"}}
+
+
+def markdown_to_html(md: str) -> str:
+    """Конвертирует Markdown в HTML с последующей очисткой через nh3."""
+    html = markdown.markdown(md, extensions=["extra", "sane_lists"])
+    return nh3.clean(html, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRS)
+
+
+class BookChapterSchema(BaseModel):
+    """Глава книги (book chapter)."""
+
+    title: str
+    content: str = ""
+    subchapter: int = Field(0, ge=0, le=1)
+
+
+class LabelModule(BaseModel):
+    """Модуль-метка (label): только текст-приветствие в секции."""
+
+    type: Literal["label"]
+    content: str = ""
+
+
+class PageModule(BaseModel):
+    """Модуль-страница (page)."""
+
+    type: Literal["page"]
+    name: str
+    intro: str = ""
+    content: str = ""
+
+
+class BookModule(BaseModel):
+    """Книга (book) с главами."""
+
+    type: Literal["book"]
+    name: str
+    intro: str = ""
+    chapters: list[BookChapterSchema] = []
+
+
+class QuizModule(BaseModel):
+    """Тест (quiz) с вопросами из Bank или inline-Moodle XML."""
+
+    type: Literal["quiz"]
+    name: str
+    intro: str = ""
+    question_ids: list[int] = []
+    xmlcontent: str = ""
+    maxgrade: float = Field(10.0, gt=0)
+
+    @model_validator(mode="after")
+    def check_question_source(self) -> QuizModule:
+        """Запрещено задавать оба источника вопросов одновременно.
+
+        Пустые оба поля допустимы: инструмент ``build_or_update_course``
+        (Шаг 7) в этом случае возвращает предупреждение, а не ошибку валидации.
+        """
+        if self.question_ids and self.xmlcontent.strip():
+            raise ValueError(
+                "quiz module accepts either 'question_ids' or 'xmlcontent', not both"
+            )
+        return self
+
+
+CourseModule = Annotated[
+    Union[LabelModule, PageModule, BookModule, QuizModule],  # noqa: UP007 (3.11+: Union допустим)
+    Field(discriminator="type"),
+]
+
+
+class CourseSectionSchema(BaseModel):
+    """Секция курса с модулями."""
+
+    sectionnum: int = -1
+    name: str = ""
+    summary: str = ""
+    visible: int = Field(1, ge=0, le=1)
+    modules: list[CourseModule] = []
+
+
+class CourseSchema(BaseModel):
+    """Полная схема курса для создания/наполнения."""
+
+    shortname: str = Field(min_length=1)
+    fullname: str = Field(min_length=1)
+    summary: str = ""
+    sections: list[CourseSectionSchema] = []
+
+    @field_validator("shortname", "fullname")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        """Убирает обрамляющие пробелы и отклоняет пустые значения."""
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must not be empty")
+        return stripped
+
+
+def course_summary_html(schema: CourseSchema) -> str:
+    """Markdown summary курса -> очищенный HTML."""
+    return markdown_to_html(schema.summary)
+
+
+def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
+    """Сериализация секции в payload WS ``local_mcp_populate_course``.
+
+    Тексты (summary/intro/content/главы) конвертируются из Markdown в HTML.
+    quiz-модуль отдаёт ``questionids`` / ``xmlcontent`` как есть — xmlcontent
+    импортируется отдельно на Шаге 7 до вызова populate_course.
+    """
+    modules: list[dict[str, object]] = []
+    for module in section.modules:
+        if isinstance(module, LabelModule):
+            text = markdown_to_html(module.content)
+            name = _label_name(text)
+            modules.append({
+                "modname": "label",
+                "name": name,
+                "intro": text,
+                "content": "",
+                "visible": section.visible,
+            })
+        elif isinstance(module, PageModule):
+            modules.append({
+                "modname": "page",
+                "name": module.name,
+                "intro": markdown_to_html(module.intro),
+                "content": markdown_to_html(module.content),
+                "visible": section.visible,
+            })
+        elif isinstance(module, BookModule):
+            chapters = [
+                {
+                    "title": ch.title,
+                    "content": markdown_to_html(ch.content),
+                    "subchapter": int(ch.subchapter),
+                }
+                for ch in module.chapters
+            ]
+            modules.append({
+                "modname": "book",
+                "name": module.name,
+                "intro": markdown_to_html(module.intro),
+                "content": "",
+                "visible": section.visible,
+                "chapters": chapters,
+            })
+        elif isinstance(module, QuizModule):
+            modules.append({
+                "modname": "quiz",
+                "name": module.name,
+                "intro": markdown_to_html(module.intro),
+                "content": "",
+                "visible": section.visible,
+                "questionids": list(module.question_ids),
+                "maxgrade": float(module.maxgrade),
+            })
+        else:  # pragma: no cover — защита исчерпывающего union на этапе валидации.
+            raise ValueError(f"unsupported module type: {module}")
+
+    return {
+        "sectionnum": section.sectionnum,
+        "name": section.name,
+        "summary": markdown_to_html(section.summary),
+        "visible": int(section.visible),
+        "modules": modules,
+    }
+
+
+def _label_name(text: str) -> str:
+    """Название метки по её тексту (без тегов), как в PHP-плагине."""
+    stripped = nh3.clean(text, tags=set(), attributes={}).strip()
+    return stripped or "Label"
