@@ -49,7 +49,8 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Read course metadata and section/module structure (without content bodies).',
         'type'          => 'read',
-        'capabilities'  => 'moodle/course:view',
+        // No capability gate here on purpose: execute() allows either moodle/course:view or
+        // an active enrolment, and a service-level gate would reject enrolled non-privileged users.
         'ajax'          => false,
     ],
     'local_mcp_get_module_content' => [
@@ -58,7 +59,7 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Read cleaned text/Markdown content of given course modules (page, book, label, resource).',
         'type'          => 'read',
-        'capabilities'  => 'moodle/course:view',
+        // See local_mcp_get_course_structure: access control lives in execute().
         'ajax'          => false,
     ],
     'local_mcp_find_or_create_category' => [
@@ -85,7 +86,7 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Populate course sections and modules (label/page/book/quiz) in replace or append mode.',
         'type'          => 'write',
-        'capabilities'  => 'moodle/course:manageactivities,moodle/question:useall',
+        'capabilities'  => 'moodle/course:manageactivities,mod/quiz:addinstance,moodle/question:useall',
         'ajax'          => false,
     ],
 ];

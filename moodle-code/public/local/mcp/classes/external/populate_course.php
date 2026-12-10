@@ -155,6 +155,7 @@ class populate_course extends external_api {
         $mode = ($mode === 'append') ? 'append' : 'replace';
         $modulescreated = 0;
         $modulesdeleted = 0;
+        $sectionsprocessed = 0;
 
         foreach ((array) $sections as $index => $rawsection) {
             $name = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
@@ -255,6 +256,9 @@ class populate_course extends external_api {
                     $modulescreated++;
                 }
             }
+
+            // Reaching this point means the section carried by the request was resolved and processed.
+            $sectionsprocessed++;
         }
 
         // One cache rebuild for the whole run keeps the course view consistent afterwards.
@@ -264,14 +268,7 @@ class populate_course extends external_api {
             error_log('MCPPopulateCourse course cache rebuild failure: ' . $e->getMessage());
         }
 
-        // Report the number of sections that exist in the course after this run.
-        try {
-            $sectionsprocessed = count($DB->get_records('course_sections', ['course' => (int) $courseid]));
-        } catch (\dml_exception $e) {
-            error_log('MCPPopulateCourse sections counter DB failure: ' . $e->getMessage());
-            return self::failure('populatedb', 'sections', get_string('populateerror_db', 'local_mcp'));
-        }
-
+        // Report the number of request sections that were actually processed (not the course total).
         return ['success' => true, 'courseid' => (int) $courseid, 'sectionsprocessed' => $sectionsprocessed,
             'modulescreated' => $modulescreated, 'modulesdeleted' => $modulesdeleted, 'warnings' => $warnings];
     }

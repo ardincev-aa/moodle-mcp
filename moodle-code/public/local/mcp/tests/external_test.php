@@ -1074,4 +1074,136 @@ XML;
             'A request for an unknown modname must emit the populateunsupportedmod warning.');
     }
 
+    /**
+     * Test populate_course reports the number of processed request sections, not the total
+     * number of sections that exist in the course (regression: the metric used to be course-wide).
+     */
+    public function test_populate_course_sections_processed_counts_request_sections(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // Grow the course so its section total differs from the single-section request.
+        \course_create_section($courseid);
+        \course_create_section($courseid);
+        $totalsections = (int) $DB->count_records('course_sections', ['course' => $courseid]);
+        $this->assertGreaterThan(1, $totalsections, 'The course must hold more sections than the request.');
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', [[
+                'sectionnum' => 0,
+                'modules' => [['modname' => 'label', 'name' => 'Label S', 'intro' => '<p>Note S</p>']],
+            ]])
+        );
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, (int) $result['sectionsprocessed'],
+            'sectionsprocessed must count sections processed from the request, not all course sections.');
+        $this->assertSame($totalsections, (int) $DB->count_records('course_sections', ['course' => $courseid]),
+            'append mode on an existing section must not create further sections.');
+    }
+
+    /**
+     * Test ensure_course moves an existing course into another category when the caller holds
+     * moodle/course:changecategory, and the new category is persisted on the course record.
+     */
+    public function test_ensure_course_moves_course_between_categories(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $sourcecat = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Move Source Category')
+        );
+        $targetcat = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Move Target Category')
+        );
+        $this->assertTrue($sourcecat['success']);
+        $this->assertTrue($targetcat['success']);
+
+        $created = external_api::clean_returnvalue(
+            ensure_course::execute_returns(),
+            ensure_course::execute('mcp-move-1', 'MCP Move Course', (int) $sourcecat['categoryid'], '', 1)
+        );
+        $this->assertTrue($created['success']);
+        $courseid = (int) $created['courseid'];
+        $this->assertSame((int) $sourcecat['categoryid'],
+            (int) $DB->get_field('course', 'category', ['id' => $courseid]));
+
+        // A second call with a different category moves the course (admin holds changecategory).
+        $moved = external_api::clean_returnvalue(
+            ensure_course::execute_returns(),
+            ensure_course::execute('mcp-move-1', 'MCP Move Course', (int) $targetcat['categoryid'], '', 1)
+        );
+        $this->assertTrue($moved['success']);
+        $this->assertFalse((bool) $moved['created']);
+        $this->assertSame((int) $targetcat['categoryid'],
+            (int) $DB->get_field('course', 'category', ['id' => $courseid]),
+            'ensure_course must move the course into the requested category.');
+    }
+
+    /**
+     * Test ensure_course refuses to move a course when the caller may update it but lacks
+     * moodle/course:changecategory: the request fails with a controlled warning and the
+     * stored category stays untouched.
+     */
+    public function test_ensure_course_category_change_requires_capability(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $sourcecat = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Locked Source Category')
+        );
+        $targetcat = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Locked Target Category')
+        );
+        $this->assertTrue($sourcecat['success']);
+        $this->assertTrue($targetcat['success']);
+
+        $course = $this->getDataGenerator()->create_course(['category' => (int) $sourcecat['categoryid']]);
+        $courseid = (int) $course->id;
+        $coursectx = \context_course::instance($courseid);
+
+        // Custom role: may update the course, must not move it between categories.
+        $roleid = $this->getDataGenerator()->create_role(['shortname' => 'mcpcourseupdate']);
+        \assign_capability('moodle/course:update', CAP_ALLOW, $roleid, $coursectx->id);
+        \assign_capability('moodle/course:changecategory', CAP_PREVENT, $roleid, $coursectx->id);
+
+        // Enrol so require_login() inside validate_context() succeeds; the role is assigned here.
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'mcpcourseupdate');
+        $this->setUser($user);
+
+        // Sanity check: without a category change the same user may update the course.
+        $samecategory = external_api::clean_returnvalue(
+            ensure_course::execute_returns(),
+            ensure_course::execute((string) $course->shortname, 'MCP Locked Renamed',
+                (int) $sourcecat['categoryid'], '', 1)
+        );
+        $this->assertTrue($samecategory['success'],
+            'A user holding moodle/course:update must be able to update course metadata.');
+
+        // Moving the course is denied because moodle/course:changecategory is prevented.
+        $result = external_api::clean_returnvalue(
+            ensure_course::execute_returns(),
+            ensure_course::execute((string) $course->shortname, 'MCP Locked Renamed',
+                (int) $targetcat['categoryid'], '', 1)
+        );
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('courseaccessdenied', $result['warnings'][0]['warningcode']);
+        $this->assertSame((int) $sourcecat['categoryid'],
+            (int) $DB->get_field('course', 'category', ['id' => $courseid]),
+            'A denied category change must not move the course.');
+    }
+
+
 }

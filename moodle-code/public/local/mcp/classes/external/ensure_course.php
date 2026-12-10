@@ -49,6 +49,9 @@ class ensure_course extends external_api {
     /** Capability checked on the existing course context before updating it. */
     protected const UPDATE_CAPABILITY = 'moodle/course:update';
 
+    /** Capability required on the existing course context before moving it to another category. */
+    protected const CHANGECATEGORY_CAPABILITY = 'moodle/course:changecategory';
+
     /** @return external_function_parameters Function parameters definition. */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
@@ -189,6 +192,12 @@ class ensure_course extends external_api {
             $cctx = \context_course::instance((int) $existing->id);
             self::validate_context($cctx);
             require_capability(self::UPDATE_CAPABILITY, $cctx);
+
+            // Moving a course between categories is gated by a separate core capability, so a user
+            // allowed to edit the course summary must not implicitly gain the right to move it.
+            if ((int) $existing->category !== (int) $categoryid) {
+                require_capability(self::CHANGECATEGORY_CAPABILITY, $cctx);
+            }
 
             try {
                 $existing->fullname = $fullname;
