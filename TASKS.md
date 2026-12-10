@@ -88,7 +88,7 @@
     - `test_new_warning_codes_alphanumeric()`: собрать все `warningcode` из обоих WS и проверить `/^[a-zA-Z0-9]+$/`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 7:** Методы `get_course_structure` и `get_module_content` в `MoodleClient` + типы.
+- [x] **Шаг 7:** Методы `get_course_structure` и `get_module_content` в `MoodleClient` + типы.
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py`
   - **Контракт:**
     - `WS_FUNCTION_GET_STRUCTURE = "local_mcp_get_course_structure"`; `WS_FUNCTION_GET_CONTENT = "local_mcp_get_module_content"`.

@@ -19,6 +19,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 WS_FUNCTION = "local_mcp_import_xml"
 WS_FUNCTION_CREATE_QUIZ = "local_mcp_create_quiz"
+WS_FUNCTION_GET_STRUCTURE = "local_mcp_get_course_structure"
+WS_FUNCTION_GET_CONTENT = "local_mcp_get_module_content"
 
 # Путь к .env разрешается от файла модуля (mcp-server/.env), а не от текущей
 # рабочей директории — настройки находятся при запуске из любого места.
@@ -100,6 +102,63 @@ class CreateQuizResult(TypedDict):
     cmid: int
     url: str
     addedcount: int
+    warnings: NotRequired[list[object]]
+
+
+class ModuleMeta(TypedDict):
+    """Метаданные модуля курса без содержимого."""
+
+    cmid: int
+    modname: str
+    name: str
+    visible: bool
+    uservisible: bool
+    supported: bool
+    char_count_estimate: int
+
+
+class Section(TypedDict):
+    """Секция курса с метаданными входящих модулей."""
+
+    sectionid: int
+    section: int
+    name: str
+    summary: str
+    visible: bool
+    available: bool
+    modules: list[ModuleMeta]
+
+
+class CourseStructureResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_get_course_structure``."""
+
+    success: Literal[True]
+    courseid: int
+    fullname: str
+    shortname: str
+    idnumber: str
+    sections: list[Section]
+    warnings: NotRequired[list[object]]
+
+
+class ModuleContent(TypedDict):
+    """Очищенный контент одного модуля курса."""
+
+    cmid: int
+    modname: str
+    name: str
+    content: str
+    format: str
+    truncated: bool
+    warnings: NotRequired[list[object]]
+
+
+class ModuleContentResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_get_module_content``."""
+
+    success: Literal[True]
+    courseid: int
+    modules: list[ModuleContent]
     warnings: NotRequired[list[object]]
 
 
@@ -209,6 +268,56 @@ class MoodleClient:
             WS_FUNCTION_CREATE_QUIZ,
             payload,
             failure_detail="Создание теста не выполнено",
+        )
+
+    def get_course_structure(self, courseid: int) -> CourseStructureResult:
+        """Прочитать метаданные курса и дерево секций с модулями.
+
+        Args:
+            courseid: ID курса.
+
+        Returns:
+            Dict от WS: ``{success, courseid, fullname, shortname, idnumber, sections, warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                чтение структуры курса завершилось с ``success=false``.
+        """
+        payload = {"courseid": courseid}
+        return self._post_ws(
+            WS_FUNCTION_GET_STRUCTURE,
+            payload,
+            failure_detail="Чтение структуры курса не выполнено",
+        )
+
+    def get_module_content(self, courseid: int, cmids: list[int]) -> ModuleContentResult:
+        """Прочитать очищенный контент выбранных модулей курса.
+
+        Args:
+            courseid: ID курса.
+            cmids: список ID модулей (page, book, label, resource).
+
+        Returns:
+            Dict от WS: ``{success, courseid, modules, warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                чтение материалов курса завершилось с ``success=false``.
+        """
+        payload: dict[str, object] = {"courseid": courseid}
+        for idx, cmid in enumerate(cmids):
+            payload[f"cmids[{idx}]"] = cmid
+
+        return self._post_ws(
+            WS_FUNCTION_GET_CONTENT,
+            payload,
+            failure_detail="Чтение материалов курса не выполнено",
         )
 
     def _post_ws(self, wsfunction: str, payload: dict[str, object], *, failure_detail: str) -> dict:
