@@ -55,4 +55,13 @@ $string['categoryerror_createfailed'] = 'The course category could not be create
 $string['categoryerror_db'] = 'A database error occurred while working with categories. Check the server logs for details.';
 $string['categoryerror_accessdenied'] = 'You do not have permission to manage course categories.';
 
+// Course web service error strings (ensure_course). The lang keys mirror the alphanumeric warning codes.
+$string['courseerror_emptyshortname'] = 'The course short name cannot be empty.';
+$string['courseerror_emptyfullname'] = 'The full course name cannot be empty.';
+$string['courseerror_categoryinvalid'] = 'The specified target course category could not be found or is inaccessible.';
+$string['courseerror_createfailed'] = 'The course could not be created. Check the server logs for details.';
+$string['courseerror_updatefailed'] = 'The existing course could not be updated. Check the server logs for details.';
+$string['courseerror_db'] = 'A database error occurred while working with courses. Check the server logs for details.';
+$string['courseerror_accessdenied'] = 'You do not have permission to create or update courses.';
+
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
