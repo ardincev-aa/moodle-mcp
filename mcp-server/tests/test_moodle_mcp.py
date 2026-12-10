@@ -806,6 +806,7 @@ def test_build_or_update_course_populates_form_fields() -> None:
             })
         if function == "local_mcp_populate_course":
             captured["quiz_questionids"] = [v for k, v in form.items() if "[questionids][" in k]
+            captured["quiz_maxgrade"] = [v for k, v in form.items() if "[maxgrade]" in k]
             return httpx.Response(200, json={
                 "success": True, "courseid": 15, "sectionsprocessed": 1,
                 "modulescreated": 2, "modulesdeleted": 1, "warnings": [],
@@ -817,7 +818,7 @@ def test_build_or_update_course_populates_form_fields() -> None:
         "summary": "**Привет**",
         "sections": [{"modules": [
             {"type": "page", "name": "Страница", "content": "Текст"},
-            {"type": "quiz", "name": "Тест", "xmlcontent": VALID_XML},
+            {"type": "quiz", "name": "Тест", "xmlcontent": VALID_XML, "maxgrade": 25.5},
         ]}],
     })
 
@@ -832,6 +833,8 @@ def test_build_or_update_course_populates_form_fields() -> None:
     assert captured["categoryname"] == ["Тестовый курс/Quiz 1"]
     # populate_course: questionids импортированного quiz подставлены.
     assert captured["quiz_questionids"] == ["42"]
+    # populate_course: maxgrade quiz-модуля доезжает до формы (не теряется в сериализации).
+    assert captured["quiz_maxgrade"] == ["25.5"]
 
 
 def test_build_or_update_course_empty_args_tool_failure() -> None:

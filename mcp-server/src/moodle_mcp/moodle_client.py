@@ -474,6 +474,10 @@ class MoodleClient:
                 payload[f"{base_m}[intro]"] = module.get("intro", "")
                 payload[f"{base_m}[content]"] = module.get("content", "")
                 payload[f"{base_m}[visible]"] = module.get("visible", 1)
+                # maxgrade актуален только для quiz: PHP читает поле в ветке modname=quiz
+                # (populate_course.php), для остальных типов модулей оно игнорируется.
+                if module.get("modname") == "quiz":
+                    payload[f"{base_m}[maxgrade]"] = module.get("maxgrade", 10.0)
                 chapters = cast(list[dict[str, object]], module.get("chapters") or [])
                 for k, chapter in enumerate(chapters):
                     base_c = f"{base_m}[chapters][{k}]"
