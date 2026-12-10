@@ -35,7 +35,7 @@
 
 **Экспортируемые MCP-инструменты:**
 1. **`generate_quiz_xml`**
-   - **Назначение:** формирует системный промпт со строгими правилами разметки Moodle XML (экранирование CDATA, структура `<question type="...">`, корректные веса ответов `fraction`) и отправляет запрос в `LLM_BASE_URL`.
+   - **Назначение:** формирует системный промпт со строгими правилами разметки Moodle XML (экранирование CDATA, структура `<question type="...">`, корректные веса ответов `fraction`) и отправляет запрос в OpenAI-совместимый endpoint LM Studio (`LMSTUDIO_URL`, модель — `LMSTUDIO_MODEL`).
    - **Постобработка:** очищает ответ модели от markdown-оберток (`` ```xml ``) и возвращает чистый XML.
 2. **`validate_quiz_xml`**
    - **Назначение:** быстрая локальная проверка XML перед обращением к Moodle.
@@ -43,11 +43,14 @@
 3. **`import_quiz_xml`**
    - **Назначение:** отправка проверенного XML в Moodle.
    - **Механизм:** `POST`-запрос к `/webservice/rest/server.php` с параметрами `wsfunction=local_mcp_import_xml`, `moodlewsrestformat=json`, `courseid`, `xmlcontent`, `categoryname`.
+4. **`create_quiz`** — создание теста (`mod_quiz`) и привязка импортированных вопросов (см. раздел 2.3).
+5. **`list_course_materials`** (шаг A чтения материалов) — возвращает структуру курса без тел контента: метаданные + дерево `sections[] -> modules[]` с флагами видимости/доступности, поддержкой чтения (`supported`) и оценкой объёма (`char_count_estimate`). Механизм — WS `local_mcp_get_course_structure`.
+6. **`get_course_materials`** (шаг B чтения материалов) — пакетно извлекает очищенный текст/Markdown модулей по списку `cmids` (WS `local_mcp_get_module_content`) и обрезает результат под бюджет контекста LLM (`max_chars`, по умолчанию 60000; при превышении — маркер `[TRUNCATED: ...]` и список пропущенных `omitted_cmids`).
 
 ---
 
 ### 2.2. Локальный плагин Moodle (`moodle-code/public/local/mcp/`)
-Плагин реализует внешний веб-сервис `local_mcp_import_xml` (объединенный в сервис `mcp`).
+Плагин реализует веб-сервисы в сервисе `mcp`: запись — `local_mcp_import_xml`, `local_mcp_create_quiz`; чтение — `local_mcp_get_course_structure` и `local_mcp_get_module_content` (тип `read`, capabilities => `moodle/course:view`).
 
 **Ключевые особенности реализации под Moodle 5.1:**
 1. **Работа с банком вопросов (`mod_qbank` и `CONTEXT_MODULE`):**
@@ -64,6 +67,13 @@
 5. **Privacy API (GDPR):**
    - Реализован `classes/privacy/provider.php` (`null_provider`), подтверждающий, что плагин не хранит персональные данные пользователей в собственных таблицах.
 
+**Чтение структуры и материалов курса (`local_mcp_get_course_structure`, `local_mcp_get_module_content`):**
+- Двухэтапное чтение: WS `get_course_structure` отдаёт метаданные + дерево `course -> sections[] -> modules[]` без тел контента; WS `get_module_content` пакетно извлекает очищенный текст выбранных модулей по списку `cmids`.
+- Каноническая схема курса **симметрична**: структура чтения зеркалит будущую операцию создания курсов (`add_course`, `add_section`, `add_mod`). Поля: у секции — `sectionid/section/name/summary/visible/available`; у модуля — `cmid/modname/name/visible/uservisible/supported/char_count_estimate`.
+- Поддерживаемые модули (MVP): `page`, `book`, `label`, `resource` (+ `course_sections.summary`). Форматы файлов `resource`: `.txt/.md/.html/.docx/.pdf`, лимит файла 15 МБ.
+- Только DML API (`get_fast_modinfo()`): никаких сырых SQL с `LIKE`/конкатенацией; сортировка секций и модулей выполняется в PHP по числовым ID, что совместимо и с PostgreSQL (dev), и с MySQL/MariaDB (prod).
+- Извлечение текста — `classes/content_helper.php`: файлы читаются через `stored_file::copy_content_to_temp()` во временный файл (без прямых обращений к хранилищу), для HTML-контента (`page`, `label`, главы книги, секции) — `content_helper::html_to_clean_text()` поверх ядрового `html_to_text()`; `.docx` разбирается через `ZipArchive` + `DOMDocument` без внешних зависимостей, `.pdf` — внешним бинарным `pdftotext` (пакет `poppler-utils`, лимит 15 МБ).
+
 ## 3. Схема данных веб-сервиса `local_mcp_import_xml`
 
 | Параметр / Поле | Направление | Тип | Описание |
@@ -77,6 +87,21 @@
 | `categoryid` | Response | `PARAM_INT` | ID целевой категории вопросов |
 | `questionids` | Response | `PARAM_INT[]` | ID импортированных (или найденных) вопросов |
 | `warnings` | Response | `external_warnings` | Список предупреждений |
+
+### Веб-сервисы чтения: `local_mcp_get_course_structure` / `local_mcp_get_module_content`
+
+Оба сервиса — тип `read`, capability `moodle/course:view`, ответ в виде JSON-структур (`TypedDict` на стороне Python: `CourseStructureResult`, `ModuleContentResult`).
+
+| Сервис | Запрос | Ответ (ключевые поля) |
+|---|---|---|
+| `local_mcp_get_course_structure` | `courseid: int` | `fullname/shortname/idnumber` + `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, visible, uservisible, supported, char_count_estimate}` + `warnings[]` |
+| `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content (text/markdown), format, truncated}` + `warnings[]`; сервер отдаёт полный очищенный текст выбранных модулей (`truncated=false` на PHP-стороне) — финальная обрезка батча по `max_chars` выполняется MCP-сервером |
+
+**Кросс-БД правила чтения (PostgreSQL dev -> MySQL/MariaDB prod):**
+- Никаких сырых SQL-запросов; только Moodle DML API (`get_fast_modinfo()`, `$DB->get_records()`).
+- Выбор записей по числовым ID и сборка/сортировка дерева секций и модулей в PHP — обходятся диалектные различия `LIKE`, конкатенации строк и сравнения TEXT-полей.
+
+---
 
 ### 2.3. Автосоздание элемента «Тест» (`local_mcp_create_quiz`)
 - **MCP-инструмент `create_quiz`:** принимает `courseid`, `name`, `intro`, `section`, `questionids` (из ответа `import_quiz_xml`) и `maxgrade`.

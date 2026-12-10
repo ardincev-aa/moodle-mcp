@@ -30,6 +30,11 @@
 - Проверка кода и тесты:
   `cd mcp-server && uv run ruff check . && uv run pytest`
 
+## Чтение материалов курса (MCP-инструменты steps 8–9)
+- Двухэтапный протокол: `list_course_materials(courseid)` — дерево секций/модулей с `supported` и `char_count_estimate`; затем `get_course_materials(courseid, cmids=[...])` — пакетное извлечение очищенного текста.
+- Бюджет контекста локальной модели (`qwen4-35b-a3b@iq2_s`) — 65536 токенов; суммарный лимит выдачи материалов — `DEFAULT_MAX_CHARS = 60000` символов. Обрезка выполняется только на стороне MCP-сервера (PHP отдаёт полный текст): при превышении текст обрывается маркером `[TRUNCATED: ...]`, а пропущенные модули возвращаются в `omitted_cmids`.
+- Структуры ответов (`CourseStructureResult`, `ModuleContent`) типизированы через `TypedDict`/`NotRequired` в `moodle_client.py`.
+
 ## Управление задачами (Workflows)
 - В проекте подключены воркфлоу в `.clinerules/workflows/` (`plan-tasks.md`, `next-task.md`, `review-diff.md`, `full-review.md`, `fix-bug.md`).
 - Задачи проекта отслеживаются в `TASKS.md` в корне репозитория.

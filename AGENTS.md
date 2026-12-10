@@ -18,9 +18,13 @@
   `docker compose exec -w /var/www/moodle moodle php admin/cli/purge_caches.php`
 
 ## Правила разработки Python MCP-сервера
-- Используй `MCPServer` из официального SDK `mcp` (в mcp 2.x класс `FastMCP` переименован в `MCPServer`: `from mcp.server.mcpserver import MCPServer`).
-- Все параметры конфигурации (`MOODLE_URL`, `MOODLE_TOKEN`) бери из переменных окружения или `.env`, не хардкодь токены в коде.
+- Используй класс `MCPServer` из официального SDK `mcp` (в mcp 2.x `FastMCP` переименован): точный путь импорта — `from mcp.server.mcpserver import MCPServer`. Серверная часть живёт в `src/moodle_mcp/server.py`.
+- Все параметры конфигурации (`MOODLE_URL`, `MOODLE_TOKEN`, `LMSTUDIO_URL`, `LMSTUDIO_MODEL`) задаются через класс `Settings` (pydantic `BaseSettings`, `mcp-server/src/moodle_mcp/moodle_client.py`) из `.env`/окружения; не хардкодь токены в коде. В конфиге MCP-клиента передавай те же имена переменных.
 - Валидируй входной XML перед отправкой в Moodle (проверка корневого тега `<quiz>` и корректности синтаксиса через `xml.etree.ElementTree`).
+
+## Чтение материалов курса (шаги 8–10)
+- Двухэтапный протокол: сначала `list_course_materials(courseid)` — дерево секций/модулей с `supported` и `char_count_estimate`; затем `get_course_materials(courseid, cmids=[...], max_chars=60000)` — батч очищенного текста выбранных модулей.
+- Обрезка выполняется только на стороне MCP-сервера: при превышении `max_chars` текст обрывается маркером `[TRUNCATED: показано X из Y символов...]`, а пропущенные `cm_ids` возвращаются в `omitted_cmids`. PHP отдаёт полный текст без обрезки.
 
 ## Управление задачами (Workflows)
 - В проекте подключены воркфлоу в `.clinerules/workflows/` (`plan-tasks.md`, `next-task.md`, `review-diff.md`, `full-review.md`, `fix-bug.md`).

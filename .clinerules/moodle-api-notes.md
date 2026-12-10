@@ -40,6 +40,22 @@
   - `moodle-code/public/question/format/xml/format.php`
   - `moodle-code/public/lib/questionlib.php`
 
+## Чтение структуры курса (`local_mcp_get_course_structure`)
+- Тип сервиса: `read`, capabilities: `moodle/course:view`; аргумент — только `courseid`.
+- Источники данных: метаданные курса (`get_course()`), `get_fast_modinfo($course)` + `$modinfo->get_section_info_all()`, модули из `$modinfo->get_cms` / секций; имена секций при пустом `name` — через `get_section_name()`.
+- Секция 0 («Общее») включается в ответ всегда.
+- Для каждого модуля: пропуск при `!$cm->uservisible`; точечная проверка `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info($cap)`), т.к. у `label` capability нет; `supported` и `char_count_estimate` вычисляются без чтения тяжёлых тел (для `resource` estimate = `filesize`).
+
+## Чтение материалов курса (`local_mcp_get_module_content`)
+- Аргументы: `courseid` (PARAM_INT) и `cmids[]` (индексный синтаксис массива в REST-запросе). Возвращает по каждому `cmid`: `content`, `format` (`text|markdown|html`), `truncated` (PHP отдаёт полный текст; обрезка батча — только в MCP-сервере) и помодульные warnings.
+- Dispatch: `page`/`label` → очищенный HTML; `book` → главы в Markdown с заголовками `##`/`###`; `resource` → извлечение текста по расширению через `content_helper::extract_resource_text()`.
+
+## Чтение файлов ресурсов (`classes/content_helper.php`)
+- Никогда не обращаться к хранилищу напрямую и не использовать `$FILEAREA`-псевдонимы: для `.docx/.pdf` сначала получить временную копию через `$file->copy_content_to_temp()` (метод существует в `lib/filestorage/stored_file.php` Moodle 5.1), затем разобрать файл; временный файл удалять (`@unlink`).
+- `.txt/.md`: отдавать контент как есть; `.html`: очищать через `html_to_clean_text()` поверх ядрового `html_to_text()`.
+- `.docx`: только `ZipArchive` + `DOMDocument` (`word/document.xml`, теги `w:p`/`w:t`) — без composer-зависимостей.
+- `.pdf`: внешний бинарник `pdftotext` (пакет `poppler-utils`, ставится в кастомном Dockerfile образа Moodle); проверять наличие через `is_pdftotext_available()` и возвращать предупреждающий код, а не падать; файл крупнее 15 МБ — код `filetoolarge`.
+
 ## Создание теста (`mod_quiz`) в Moodle 5.1
 - Пересчёт суммы баллов теста выполнять строго через `\mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades()` (не использовать deprecated `quiz_update_sumgrades()`, и следить за нижним подчёркиванием в неймспейсе `\mod_quiz\`, а не `\mod\quiz\`).
 - После пересчёта вызывать `quiz_grade_item_update($quiz)` с предварительно проставленным `$quiz->cmid = $cmid`.

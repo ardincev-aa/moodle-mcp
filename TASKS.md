@@ -121,7 +121,7 @@
     - `test_server_registers_four_tools` → переименовать в `test_server_registers_six_tools`, ожидаемый список `["create_quiz","generate_quiz_xml","get_course_materials","import_quiz_xml","list_course_materials","validate_quiz_xml"]`.
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 10:** Актуализация документации и `.clinerules`.
+- [x] **Шаг 10:** Актуализация документации и `.clinerules`.
   - **Файлы:** `README.md`, `docs/ARCHITECTURE.md`, `AGENTS.md`, `mcp-server/AGENTS.md`, `.clinerules/moodle-api-notes.md`
   - **Контракт (что отразить):**
     - Новые WS `local_mcp_get_course_structure` / `local_mcp_get_module_content` (тип `read`, `capabilities => moodle/course:view`) и MCP-инструменты `list_course_materials` / `get_course_materials`.
@@ -141,6 +141,6 @@
 - `.docx` парсится без composer-зависимостей (`ZipArchive` + `DOMDocument`); `.pdf` — через системный `pdftotext` с `escapeshellarg` и корректным предупреждением при отсутствии бинарника/сканах; файлы крупнее 15 МБ не извлекаются (warning `filetoolarge`).
 
 ## Риски
-- Имя метода `stored_file::copy_content_to_temp()` — сверить с `lib/filestorage/stored_file.php` (если в 5.1.10 иначе — использовать актуальный API, контракт пометить).
+- ~~Имя метода `stored_file::copy_content_to_temp()`~~ — сверено с ядром Moodle (`lib/filestorage/stored_file.php`), метод существует; риск снят.
 - `create_module('resource', ['files' => $draftitemid])` — стандартный паттерн генератора `mod_resource`, но при расхождении использовать прямой `create_file_from_string` в контексте модуля.
 - Сборка образа на шаге 5 требует сетевого доступа для `apt-get`; PDF happy-path в PHPUnit намеренно ветвится по `is_pdftotext_available()` и зелёный в обоих случаях.
