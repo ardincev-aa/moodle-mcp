@@ -3,7 +3,7 @@
 > Функция `build_or_update_course`: Markdown-схема курса → очищенный HTML → `find_or_create_category` → `ensure_course` → (импорт вопросов quiz в подкатегорию) → `populate_course`.
 > Слои изолированы: Шаги 1–4 — только PHP, Шаги 5–7 — только Python.
 
-- [ ] **Шаг 1:** WS `local_mcp_find_or_create_category` (write).
+- [x] **Шаг 1:** WS `local_mcp_find_or_create_category` (write).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_or_create_category.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**
@@ -21,7 +21,7 @@
     - Коды (PARAM_ALPHANUM, без `_`): `categoryemptyname`, `parentnotfound`, `categorycreatefailed`, `categorydb`, `categoryaccessdenied`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 2:** WS `local_mcp_ensure_course` (write).
+- [x] **Шаг 2:** WS `local_mcp_ensure_course` (write).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/ensure_course.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**
@@ -40,7 +40,7 @@
     - Коды: `courseemptyshortname`, `courseemptyfullname`, `coursecategoryinvalid`, `coursecreatefailed`, `courseupdatefailed`, `coursedb`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 3:** WS `local_mcp_populate_course` (write).
+- [x] **Шаг 3:** WS `local_mcp_populate_course` (write).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**
@@ -88,7 +88,7 @@
     - Коды (без `_`): `populatecourseinvalid`, `populatedb`, `populatesectionnotfound`, `populatemodcreatefailed`, `populatemoddeletefailed`, `populateunsupportedmod`, `populatebookchapters`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 4:** Регистрация 3 WS + bump версии + интеграционные тесты.
+- [x] **Шаг 4:** Регистрация 3 WS + bump версии + интеграционные тесты.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/db/services.php`, `moodle-code/public/local/mcp/version.php`, `moodle-code/public/local/mcp/tests/external_test.php`
   - **Контракт:**
@@ -110,7 +110,7 @@
     - `docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/cli/init.php`
     - `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 5:** Зависимости + Pydantic-модели CourseSchema и конвертер Markdown→HTML.
+- [x] **Шаг 5:** Зависимости + Pydantic-модели CourseSchema и конвертер Markdown→HTML.
   - **Слой:** Python
   - **Файлы:** `mcp-server/pyproject.toml`, `mcp-server/src/moodle_mcp/course_schema.py`
   - **Контракт:**
@@ -130,7 +130,7 @@
       - `def course_summary_html(schema: CourseSchema) -> str` (markdown_to_html поля summary); `def section_to_payload(section: CourseSectionSchema) -> dict` — сериализация для `populate_course` с конвертацией `summary/intro/content/главы` через `markdown_to_html`; quiz-модуль отдаёт `questionids`/`xmlcontent` как есть (xmlcontent импортируется на Шаге 7).
   - **Проверка:** `cd mcp-server && uv lock && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 6:** Клиентские методы MoodleClient (find/ensure/populate) с таймаутом 120 с.
+- [x] **Шаг 6:** Клиентские методы MoodleClient (find/ensure/populate) с таймаутом 120 с.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py`
   - **Контракт:**
@@ -144,7 +144,7 @@
       - `populate_course(self, courseid: int, sections: list[dict], mode: str = "replace") -> PopulateCourseResult` — сериализация вложенных списков индексным синтаксисом (`sections[{i}][modules][{j}][chapters][{k}][title]`, `sections[{i}][modules][{j}][questionids][{k}]`), вызов `self._post_ws(..., timeout=120.0)`.
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 7:** MCP-инструмент `build_or_update_course` + тесты (конвертация, валидация, оркестрация).
+- [x] **Шаг 7:** MCP-инструмент `build_or_update_course` + тесты (конвертация, валидация, оркестрация).
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py`, `mcp-server/tests/test_moodle_mcp.py`
   - **Контракт:**
