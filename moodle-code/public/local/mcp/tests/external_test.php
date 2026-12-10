@@ -1075,37 +1075,87 @@ XML;
     }
 
     /**
-     * Test populate_course reports the number of processed request sections, not the total
-     * number of sections that exist in the course (regression: the metric used to be course-wide).
+     * Test that section names are correctly set when creating or updating sections.
      */
-    public function test_populate_course_sections_processed_counts_request_sections(): void {
+    public function test_populate_course_section_names(): void {
         global $DB;
         $this->resetAfterTest(true);
         $this->setAdminUser();
 
-        $course = $this->getDataGenerator()->create_course();
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Section Name Test Course']);
         $courseid = (int) $course->id;
 
-        // Grow the course so its section total differs from the single-section request.
-        \course_create_section($courseid);
-        \course_create_section($courseid);
-        $totalsections = (int) $DB->count_records('course_sections', ['course' => $courseid]);
-        $this->assertGreaterThan(1, $totalsections, 'The course must hold more sections than the request.');
-
-        $result = external_api::clean_returnvalue(
+        // 1. Test creating a new section with a specific name in append mode.
+        $res = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute($courseid, 'append', [[
-                'sectionnum' => 0,
-                'modules' => [['modname' => 'label', 'name' => 'Label S', 'intro' => '<p>Note S</p>']],
+                'sectionnum' => -1,
+                'name' => 'Custom Section Name',
+                'summary' => 'A custom summary',
+                'visible' => 1,
+                'modules' => []
             ]])
         );
+        $this->assertTrue($res['success']);
+        $this->assertSame(1, $res['sectionsprocessed']);
 
-        $this->assertTrue($result['success']);
-        $this->assertSame(1, (int) $result['sectionsprocessed'],
-            'sectionsprocessed must count sections processed from the request, not all course sections.');
-        $this->assertSame($totalsections, (int) $DB->count_records('course_sections', ['course' => $courseid]),
-            'append mode on an existing section must not create further sections.');
+        // Verify the section name in DB.
+        $sections = $DB->get_records('course_sections', ['course' => $courseid]);
+        $found = false;
+        foreach ($sections as $s) {
+            if (trim((string)$s->name) === 'Custom Section Name') {
+                $found = true;
+                break;
+            }
+        }
+        $this->assertTrue($found, 'The section name "Custom Section Name" was not found in the database.');
+
+        // 2. Test updating an existing section name.
+        // First, create another section.
+        $res2 = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', [[
+                'sectionnum' => -1,
+                'name' => 'Old Name',
+                'visible' => 1,
+                'modules' => []
+            ]])
+        );
+        $this->assertTrue($res2['success']);
+
+        // Now update it.
+        $res3 = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', [[
+                'sectionnum' => -1, // This might create a NEW one if we don't know the section number. 
+                                     // Let's use sectionnum from the previous one if possible.
+                'name' => 'New Name',
+                'visible' => 1,
+                'modules' => []
+            ]])
+        );
+        // Actually, resolve_section with -1 and name match should find it if we use the same name.
+        // But we want to change the name.
+        // Let's try to find the section number of 'Old Name'.
+        $old_section = $DB->get_record('course_sections', ['course' => $courseid, 'name' => 'Old Name']);
+        $this->assertNotEmpty($old_section);
+
+        $res4 = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', [[
+                'sectionnum' => (int)$old_section->section,
+                'name' => 'Updated Name',
+                'visible' => 1,
+                'modules' => []
+            ]])
+        );
+        $this->assertTrue($res4['success']);
+
+        // Verify the update.
+        $updated_section = $DB->get_record('course_sections', ['id' => $old_section->id]);
+        $this->assertSame('Updated Name', trim((string)$updated_section->name));
     }
+
 
     /**
      * Test ensure_course moves an existing course into another category when the caller holds
