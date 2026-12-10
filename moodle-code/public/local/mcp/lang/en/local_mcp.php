@@ -64,4 +64,16 @@ $string['courseerror_updatefailed'] = 'The existing course could not be updated.
 $string['courseerror_db'] = 'A database error occurred while working with courses. Check the server logs for details.';
 $string['courseerror_accessdenied'] = 'You do not have permission to create or update courses.';
 
+// Course population web service error strings (populate_course). The lang keys mirror the
+// alphanumeric warning codes reported per section/module.
+$string['populateerror_courseinvalid'] = 'The specified course could not be found or is not accessible.';
+$string['populateerror_db'] = 'A database error occurred while populating the course. Check the server logs for details.';
+$string['populateerror_namerequired'] = 'The activity module name cannot be empty.';
+$string['populateerror_modcreatefailed'] = 'The activity module could not be created. Check the server logs for details.';
+$string['populateerror_moddeletefailed'] = 'An existing module in the replaced section could not be deleted. Check the server logs for details.';
+$string['populateerror_unsupportedmod'] = 'This activity type is not supported by the course population web service (supported: label, page, book, quiz).';
+$string['populateerror_quizcreationfailed'] = 'The quiz could not be created. Check the server logs for details.';
+$string['populateerror_bookchaptersfailed'] = 'Book chapters could not be written into the newly created book instance. Check the server logs for details.';
+$string['populateerror_sectionnotfound'] = 'The requested section number does not exist in this course; the whole section entry was skipped.';
+
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
