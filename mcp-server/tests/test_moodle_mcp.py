@@ -1009,7 +1009,7 @@ def _input_schema(tool: object) -> dict[str, object]:
 
 
 def test_build_or_update_course_tool_jsonschema_exposes_course_schema() -> None:
-    """Параметр schema объявлен как CourseSchema — вложенные поля видны внешнему LLM."""
+    """JSON Schema инструмента должна содержать ключевые поля для LLM."""
     result = asyncio.run(mcp.list_tools())
     tools = result if isinstance(result, list) else getattr(result, "tools", [])
     tool = next(t for t in tools if t.name == "build_or_update_course")
@@ -1042,6 +1042,13 @@ def test_build_or_update_course_tool_jsonschema_exposes_course_schema() -> None:
         "$ref": "#/$defs/BookChapterSchema"
     }
     assert "subchapter" in defs["BookChapterSchema"]["properties"]
+
+    # Проверка наличия ключевых полей в описании (docstring) инструмента для LLM
+    tool_description = tool.description or ""
+    assert "sectionnum" in tool_description
+    assert "subchapter" in tool_description
+    assert "xmlcontent" in tool_description
+
 
 
 def test_build_or_update_course_tool_accepts_dict_and_model(

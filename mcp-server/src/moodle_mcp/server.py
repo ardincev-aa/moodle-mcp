@@ -892,9 +892,26 @@ def build_or_update_course(
     @param schema схема CourseSchema: shortname, fullname, summary, sections[] с
         modules (label/page/book/quiz); quiz принимает question_ids из банка или
         inline xmlcontent (Moodle XML с корневым тегом <quiz>).
-        Подсказки: sectionnum=-1 — создать секцию автоматически; у главы книги
-        (book chapter) subchapter=1 — вложенная подглава, 0 — глава верхнего уровня;
+        Пример структуры schema:
+        {
+          "sections": [
+            {
+              "sectionnum": -1,  # -1: создать секцию в конце; 0: обновить нулевую секцию
+              "name": "Общее",
+              "modules": [
+                {"type": "label", "content": "Markdown текст"},
+                {"type": "page", "name": "Страница", "intro": "Intro", "content": "Markdown"},
+                {"type": "book", "name": "Книга", "chapters": [
+                    {"title": "Глава", "content": "...", "subchapter": 0}
+                ]},
+                {"type": "quiz", "name": "Тест", "xmlcontent": "<quiz>...</quiz>"}
+              ]
+            }
+          ]
+        }
+        Подсказки: subchapter=1 — вложенная подглава, 0 — глава верхнего уровня;
     @param mode replace — пересоздать модули целевых секций, append — добавить;
+
     @param visible_on_create видимость курса при создании (0 — скрыт, 1 — виден);
     @return сводка BuildCourseResult либо ToolFailure {"success": False, "error"}.
     """
