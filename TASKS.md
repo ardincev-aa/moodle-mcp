@@ -1,146 +1,172 @@
-# Текущий план: Чтение структуры и материалов курса (Course Schema) для генерации вопросов по конспектам
+# Текущий план: v0.3.0 — идемпотентное создание и наполнение корпоративных курсов по CourseSchema (Markdown → HTML)
 
-> Двухэтапное чтение: Шаг A — метаданные курса + дерево секций/модулей (`local_mcp_get_course_structure` / MCP `list_course_materials`), Шаг B — пакетное извлечение очищенного текста/Markdown (`local_mcp_get_module_content` / MCP `get_course_materials`).
-> Поддерживаемые модули (MVP): `page`, `book`, `label`, `resource` (+ `course_sections.summary`). Форматы файлов `resource`: `.txt`, `.md`, `.html`, `.docx`, `.pdf`.
-> Единая симметричная схема курса: `course -> sections[] -> modules[]`, пригодная в будущем для обратной операции создания курса.
+> Функция `build_or_update_course`: Markdown-схема курса → очищенный HTML → `find_or_create_category` → `ensure_course` → (импорт вопросов quiz в подкатегорию) → `populate_course`.
+> Слои изолированы: Шаги 1–4 — только PHP, Шаги 5–7 — только Python.
 
-- [x] **Шаг 1:** PHP-хелпер извлечения и очистки контента `content_helper`.
-  - **Файлы:** `moodle-code/public/local/mcp/classes/content_helper.php`
+- [ ] **Шаг 1:** WS `local_mcp_find_or_create_category` (write).
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_or_create_category.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**
-    - `namespace local_mcp;` + `defined('MOODLE_INTERNAL') || die();` + `require_once($CFG->libdir . '/weblib.php');` (для `html_to_text()`).
-    - `public const SUPPORTED_FILE_EXTS = ['txt', 'md', 'markdown', 'html', 'htm', 'docx', 'pdf'];`
-    - `public const MAX_RESOURCE_FILE_BYTES = 15 * 1024 * 1024;` // 15 МБ — защита от чрезмерно больших вложений.
-    - `public static function html_to_clean_text(string $html): string` — удаляет `<style>...</style>`, `<script>...</script>`, HTML-комментарии, base64 data-URI (`preg_replace`), затем `html_to_text($html, 0, false)` и `trim`.
-    - `public static function extract_docx_text(string $filepath): ?string` — `new ZipArchive()`, `open($filepath)`, `getFromName('word/document.xml')`, `close()`; `new DOMDocument(); loadXML($docxml)`; по `getElementsByTagName('p')` собрать абзацы из вложенных `getElementsByTagName('t')` (join через `"\n\n"`); при любой ошибке вернуть `null`.
-    - `public static function is_pdftotext_available(): bool` — статический кэш; `exec('command -v pdftotext 2>/dev/null', $out, $rc)` → `$rc === 0 && trim($out[0] ?? '') !== ''`.
-    - `public static function extract_pdf_text(string $filepath): array` — возвращает `['text' => string, 'warning' => ?string]`; `$cmd = 'pdftotext -enc UTF-8 ' . escapeshellarg($filepath) . ' ' . escapeshellarg($filepath . '.txt') . ' 2>&1'; exec(...)`; при `$rc !== 0` вернуть `['text' => '', 'warning' => 'pdftotextfailed']`; иначе `file_get_contents($filepath . '.txt')` и удалить временный `.txt`.
-    - `public static function is_supported_file(string $filename): bool` — `in_array(strtolower(pathinfo($filename, PATHINFO_EXTENSION)), self::SUPPORTED_FILE_EXTS, true)`.
-    - `public static function extract_resource_text(\stored_file $file): array` — возвращает `['text' => string, 'format' => string, 'warning' => ?string]` (warning — код из алфавитно-цифровых, `null` при успехе). **Первым делом:** `if ($file->get_filesize() > self::MAX_RESOURCE_FILE_BYTES) { return ['text' => '', 'format' => 'text', 'warning' => 'filetoolarge']; }`. Далее dispatch по расширению: `txt|md|markdown` → `['text' => $file->get_content(), 'format' => 'text', 'warning' => null]`; `html|htm` → `['text' => self::html_to_clean_text($file->get_content()), 'format' => 'markdown', 'warning' => null]`; `docx` → `$tmp = $file->copy_content_to_temp(); $text = self::extract_docx_text($tmp); @unlink($tmp);` (`$text === null` → warning `docxparse`); `pdf` → если `!self::is_pdftotext_available()` → `['text' => '', 'format' => 'text', 'warning' => 'pdftotextmissing']`, иначе `$tmp = $file->copy_content_to_temp(); $res = self::extract_pdf_text($tmp); @unlink($tmp);` (обязательно после `extract_pdf_text`), при `$res['warning'] !== null` → пробросить, при пустом `trim($res['text'])` → warning `pdfempty`; default → warning `unsupportedfile`.
+    - `namespace local_mcp\external;` + `use core_external\{external_api, external_function_parameters, external_single_structure, external_value, external_warnings};` + `defined('MOODLE_INTERNAL') || die();` + `require_once($CFG->dirroot . '/course/lib.php');` (для `core_course_category`).
+    - `execute_parameters()`: `name` (`external_value(PARAM_TEXT)`), `parentname` (`external_value(PARAM_TEXT, ..., VALUE_DEFAULT, '')`).
+    - `execute_returns()`: `success` (PARAM_BOOL), `categoryid` (PARAM_INT), `created` (PARAM_BOOL), `warnings` (`external_warnings`).
+    - `execute(string $name, string $parentname = ''): array`:
+      1. `validate_parameters(...)`; `$name = trim($name); $parentname = trim($parentname);` пустое `name` → `failure('categoryemptyname', 'name', get_string('categoryerror_emptyname','local_mcp'))`.
+      2. Родитель через **сравнение в PHP** (кросс-БД): `$all = $DB->get_records('course_categories', null, 'sortorder ASC');` если `$parentname === ''` → `$parentid = 0`; иначе найти запись с `(string)$row->name === $parentname` (точное совпадение); нет → `failure('parentnotfound', 'parentname', ...)`.
+      3. Найти категорию с `(string)$row->name === $name` и `(int)$row->parent === $parentid` (PHP-цикл по `$all`). Найдена → `['success'=>true,'categoryid'=>(int)$row->id,'created'=>false,'warnings'=>[]]`.
+      4. Иначе: `$parentcat = $parentid ? \core_course_category::get($parentid, IGNORE_MISSING) : null;` `$ctx = $parentcat ? $parentcat->get_context() : \context_system::instance();` `validate_context($ctx); require_capability('moodle/category:manage', $ctx);` → `$cat = \core_course_category::create((object)['name'=>$name,'parent'=>$parentid,'description'=>'','visible'=>1]);` → `['success'=>true,'categoryid'=>(int)$cat->id,'created'=>true,'warnings'=>[]]`.
+      5. `dml_exception` → `failure('categorydb', 'category', get_string('categoryerror_db',...))`; `moodle_exception` при create → `failure('categorycreatefailed', 'name', get_string('categoryerror_createfailed',...))`.
+    - `failure(string $code, string $item, string $message): array` → `['success'=>false,'categoryid'=>0,'created'=>false,'warnings'=>[['warningcode'=>$code,'item'=>$item,'message'=>$message]]]`.
+    - Lang: `categoryerror_emptyname`, `categoryerror_parentnotfound`, `categoryerror_createfailed`, `categoryerror_db`, `categoryerror_accessdenied`.
+    - Коды (PARAM_ALPHANUM, без `_`): `categoryemptyname`, `parentnotfound`, `categorycreatefailed`, `categorydb`, `categoryaccessdenied`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [x] **Шаг 2:** WS `local_mcp_get_course_structure` (метаданные курса + дерево секций/модулей).
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
+- [ ] **Шаг 2:** WS `local_mcp_ensure_course` (write).
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/ensure_course.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**
-    - `namespace local_mcp\external;` + `use core_external\{external_api, external_function_parameters, external_multiple_structure, external_single_structure, external_value, external_warnings};` + `use local_mcp\content_helper;`.
-    - `execute_parameters()`: `courseid` (`external_value(PARAM_INT)`).
-    - `execute_returns()`: `success` (PARAM_BOOL), `courseid` (PARAM_INT), `fullname`/`shortname`/`idnumber` (PARAM_TEXT), `sections` — `external_multiple_structure` из `external_single_structure` с полями: `sectionid` (PARAM_INT), `section` (PARAM_INT), `name` (PARAM_TEXT), `summary` (PARAM_RAW), `visible` (PARAM_BOOL), `available` (PARAM_BOOL), `modules` — `external_multiple_structure` из `external_single_structure`: `cmid` (PARAM_INT), `modname` (PARAM_ALPHAEXT), `name` (PARAM_TEXT), `visible` (PARAM_BOOL), `uservisible` (PARAM_BOOL), `supported` (PARAM_BOOL), `char_count_estimate` (PARAM_INT); `warnings` (`external_warnings`).
-    - `public static function execute(int $courseid): array`:
-      1. `validate_parameters(...)`; `get_course($courseid)` в try/catch (как в `import_xml`, коды `structureerror_courseinvalid` / `structureerror_db`).
-      2. `$context = \context_course::instance($courseid); self::validate_context($context); require_capability('moodle/course:view', $context);`
-      3. `$modinfo = get_fast_modinfo($course); $sections = $modinfo->get_section_info_all();`
-      4. Для каждой секции (сортировка числовая по `$section->section`): `sectionid = (int)$section->id`, `section = (int)$section->section`, `name` (пусто → `get_section_name($course, $section)`), `summary = content_helper::html_to_clean_text((string)$section->summary)`, `visible = (bool)$section->visible`, `available = (bool)$section->available`.
-      5. Для каждого `cmid` из `$modinfo->get_sections()[$section->section]`: `$cm = $modinfo->get_cm($cmid)`; пропустить если `!$cm->uservisible`; gate по capability: `$cap = 'mod/' . $cm->modname . ':view'; if (get_capability_info($cap) && !has_capability($cap, $cm->context)) { continue; }`.
-      6. `supported` и `char_count_estimate` (без тяжёлого тела): `page` → `$DB->get_record('page', ['id'=>$cm->instance])`, `mb_strlen(strip_tags($content))`; `book` → `$DB->get_records('book_chapters', ['bookid'=>$cm->instance])`, сумма `mb_strlen(strip_tags($ch->content))`; `label` → `$DB->get_record('label', ['id'=>$cm->instance])`, `mb_strlen(strip_tags($intro))`; `resource` → главный файл (`get_file_storage()->get_area_files($cm->context->id, 'mod_resource', 'content', 0, 'sortorder, filepath, filename', false)`), `supported = content_helper::is_supported_file($filename)`, `char_count_estimate = (int)$file->get_filesize()`; прочие → `supported=false`, estimate `0`.
-    - `protected static function failure(string $code, string $item, string $message): array` — `['success'=>false, 'courseid'=>0, 'fullname'=>'', 'shortname'=>'', 'idnumber'=>'', 'sections'=>[], 'warnings'=>[['warningcode'=>$code,'item'=>$item,'message'=>$message]]]`.
-    - Lang-строки: `structureerror_courseinvalid`, `structureerror_db`, `structureerroraccessdenied` (код предупреждения строго без `_`: `structureerrorcourseinvalid`, `structureerrordb`, `structureerroraccessdenied`).
+    - `namespace local_mcp\external;` + `use core_external\{external_api, external_function_parameters, external_single_structure, external_value, external_warnings};` + `require_once($CFG->dirroot . '/course/lib.php');`
+    - `execute_parameters()`: `shortname` (PARAM_TEXT), `fullname` (PARAM_TEXT), `categoryid` (PARAM_INT), `summary` (PARAM_RAW, VALUE_DEFAULT, ''), `visible` (PARAM_INT, VALUE_DEFAULT, 0).
+    - `execute_returns()`: `success` (PARAM_BOOL), `courseid` (PARAM_INT), `created` (PARAM_BOOL), `visible` (PARAM_INT), `warnings` (`external_warnings`).
+    - `execute(string $shortname, string $fullname, int $categoryid, string $summary = '', int $visible = 0): array`:
+      1. `validate_parameters(...)`; `$shortname = trim($shortname); $fullname = trim($fullname);` пусто → `failure('courseemptyshortname'|'courseemptyfullname', 'shortname'|'fullname', ...)`.
+      2. `$category = \core_course_category::get($categoryid, IGNORE_MISSING);` `null` → `failure('coursecategoryinvalid', 'categoryid', ...)`.
+      3. `$existing = $DB->get_record('course', ['shortname' => $shortname], '*', IGNORE_MISSING);`
+      4. **Не найден** → `require_capability('moodle/course:create', $category->get_context());` → `create_course((object)['shortname'=>$shortname,'fullname'=>$fullname,'category'=>$categoryid,'summary'=>$summary,'summaryformat'=>FORMAT_HTML,'visible'=>(int)$visible,'format'=>'topics']);` → `created=true`, `visible=(int)$course->visible`.
+      5. **Найден** → `$cctx = \context_course::instance($existing->id); require_capability('moodle/course:update', $cctx);` → `$existing->fullname = $fullname; $existing->category = $categoryid; $existing->summary = $summary; $existing->summaryformat = FORMAT_HTML; update_course($existing);` — **НЕ менять** `visible` (остаётся прежним); `created=false`, `visible=(int)$existing->visible`.
+      6. `dml_exception` → `failure('coursedb', ...)`; `moodle_exception` при create/update → `failure('coursecreatefailed'|'courseupdatefailed', ...)`.
+    - `failure()` → `['success'=>false,'courseid'=>0,'created'=>false,'visible'=>0,'warnings'=>[...]]`.
+    - Lang: `courseerror_emptyshortname`, `courseerror_emptyfullname`, `courseerror_categoryinvalid`, `courseerror_createfailed`, `courseerror_updatefailed`, `courseerror_db`.
+    - Коды: `courseemptyshortname`, `courseemptyfullname`, `coursecategoryinvalid`, `coursecreatefailed`, `courseupdatefailed`, `coursedb`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [x] **Шаг 3:** WS `local_mcp_get_module_content` (пакетное извлечение очищенного контента по `cmids`).
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_module_content.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
+- [ ] **Шаг 3:** WS `local_mcp_populate_course` (write).
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**
-    - `namespace local_mcp\external;` + те же `use core_external\...` + `use local_mcp\content_helper;`.
-    - `execute_parameters()`: `courseid` (PARAM_INT), `cmids` — `external_multiple_structure(new external_value(PARAM_INT), 'IDs of course modules to read', VALUE_DEFAULT, [])`.
-    - `execute_returns()`: `success` (PARAM_BOOL), `courseid` (PARAM_INT), `modules` — `external_multiple_structure` из `external_single_structure`: `cmid` (PARAM_INT), `modname` (PARAM_ALPHAEXT), `name` (PARAM_TEXT), `content` (PARAM_RAW), `format` (PARAM_ALPHA: `text|markdown|html`), `truncated` (PARAM_BOOL, всегда false на PHP — обрезка в Python), `warnings` (`external_warnings` — помодульно); `warnings` (`external_warnings` — верхнеуровневые).
-    - `public static function execute(int $courseid, array $cmids = []): array`:
-      1. `validate_parameters`; дедупликация `cmids` (`array_values` по уникальным `int > 0`).
-      2. `get_course` в try/catch (`contenterror_courseinvalid` / `contenterror_db`); `validate_context` + `require_capability('moodle/course:view', $context)`.
-      3. `$modinfo = get_fast_modinfo($course);` foreach `cmid`: `$cm = $modinfo->get_cm($cmid)` → `null` → module с `content=''` + warning `cmnotfound`; `!$cm->uservisible` → warning `cmhidden`; capability gate как в шаге 2.
-      4. Dispatch по `$cm->modname`:
-         - `page`: `$DB->get_record('page', ['id'=>$cm->instance])` → `content = content_helper::html_to_clean_text($page->content)`, `format='markdown'`.
-         - `book`: `$DB->get_records('book_chapters', ['bookid'=>$cm->instance], 'pagenum ASC')`; собрать Markdown: заголовок главы `## {title}` (subchapter → `###`), затем очищенный текст; `format='markdown'`.
-         - `label`: `$DB->get_record('label', ['id'=>$cm->instance])` → `content = html_to_clean_text($label->intro)`, `format='markdown'`.
-         - `resource`: главный файл (как в шаге 2) → `$extracted = content_helper::extract_resource_text($file)` → `['text','format','warning']`; при `warning !== null` добавить помодульный warning `['warningcode' => $warning, 'item' => 'cmid ' . $cmid, 'message' => <человекочитаемый текст по коду>]`; маппинг сообщений: `filetoolarge` → 'Файл превышает лимит 15 МБ', `unsupportedfile` → 'Неподдерживаемый тип файла', `docxparse` → 'Не удалось разобрать .docx', `pdftotextmissing` → 'pdftotext не установлен на сервере', `pdftotextfailed` → 'Ошибка извлечения текста из PDF', `pdfempty` → 'PDF не содержит извлекаемого текста (возможно, скан)'.
-         - default: warning `unsupportedmod`, `content=''`.
-      5. `success=true` всегда при доступном курсе (батч устойчив к ошибкам отдельных модулей); `courseid` в ответе.
-    - `failure()`: `['success'=>false, 'courseid'=>0, 'modules'=>[], 'warnings'=>[...]]`.
-    - Lang-строки: `contenterror_courseinvalid`, `contenterror_db`.
-    - Допустимые помодульные warning-коды (PARAM_ALPHANUM, без `_`): `cmnotfound`, `cmhidden`, `unsupportedmod`, `unsupportedfile`, `filetoolarge`, `docxparse`, `pdftotextmissing`, `pdftotextfailed`, `pdfempty`.
+    - `namespace local_mcp\external;` + `use core_external\{external_api, external_function_parameters, external_multiple_structure, external_single_structure, external_value, external_warnings};` + `use local_mcp\external\create_quiz;` + `require_once($CFG->dirroot . '/course/modlib.php');` + `require_once($CFG->dirroot . '/mod/book/lib.php');`
+    - `execute_parameters()`:
+      - `courseid` (PARAM_INT)
+      - `mode` (`external_value(PARAM_ALPHA, ..., VALUE_DEFAULT, 'replace')`) — `replace|append`
+      - `sections` — `external_multiple_structure` из section-structure:
+        - `sectionnum` (PARAM_INT, **VALUE_DEFAULT, -1**)
+        - `name` (PARAM_TEXT, VALUE_DEFAULT, '')
+        - `summary` (PARAM_RAW, VALUE_DEFAULT, '')
+        - `visible` (PARAM_INT, VALUE_DEFAULT, 1)
+        - `modules` — `external_multiple_structure` из module-structure:
+          - `modname` (`external_value(PARAM_ALPHA)`) — `label|page|book|quiz`
+          - `name` (PARAM_TEXT, VALUE_DEFAULT, '')
+          - `intro` (PARAM_RAW, VALUE_DEFAULT, '')
+          - `content` (PARAM_RAW, VALUE_DEFAULT, '')
+          - `visible` (PARAM_INT, VALUE_DEFAULT, 1)
+          - `chapters` — `external_multiple_structure` из: `title` (PARAM_TEXT), `content` (PARAM_RAW, VALUE_DEFAULT, ''), `subchapter` (PARAM_INT, VALUE_DEFAULT, 0)
+          - `questionids` — `external_multiple_structure(new external_value(PARAM_INT), ..., VALUE_DEFAULT, [])`
+          - `maxgrade` (PARAM_FLOAT, VALUE_DEFAULT, 10.0)
+    - `execute_returns()`: `success` (PARAM_BOOL), `courseid` (PARAM_INT), `sectionsprocessed` (PARAM_INT), `modulescreated` (PARAM_INT), `modulesdeleted` (PARAM_INT), `warnings` (`external_warnings`).
+    - `execute(int $courseid, string $mode = 'replace', array $sections = []): array`:
+      1. `validate_parameters`; `get_course` (try/catch → `populatecourseinvalid` / `populatedb`); `$context = \context_course::instance($courseid); validate_context($context); require_capability('moodle/course:manageactivities', $context);` + перед созданием модуля каждого типа: `mod/<modname>:addinstance` (`mod/page:addinstance`, `mod/book:addinstance`, `mod/label:addinstance`, `mod/quiz:addinstance`).
+      2. `$modinfo = get_fast_modinfo($course);` кэш «cmid секций» из `$modinfo->get_sections()`.
+      3. Для каждой секции:
+         - **Разрешение секции по `sectionnum`:**
+           - `-1` (дефолт): найти по точному `name` (`$DB->get_records('course_sections', ['course'=>$courseid])` + сравнение `(string)$row->name === trim($name)` в PHP); не найдена → `$section = course_create_section($courseid);` (в конец).
+           - `0`: целевая нулевая секция «Общее» — `$DB->get_record('course_sections', ['course'=>$courseid,'section'=>0])`.
+           - `> 0`: `$DB->get_record('course_sections', ['course'=>$courseid,'section'=>(int)$sectionnum]);` не найдена → `course_create_section($courseid, $sectionnum);`
+           - не удалось → warning `populatesectionnotfound`, перейти дальше.
+         - Обновить метаданные: `course_update_section($course, $section, (object)['name'=>$name,'summary'=>$summary,'summaryformat'=>FORMAT_HTML,'visible'=>(int)$visible]);`
+         - **replace**: для каждого cmid секции (из `$modinfo->get_sections()[$section->section]`) → `course_delete_module((int)$cmid);` и `modulesdeleted++`; ошибка → warning `populatemoddeletefailed`.
+         - **Создание модулей** (порядок как в `modules`), `modulescreated++` на успех. Базовый `$moduleinfo` — **по образцу create_quiz.php** (общие поля):
+           `(object)[ 'modulename'=>$modname, 'module'=>(int)$DB->get_field('modules','id',['name'=>$modname]), 'name'=>$name, 'intro'=>$intro, 'introformat'=>FORMAT_HTML, 'section'=>(int)$section->section, 'visible'=>(int)$visible, 'visibleoncoursepage'=>1, 'groupmode'=>0, 'groupingid'=>0, 'completion'=>0, 'completionview'=>0, 'completionexpected'=>0, 'cmidnumber'=>'', 'availabilityconditionsjson'=>'' ];` затем `add_moduleinfo($moduleinfo, $course);`
+           - `label`: `intro = content` (текст метки), `name` пустой → `trim(strip_tags($content))`.
+           - `page`: добавить `'content'=>$content,'contentformat'=>FORMAT_HTML,'display'=>0,'printheading'=>1,'printintro'=>0`.
+           - `book`: без контента в модуле; после `add_moduleinfo` → `$bookid=(int)$mod->instance;` `$pagenum=0;` foreach `chapters`: `$DB->insert_record('book_chapters', ['bookid'=>$bookid,'pagenum'=>++$pagenum,'subchapter'=>(int)$ch['subchapter'],'title'=>$ch['title'],'content'=>$ch['content'],'contentformat'=>FORMAT_HTML,'hidden'=>0,'timecreated'=>time(),'timemodified'=>time()]);` затем `$book = $DB->get_record('book', ['id'=>$bookid], '*', MUST_EXIST); $DB->update_record('book', ['id'=>$bookid,'revision'=>(int)$book->revision + 1,'timemodified'=>time()]);`
+           - `quiz`: `create_quiz::execute($courseid, $name, $intro, (int)$section->section, $questionids, $maxgrade);` → `success===true` → `modulescreated++`, иначе warning `populatemodcreatefailed`.
+           - неизвестный `modname` → warning `populateunsupportedmod`.
+      4. Один раз в конце: `rebuild_course_cache($courseid, true);`
+      5. Вернуть `['success'=>true,'courseid'=>$courseid,'sectionsprocessed'=>count($sections),'modulescreated'=>$modulescreated,'modulesdeleted'=>$modulesdeleted,'warnings'=>$warnings]`.
+    - `failure()` → `['success'=>false,'courseid'=>0,'sectionsprocessed'=>0,'modulescreated'=>0,'modulesdeleted'=>0,'warnings'=>[...]]`.
+    - Lang: `populateerror_courseinvalid`, `populateerror_db`, `populateerror_sectionnotfound`, `populateerror_modcreatefailed`, `populateerror_moddeletefailed`, `populateerror_unsupportedmod`, `populateerror_bookchapters`.
+    - Коды (без `_`): `populatecourseinvalid`, `populatedb`, `populatesectionnotfound`, `populatemodcreatefailed`, `populatemoddeletefailed`, `populateunsupportedmod`, `populatebookchapters`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [x] **Шаг 4:** Регистрация двух WS + bump версии.
-  - **Файлы:** `moodle-code/public/local/mcp/db/services.php`, `moodle-code/public/local/mcp/version.php`
+- [ ] **Шаг 4:** Регистрация 3 WS + bump версии + интеграционные тесты.
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/db/services.php`, `moodle-code/public/local/mcp/version.php`, `moodle-code/public/local/mcp/tests/external_test.php`
   - **Контракт:**
-    - В `$functions` добавить `'local_mcp_get_course_structure' => ['classname' => \local_mcp\external\get_course_structure::class, 'methodname' => 'execute', 'classpath' => '', 'description' => 'Read course metadata and section/module structure (without content bodies).', 'type' => 'read', 'capabilities' => 'moodle/course:view', 'ajax' => false]`.
-    - `'local_mcp_get_module_content' => ['classname' => \local_mcp\external\get_module_content::class, 'methodname' => 'execute', 'classpath' => '', 'description' => 'Read cleaned text/Markdown content of given course modules (page, book, label, resource).', 'type' => 'read', 'capabilities' => 'moodle/course:view', 'ajax' => false]`.
-    - В `$services['mcp']['functions']` добавить обе.
-    - `version.php`: `$plugin->version = 2026121005;`.
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` затем `... php admin/cli/purge_caches.php` затем `... php public/admin/tool/phpunit/cli/init.php`.
+    - В `$functions` добавить:
+      - `local_mcp_find_or_create_category` → `classname \local_mcp\external\find_or_create_category::class`, `methodname 'execute'`, `type 'write'`, `capabilities 'moodle/category:manage'`, `ajax false`.
+      - `local_mcp_ensure_course` → `\local_mcp\external\ensure_course::class`, `capabilities 'moodle/course:create,moodle/course:update'`.
+      - `local_mcp_populate_course` → `\local_mcp\external\populate_course::class`, `capabilities 'moodle/course:manageactivities,mod/page:addinstance,mod/book:addinstance,mod/label:addinstance,mod/quiz:addinstance'`.
+    - В `$services['mcp']['functions']` дописать все три имени (после `local_mcp_get_module_content`).
+    - `version.php`: `$plugin->version = 2026121006;` (комментарий: «register find_or_create_category / ensure_course / populate_course web services»).
+    - В `external_test.php`: добавить `use local_mcp\external\{find_or_create_category, ensure_course, populate_course};` + `#[CoversClass(...)]` для трёх классов; тесты:
+      1. `test_find_or_create_category_idempotent`: первый вызов `created=true`, повторный с тем же `name` → `created=false` и тот же `categoryid`; вызов с `parentname` создаёт дочернюю категорию.
+      2. `test_ensure_course_create_then_update_preserves_visible`: создать с `visible=0` → `created=true, visible=0`; повторный вызов с новым `fullname` и `visible=1` → `created=false`, `visible` остаётся `0`.
+      3. `test_populate_course_replace_and_append`: секция по имени + модули `label/page/book/quiz`; проверить `modulescreated`, `modulesdeleted>0` при повторном `replace`; проверить `book_chapters` (pagenum) и `quiz` (вопросы прикреплены через `create_quiz`).
+      4. `test_populate_course_alphanumeric_warning_codes`: все `warningcode` отвечают `/^[a-zA-Z0-9]+$/`.
+  - **Проверка:**
+    - `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
+    - `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive`
+    - `docker compose exec -T -w /var/www/moodle moodle php admin/cli/purge_caches.php`
+    - `docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/cli/init.php`
+    - `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [x] **Шаг 5:** Установка `poppler-utils` (`pdftotext`) в образ Moodle.
-  - **Файлы:** `moodle-code/Dockerfile` (новый), `docker-compose.yml`
+- [ ] **Шаг 5:** Зависимости + Pydantic-модели CourseSchema и конвертер Markdown→HTML.
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/pyproject.toml`, `mcp-server/src/moodle_mcp/course_schema.py`
   - **Контракт:**
-    - `Dockerfile`: ровно 3 строки — `FROM moodlehq/moodle-php-apache:8.3`, `RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*`. Без `USER`-директив и wrapper'ов: базовый entrypoint образа сам работает от root, настраивает PHP и понижает права до www-data перед стартом Apache.
-    - `docker-compose.yml`: в сервисе `moodle` заменить `image: moodlehq/moodle-php-apache:8.3` на `build: { context: ./moodle-code, dockerfile: Dockerfile }` (volumes/ports/command/environment оставить без изменений).
-  - **Проверка:** `docker compose build moodle` затем `docker compose up -d moodle` затем `docker compose exec -T -w /var/www/moodle moodle which pdftotext` → `/usr/bin/pdftotext`.
+    - В `pyproject.toml` `dependencies` добавить: `"markdown>=3.7"`, `"nh3>=0.2.18"`.
+    - Новый модуль `course_schema.py`:
+      - `from pydantic import BaseModel, Field, model_validator` + `from typing import Annotated, Literal, Union` + `import markdown` + `import nh3`.
+      - `ALLOWED_TAGS = {"p","br","strong","em","b","i","ul","ol","li","h1","h2","h3","h4","h5","h6","a","code","pre","blockquote","table","thead","tbody","tr","th","td","hr"}`; `ALLOWED_ATTRS = {"a": {"href","title"}}`.
+      - `def markdown_to_html(md: str) -> str:` → `html = markdown.markdown(md, extensions=["extra", "sane_lists"]); return nh3.clean(html, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRS)`.
+      - `class BookChapterSchema(BaseModel): title: str; content: str = ""; subchapter: int = Field(0, ge=0, le=1)`.
+      - `class LabelModule(BaseModel): type: Literal["label"]; content: str = ""`.
+      - `class PageModule(BaseModel): type: Literal["page"]; name: str; intro: str = ""; content: str = ""`.
+      - `class BookModule(BaseModel): type: Literal["book"]; name: str; intro: str = ""; chapters: list[BookChapterSchema] = []`.
+      - `class QuizModule(BaseModel): type: Literal["quiz"]; name: str; intro: str = ""; question_ids: list[int] = []; xmlcontent: str = ""; maxgrade: float = Field(10.0, gt=0)` + `@model_validator(mode="after")`: ровно один из `question_ids`/`xmlcontent` может быть задан (иначе `ValueError`).
+      - `CourseModule = Annotated[Union[LabelModule, PageModule, BookModule, QuizModule], Field(discriminator="type")]`.
+      - `class CourseSectionSchema(BaseModel): sectionnum: int = -1; name: str = ""; summary: str = ""; visible: int = Field(1, ge=0, le=1); modules: list[CourseModule] = []`.
+      - `class CourseSchema(BaseModel): shortname: str; fullname: str; summary: str = ""; sections: list[CourseSectionSchema] = []`.
+      - `def course_summary_html(schema: CourseSchema) -> str` (markdown_to_html поля summary); `def section_to_payload(section: CourseSectionSchema) -> dict` — сериализация для `populate_course` с конвертацией `summary/intro/content/главы` через `markdown_to_html`; quiz-модуль отдаёт `questionids`/`xmlcontent` как есть (xmlcontent импортируется на Шаге 7).
+  - **Проверка:** `cd mcp-server && uv lock && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 6:** Интеграционные PHPUnit-тесты для обоих WS.
-  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php`
-  - **Контракт:**
-    - Добавить `use local_mcp\external\get_course_structure; use local_mcp\external\get_module_content;` и `#[CoversClass(...)]` для обоих (класс `content_helper` в том же `namespace local_mcp`, вызывается без `use`).
-    - Хелпер создания файла-ресурса: `$fs = get_file_storage(); $itemid = file_get_unused_draft_itemid(); $fs->create_file_from_string(['contextid'=>\context_user::instance($USER->id)->id,'component'=>'user','filearea'=>'draft','itemid'=>$itemid,'filepath'=>'/','filename'=>'notes.txt'], 'hello world'); $res = $this->getDataGenerator()->create_module('resource', ['course'=>$course->id, 'files'=>$itemid]);`
-    - `test_get_course_structure_basic()`: курс + `create_module('page', ['content'=>'<p>P</p>', 'contentformat'=>FORMAT_HTML])` + `create_module('label', ['intro'=>'L'])`; `execute((int)$course->id)` → `clean_returnvalue`; assert `success`, `fullname`, секции непустые, найден page-модуль `supported=true` и `char_count_estimate>0`.
-    - `test_get_course_structure_hides_unavailable()`: студент (`create_and_enrol($course,'student')`), модуль `visible=0` и `visible=1`; assert скрытый модуль отсутствует, видимый присутствует.
-    - `test_get_module_content_page_book_label()`: page (`<p>Page text</p>`), book + `$DB->insert_record('book_chapters', ['bookid'=>$book->id,'pagenum'=>1,'subchapter'=>0,'title'=>'Ch1','content'=>'<p>Body</p>','contentformat'=>FORMAT_HTML,'hidden'=>0,'timecreated'=>time(),'timemodified'=>time()])`, label; `execute($courseid, [$cmids])` → assert `content` содержит `Page text`, `Ch1`, `Body`, `L`; `format` markdown.
-    - `test_get_module_content_resource_txt()`: `.txt`-ресурс → `content === 'hello world'`.
-    - `test_get_module_content_resource_docx()`: собрать minimal `.docx` через `ZipArchive` (tmp-файл, внутри `word/document.xml` с `<w:p><w:t>DocxText</w:t></w:p>`), `create_file_from_pathname(...)`, ресурс; assert `content` содержит `DocxText`.
-    - `test_get_module_content_resource_pdf()`: PDF-ресурс-заглушка (`create_file_from_string(..., '%PDF-1.4')`); `execute`; извлечь `warnings` модуля; контент строго пустой, warning ровно один; **ветвление:** если `content_helper::is_pdftotext_available()` → ожидать один из `pdftotextfailed` / `pdfempty` (заглушка не является валидным PDF, поэтому падение извлечения — норма; `pdfempty` остаётся валидным исходом для PDF без текстового слоя), иначе → строго `pdftotextmissing`. Так тест зелёный и до, и после сборки образа с poppler-utils (шаг 5).
-    - `test_get_module_content_unknown_cmid()`: `execute($courseid, [999999])` → `success=true`, модуль с warning `cmnotfound`.
-    - `test_new_warning_codes_alphanumeric()`: собрать все `warningcode` из обоих WS и проверить `/^[a-zA-Z0-9]+$/`.
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
-
-- [x] **Шаг 7:** Методы `get_course_structure` и `get_module_content` в `MoodleClient` + типы.
+- [ ] **Шаг 6:** Клиентские методы MoodleClient (find/ensure/populate) с таймаутом 120 с.
+  - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py`
   - **Контракт:**
-    - `WS_FUNCTION_GET_STRUCTURE = "local_mcp_get_course_structure"`; `WS_FUNCTION_GET_CONTENT = "local_mcp_get_module_content"`.
-    - TypedDict'ы: `ModuleMeta` (`cmid:int, modname:str, name:str, visible:bool, uservisible:bool, supported:bool, char_count_estimate:int`); `Section` (`sectionid:int, section:int, name:str, summary:str, visible:bool, available:bool, modules:list[ModuleMeta]`); `CourseStructureResult` (`success:Literal[True], courseid:int, fullname:str, shortname:str, idnumber:str, sections:list[Section], warnings:NotRequired[list[object]]`); `ModuleContent` (`cmid:int, modname:str, name:str, content:str, format:str, truncated:bool, warnings:NotRequired[list[object]]`); `ModuleContentResult` (`success:Literal[True], courseid:int, modules:list[ModuleContent], warnings:NotRequired[list[object]]`).
-    - `def get_course_structure(self, courseid: int) -> CourseStructureResult:` → `payload = {"courseid": courseid}` → `self._post_ws(WS_FUNCTION_GET_STRUCTURE, payload, failure_detail="Чтение структуры курса не выполнено")`.
-    - `def get_module_content(self, courseid: int, cmids: list[int]) -> ModuleContentResult:` → `payload = {"courseid": courseid}` + `for idx, cmid in enumerate(cmids): payload[f"cmids[{idx}]"] = cmid` → `self._post_ws(WS_FUNCTION_GET_CONTENT, payload, failure_detail="Чтение материалов курса не выполнено")`.
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (существующие тесты зелёные).
-
-- [x] **Шаг 8:** MCP-инструменты `list_course_materials` и `get_course_materials` + обрезка `max_chars`.
-  - **Файлы:** `mcp-server/src/moodle_mcp/server.py`
-  - **Контракт:**
-    - Импорты из `moodle_client`: `CourseStructureResult`, `ModuleContent` (для аннотаций результатов инструментов; `ModuleContentResult` не нужен — клиент возвращает dict, и ругался бы ruff F401).
-    - `DEFAULT_MAX_CHARS = 60000`; `TRUNCATION_MARKER = "\n\n[TRUNCATED: показано {shown} из {total} символов. Оставшиеся cm_ids: {cmids} — запросите их отдельным батчем через get_course_materials(courseid, cmids=[...]).]"`.
-    - `class CourseMaterialsResult(TypedDict): success:Literal[True]; courseid:int; materials:str; total_chars:int; returned_chars:int; truncated:bool; omitted_cmids:list[int]; modules:list[ModuleContent]; warnings:NotRequired[list[object]]`.
-    - `def _build_materials_text(modules: list[ModuleContent], max_chars: int) -> tuple[str, bool, list[int]]:` — итеративно конкатенирует блоки `"\n\n## [{modname}] {name} (cmid={cmid})\n" + content.strip()`; при превышении `max_chars` останавливается, помечает текущий и все последующие в `omitted_cmids`, возвращает `(text_with_marker, True, omitted_cmids)`; иначе `(text, False, [])`. `total_chars` = сумма длин всех блоков.
-    - `def _list_course_materials_impl(settings, courseid, *, moodle_transport=None) -> CourseStructureResult | ToolFailure:` — `int(courseid)` (ошибка → `_failure`), `validate_config()`, `with build_client(...) as client: data = client.get_course_structure(courseid)`; маппинг `MoodleApiError` → `ToolFailure`; `data["success"] = True`.
-    - `def _get_course_materials_impl(settings, courseid, cmids, max_chars=DEFAULT_MAX_CHARS, *, moodle_transport=None) -> CourseMaterialsResult | ToolFailure:` — `int(courseid)`; нормализация `cmids` до `list[int]` (не-int → `_failure`); `int(max_chars)` с проверкой `> 0`; `validate_config()`; `client.get_module_content(courseid, cmids)`; `_build_materials_text(data["modules"], max_chars)`; вернуть словарь `{success:True, courseid, materials, total_chars, returned_chars, truncated, omitted_cmids, modules: data["modules"], warnings: data.get("warnings", [])}`.
-    - `@mcp.tool() def list_course_materials(courseid: int) -> CourseStructureResult | ToolFailure:` → `_list_course_materials_impl(Settings(), courseid)`.
-    - `@mcp.tool() def get_course_materials(courseid: int, cmids: list[int], max_chars: int = 60000) -> CourseMaterialsResult | ToolFailure:` → `_get_course_materials_impl(Settings(), courseid, cmids, max_chars)`.
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run python -c 'import asyncio; from moodle_mcp.server import mcp; print(sorted(t.name for t in asyncio.run(mcp.list_tools())))'` → 6 инструментов.
-
-- [x] **Шаг 9:** pytest-тесты для двух новых инструментов + обрезки.
-  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py`
-  - **Контракт (MockTransport, без сети):**
-    - `test_list_course_materials_success`: handler проверяет `wsfunction == "local_mcp_get_course_structure"`, `courseid == "2"`; возвращает `{"success": True, "courseid": 2, "fullname": "Курс", "shortname": "K", "idnumber": "", "sections": [{"sectionid":1,"section":1,"name":"S1","summary":"","visible":True,"available":True,"modules":[{"cmid":10,"modname":"page","name":"P","visible":True,"uservisible":True,"supported":True,"char_count_estimate":12}]}]}`; assert `success` и `sections[0]["modules"][0]["cmid"] == 10`.
-    - `test_list_course_materials_invalid_courseid`: не-int → `ToolFailure`.
-    - `test_get_course_materials_success`: handler проверяет `wsfunction == "local_mcp_get_module_content"`, `courseid`, `cmids[0]`, `cmids[1]`; возвращает 2 модуля; assert `materials` содержит `## ` и `cmid=`, `truncated is False`, `omitted_cmids == []`.
-    - `test_get_course_materials_truncation`: 2 модуля с длинным контентом, `max_chars=50` → assert `truncated is True`, `omitted_cmids` непуст, `[TRUNCATED` в `materials`, `total_chars > returned_chars`.
-    - `test_get_course_materials_non_int_cmid` и `test_get_course_materials_invalid_max_chars` (<=0): `ToolFailure` без сети.
-    - `test_server_registers_four_tools` → переименовать в `test_server_registers_six_tools`, ожидаемый список `["create_quiz","generate_quiz_xml","get_course_materials","import_quiz_xml","list_course_materials","validate_quiz_xml"]`.
+    - Новые константы: `WS_FUNCTION_FIND_CATEGORY = "local_mcp_find_or_create_category"`, `WS_FUNCTION_ENSURE_COURSE = "local_mcp_ensure_course"`, `WS_FUNCTION_POPULATE_COURSE = "local_mcp_populate_course"`.
+    - `MoodleClient.__init__(self, settings=None, transport=None, timeout: float = 60.0)` — `kwargs["timeout"] = timeout`; `build_client(settings=None, transport=None, timeout: float = 60.0)` пробрасывает `timeout`.
+    - `_post_ws(self, wsfunction, payload, *, failure_detail, timeout: float | None = None)` — при `timeout is not None` передать `timeout=timeout` в `self._client.post(...)`.
+    - TypedDict: `FindCategoryResult {success, categoryid, created, warnings}`, `EnsureCourseResult {success, courseid, created, visible, warnings}`, `PopulateCourseResult {success, courseid, sectionsprocessed, modulescreated, modulesdeleted, warnings}`.
+    - Методы (все через `self._post_ws(...)`):
+      - `find_or_create_category(self, name: str, parentname: str = "") -> FindCategoryResult`.
+      - `ensure_course(self, shortname: str, fullname: str, categoryid: int, summary: str = "", visible: int = 0) -> EnsureCourseResult`.
+      - `populate_course(self, courseid: int, sections: list[dict], mode: str = "replace") -> PopulateCourseResult` — сериализация вложенных списков индексным синтаксисом (`sections[{i}][modules][{j}][chapters][{k}][title]`, `sections[{i}][modules][{j}][questionids][{k}]`), вызов `self._post_ws(..., timeout=120.0)`.
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 10:** Актуализация документации и `.clinerules`.
-  - **Файлы:** `README.md`, `docs/ARCHITECTURE.md`, `AGENTS.md`, `mcp-server/AGENTS.md`, `.clinerules/moodle-api-notes.md`
-  - **Контракт (что отразить):**
-    - Новые WS `local_mcp_get_course_structure` / `local_mcp_get_module_content` (тип `read`, `capabilities => moodle/course:view`) и MCP-инструменты `list_course_materials` / `get_course_materials`.
-    - Каноническая схема курса `course -> sections[] -> modules[]` (поля `sectionid/section/name/summary/visible/available` и `cmid/modname/name/visible/uservisible/supported/char_count_estimate`), её симметричность для будущего создания курсов.
-    - Двухэтапное чтение (A — структура, B — батч-контент) и поддерживаемые модули/форматы (`page`, `book`, `label`, `resource`: `.txt/.md/.html/.docx/.pdf`), лимит файла 15 МБ.
-    - Требование `poppler-utils` (`pdftotext`) и установка через `Dockerfile` (шаг 5).
-    - Бюджет контекста `65536 токенов` → `max_chars = 60000` и маркер `[TRUNCATED: ...]`.
-    - Кросс-БД правила: только DML API, `get_fast_modinfo()`, сортировка в PHP по числовым ключам, `html_to_text()` вместо ручной очистки, `ZipArchive`+`DOMDocument` для `.docx`, `stored_file::copy_content_to_temp()` для файлов; прогон `upgrade.php` + `phpunit init` при изменении `version.php`/`db/services.php`.
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`; визуальная сверка markdown (линтера markdown в проекте нет).
+- [ ] **Шаг 7:** MCP-инструмент `build_or_update_course` + тесты (конвертация, валидация, оркестрация).
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/server.py`, `mcp-server/tests/test_moodle_mcp.py`
+  - **Контракт:**
+    - В `server.py`: `from moodle_mcp.course_schema import CourseSchema, markdown_to_html, section_to_payload` + `from pydantic import ValidationError`.
+    - `class BuildCourseResult(TypedDict): success: Literal[True]; courseid: int; categoryid: int; created: bool; sectionsprocessed: int; modulescreated: int; modulesdeleted: int; warnings: NotRequired[list[object]]`.
+    - `_build_or_update_course_impl(settings, shortname, fullname, category_name, schema: CourseSchema, mode="replace", visible_on_create=0, *, moodle_transport=None) -> BuildCourseResult | ToolFailure`:
+      1. Проверить непустые `shortname/fullname/category_name`; `mode in ("replace","append")`.
+      2. `with build_client(settings, transport=moodle_transport, timeout=120.0) as client:` (клиент с таймаутом 120 с).
+      3. `category = client.find_or_create_category(category_name)` → `categoryid`.
+      4. `course = client.ensure_course(shortname, fullname, categoryid, markdown_to_html(schema.summary), visible_on_create)` → `courseid`.
+      5. Для каждого quiz-модуля с `xmlcontent`: `client.import_quiz_xml(courseid, xmlcontent, categoryname=f"{fullname[:80]}/Quiz {i+1}")` → подставить `question_ids`; пусто и `question_ids` и `xmlcontent` → warning.
+      6. `sections_payload = [section_to_payload(s) for s in schema.sections]`; `client.populate_course(courseid, sections_payload, mode)`.
+      7. Вернуть сводку `{success, courseid, categoryid, created, sectionsprocessed, modulescreated, modulesdeleted, warnings}`.
+    - `@mcp.tool()` `build_or_update_course(shortname, fullname, category_name, schema: dict, mode="replace", visible_on_create=0)` — `CourseSchema.model_validate(schema)` с перехватом `ValidationError` → `ToolFailure`.
+    - Тесты в `test_moodle_mcp.py`:
+      1. `markdown_to_html`: жирный/список → теги; `<script>` и `onclick` вырезаются (nh3).
+      2. Валидация `CourseSchema`: валидная схема парсится; невалидные (пустой `shortname`, `subchapter=2`, `type="forum"`, quiz с `question_ids`+`xmlcontent` одновременно) → `ValidationError`.
+      3. Оркестрация `_build_or_update_course_impl` с `httpx.MockTransport`, отвечающим по `wsfunction` на 4 вызова в порядке `local_mcp_find_or_create_category` → `local_mcp_ensure_course` → **`local_mcp_import_xml`** → `local_mcp_populate_course`; проверка полей формы (`sections[0][modules][0][chapters][0][title]`, `questionids[...]`) и итоговых счётчиков.
+      4. Переименовать `test_server_registers_six_tools` → `test_server_registers_seven_tools`, в список добавить `build_or_update_course` (sorted: `build_or_update_course`, `create_quiz`, `generate_quiz_xml`, `get_course_materials`, `import_quiz_xml`, `list_course_materials`, `validate_quiz_xml`).
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-## Ключевые trade-offs
-- Секция 0 («Общее») теперь **включается** в `get_course_structure`: модули часто создаются там, и раньше они терялись из дерева (`section=0` присутствует в контракте `execute_returns()`).
-- Доступ к чтению даёт либо capability `moodle/course:view`, либо **зачисление** (`is_enrolled()`): `moodle/course:view` = «View courses without participation», поэтому у студентов её нет, и прежняя проверка только через `require_capability()` давала им `structureerroraccessdenied`.
-- Обрезка контента выполняется только в Python (`max_chars=60000`): PHP отдаёт полный очищенный текст выбранных `cmids`, а LLM сам выбирает модули по `char_count_estimate` из шага A.
-- `char_count_estimate` для `resource` = `filesize` (без разбора `.docx/.pdf` на этапе структуры — дёшево).
-- Проверка видимости: `$cm->uservisible` + точечный `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info()`), т.к. у `label` её нет.
-- `.docx` парсится без composer-зависимостей (`ZipArchive` + `DOMDocument`); `.pdf` — через системный `pdftotext` с `escapeshellarg` и корректным предупреждением при отсутствии бинарника/сканах; файлы крупнее 15 МБ не извлекаются (warning `filetoolarge`).
 
-## Риски
-- ~~Имя метода `stored_file::copy_content_to_temp()`~~ — сверено с ядром Moodle (`lib/filestorage/stored_file.php`), метод существует; риск снят.
-- `create_module('resource', ['files' => $draftitemid])` — стандартный паттерн генератора `mod_resource`, но при расхождении использовать прямой `create_file_from_string` в контексте модуля.
-- Сборка образа на шаге 5 требует сетевого доступа для `apt-get`; PDF happy-path в PHPUnit намеренно ветвится по `is_pdftotext_available()` и зелёный в обоих случаях.
+
+
+
