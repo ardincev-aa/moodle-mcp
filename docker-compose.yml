@@ -1,6 +1,8 @@
 services:
   moodle:
-    image: moodlehq/moodle-php-apache:8.3
+    build:
+      context: ./moodle-code
+      dockerfile: Dockerfile
     ports:
       - "8080:80"
     volumes:

@@ -66,12 +66,12 @@
     - `version.php`: `$plugin->version = 2026121005;`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` затем `... php admin/cli/purge_caches.php` затем `... php public/admin/tool/phpunit/cli/init.php`.
 
-- [ ] **Шаг 5:** Установка `poppler-utils` (`pdftotext`) в образ Moodle.
+- [x] **Шаг 5:** Установка `poppler-utils` (`pdftotext`) в образ Moodle.
   - **Файлы:** `moodle-code/Dockerfile` (новый), `docker-compose.yml`
   - **Контракт:**
-    - `Dockerfile`: `FROM moodlehq/moodle-php-apache:8.3` + `USER root` + `RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*` + `USER www-data`.
+    - `Dockerfile`: ровно 3 строки — `FROM moodlehq/moodle-php-apache:8.3`, `RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*`. Без `USER`-директив и wrapper'ов: базовый entrypoint образа сам работает от root, настраивает PHP и понижает права до www-data перед стартом Apache.
     - `docker-compose.yml`: в сервисе `moodle` заменить `image: moodlehq/moodle-php-apache:8.3` на `build: { context: ./moodle-code, dockerfile: Dockerfile }` (volumes/ports/command/environment оставить без изменений).
-  - **Проверка:** `docker compose build moodle` затем `docker compose up -d moodle` затем `docker compose exec -T -w /var/www/moodle moodle sh -c 'which pdftotext'` (должен вывести путь).
+  - **Проверка:** `docker compose build moodle` затем `docker compose up -d moodle` затем `docker compose exec -T -w /var/www/moodle moodle which pdftotext` → `/usr/bin/pdftotext`.
 
 - [ ] **Шаг 6:** Интеграционные PHPUnit-тесты для обоих WS.
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php`
