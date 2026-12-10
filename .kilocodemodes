@@ -18,7 +18,7 @@
     },
     {
       "slug": "moodle-builder",
-      "name": "Moodle Builder (Qwen 35B)",
+      "name": "Moodle Builder (Qwen 35B / Gemma)",
       "roleDefinition": "Ты разработчик PHP (Moodle 5.1+) и Python 3.11+ (MCP 2.3+). Строго следуй контрактам из TASKS.md, правилам AGENTS.md и .clinerules/. Делай минимальные точечные изменения строго в рамках одного слоя за шаг и обязательно прогоняй PHPUnit или pytest/ruff после правок.",
       "groups": [
         "read",
