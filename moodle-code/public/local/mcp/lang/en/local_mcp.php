@@ -48,4 +48,11 @@ $string['contentwarning_unsupportedfile'] = 'The resource file type is not suppo
 $string['contentwarning_filemissing'] = 'The resource file could not be read from the file storage.';
 $string['contentwarning_pdftotextfailed'] = 'PDF text extraction failed with a non-zero exit code of pdftotext.';
 
+// Course category web service error strings (find_or_create_category).
+$string['categoryerror_emptyname'] = 'The category name cannot be empty.';
+$string['categoryerror_parentnotfound'] = 'A parent category with the specified exact name was not found.';
+$string['categoryerror_createfailed'] = 'The course category could not be created. Check the server logs for details.';
+$string['categoryerror_db'] = 'A database error occurred while working with categories. Check the server logs for details.';
+$string['categoryerror_accessdenied'] = 'You do not have permission to manage course categories.';
+
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
