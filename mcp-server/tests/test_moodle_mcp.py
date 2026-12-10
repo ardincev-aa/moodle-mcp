@@ -997,3 +997,88 @@ def test_server_registers_seven_tools() -> None:
         "list_course_materials",
         "validate_quiz_xml",
     ]
+
+
+def _input_schema(tool: object) -> dict[str, object]:
+    """JSON Schema входных параметров Tool (совместимо с input_schema / inputSchema)."""
+    raw = getattr(tool, "input_schema", None)
+    if raw is None:
+        raw = getattr(tool, "inputSchema", None)
+    assert isinstance(raw, dict)
+    return raw
+
+
+def test_build_or_update_course_tool_jsonschema_exposes_course_schema() -> None:
+    """Параметр schema объявлен как CourseSchema — вложенные поля видны внешнему LLM."""
+    result = asyncio.run(mcp.list_tools())
+    tools = result if isinstance(result, list) else getattr(result, "tools", [])
+    tool = next(t for t in tools if t.name == "build_or_update_course")
+    schema = _input_schema(tool)
+
+    defs = schema["$defs"]
+    props = schema["properties"]
+    assert isinstance(defs, dict) and isinstance(props, dict)
+    # Голый dict давал {type: object, additionalProperties: true}; теперь — $ref на модель.
+    assert props["schema"] == {"$ref": "#/$defs/CourseSchema"}
+
+    course = defs["CourseSchema"]
+    assert course["properties"]["sections"]["items"] == {
+        "$ref": "#/$defs/CourseSectionSchema"
+    }
+
+    section = defs["CourseSectionSchema"]
+    # Поля секции (sectionnum, name) описаны явно, а не «спрятаны» в голом object.
+    assert "sectionnum" in section["properties"]
+    assert "name" in section["properties"]
+
+    module_items = section["properties"]["modules"]["items"]
+    # Типы модулей (label/page/book/quiz) — discriminated union по полю type.
+    assert "oneOf" in module_items
+    assert module_items["discriminator"]["propertyName"] == "type"
+    assert {"BookModule", "LabelModule", "PageModule", "QuizModule"} <= set(defs)
+
+    # Глава книги (book chapter) описывает subchapter (0 — глава, 1 — подглава).
+    assert defs["BookModule"]["properties"]["chapters"]["items"] == {
+        "$ref": "#/$defs/BookChapterSchema"
+    }
+    assert "subchapter" in defs["BookChapterSchema"]["properties"]
+
+
+def test_build_or_update_course_tool_accepts_dict_and_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Инструмент принимает и dict, и CourseSchema; до impl схема доходит валидированной."""
+    captured: list[CourseSchema] = []
+
+    def fake_impl(
+        settings: Settings,
+        shortname: str,
+        fullname: str,
+        category_name: str,
+        schema: CourseSchema,
+        **kwargs: object,
+    ) -> dict[str, object]:
+        captured.append(schema)
+        return {
+            "success": True,
+            "courseid": 1,
+            "categoryid": 2,
+            "created": True,
+            "sectionsprocessed": 0,
+            "modulescreated": 0,
+            "modulesdeleted": 0,
+        }
+
+    monkeypatch.setattr("moodle_mcp.server._build_or_update_course_impl", fake_impl)
+
+    payload = {"shortname": "c-1", "fullname": "Курс", "sections": [{"sectionnum": 0}]}
+
+    from_dict = build_or_update_course("c-1", "Курс", "Категория", payload)
+    from_model = build_or_update_course(
+        "c-1", "Курс", "Категория", CourseSchema.model_validate(payload)
+    )
+
+    assert from_dict["success"] is True
+    assert from_model["success"] is True
+    assert len(captured) == 2
+    assert all(isinstance(item, CourseSchema) for item in captured)

@@ -877,7 +877,7 @@ def build_or_update_course(
     shortname: str,
     fullname: str,
     category_name: str,
-    schema: dict[str, object],
+    schema: CourseSchema,
     mode: Literal["replace", "append"] = "replace",
     visible_on_create: Literal[0, 1] = 0,
 ) -> BuildCourseResult | ToolFailure:
@@ -889,25 +889,30 @@ def build_or_update_course(
     @param shortname уникальный короткий идентификатор курса;
     @param fullname полное название курса;
     @param category_name имя категории (родительской категории в Moodle 4.x нет);
-    @param schema словарь CourseSchema: shortname, fullname, summary, sections[] с
+    @param schema схема CourseSchema: shortname, fullname, summary, sections[] с
         modules (label/page/book/quiz); quiz принимает question_ids из банка или
-        inline xmlcontent (Moodle XML с корневым тегом <quiz>);
+        inline xmlcontent (Moodle XML с корневым тегом <quiz>).
+        Подсказки: sectionnum=-1 — создать секцию автоматически; у главы книги
+        (book chapter) subchapter=1 — вложенная подглава, 0 — глава верхнего уровня;
     @param mode replace — пересоздать модули целевых секций, append — добавить;
     @param visible_on_create видимость курса при создании (0 — скрыт, 1 — виден);
     @return сводка BuildCourseResult либо ToolFailure {"success": False, "error"}.
     """
-    try:
-        parsed = CourseSchema.model_validate(schema)
-    except ValidationError as exc:
-        details = "; ".join(
-            f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
-            for err in exc.errors()
-        )
-        return _failure(f"Схема CourseSchema некорректна. {details}")
+    # Совместимость со словарём: MCP-клиент получает CourseSchema по JSON Schema,
+    # но прямой вызов (тесты/скрипты) может передать dict — валидируем его здесь.
+    if isinstance(schema, dict):
+        try:
+            schema = CourseSchema.model_validate(schema)
+        except ValidationError as exc:
+            details = "; ".join(
+                f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
+                for err in exc.errors()
+            )
+            return _failure(f"Схема CourseSchema некорректна. {details}")
 
     settings = Settings()  # pydantic BaseSettings читает MOODLE_URL/MOODLE_TOKEN из .env
     return _build_or_update_course_impl(
-        settings, shortname, fullname, category_name, parsed, mode=mode,
+        settings, shortname, fullname, category_name, schema, mode=mode,
         visible_on_create=visible_on_create,
     )
 
