@@ -1,68 +1,128 @@
-# Текущий план: Поддержка чтения mod_quiz в get_module_content (Issue #3)
+# Текущий план: Удаление пустых секций курса (Issue #4)
 
-Задача: в `local_mcp_get_module_content` (и, значит, в Python-инструменте `get_course_materials`)
-добавить чтение модулей `mod_quiz` — структура теста и вопросы из Moodle API, без прямого SQL по
-таблицам `mdl_question*`.
+Задача: добавить WS ``local_mcp_delete_empty_sections`` (удаление пустых секций,
+кроме секции 0) и прокинуть его в MCP-сервер двумя путями: отдельный инструмент
+``cleanup_empty_sections`` и флаг ``remove_empty_sections`` в ``build_or_update_course``.
 
-Декомпозиция на 5 атомарных шагов, каждый — строго один слой и 1 файл.
-Шаг 1 — `[CLOUD]` (файл 457 строк + структурная фича + интеграция с ядром `quiz_settings`/`question_bank`);
-шаги 2–5 — `local`.
+Пустая секция = нет ни одного cm в ``modinfo->sections[sectionnum]`` И
+``trim(strip_tags(summary)) === ''``. Секция 0 (General) никогда не удаляется.
+Обход строго по убыванию номера секции.
 
-- [x] **Шаг 1:** Серверное чтение теста: capability-gate + `case 'quiz'` + хелперы `read_quiz()`/`format_question()`.
+Декомпозиция на 8 атомарных шагов, каждый — строго один слой.
+Шаги 6–7 — `[CLOUD]` (файл `server.py` > 400 строк + структурная вставка инструмента
+и интеграция в оркестратор); остальные шаги — `local`.
+
+## PHP
+
+- [ ] **Шаг 1:** Новый WS-класс `delete_empty_sections` + lang-строки.
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_module_content.php` (457 строк)
-  - **Точка правки:** `get_module_content::execute()` — вставка `case 'quiz':` перед `default:` (строки 245–253); новые методы после `read_book_chapters()` (~строка 382)
-  - **Строк изменяется:** ~130 (≤150)
-  - **Модель:** [CLOUD]
-  - **Риск:** high
-  - **Контракт:**
-    - В `case 'quiz':` до чтения проверять право видеть вопросы: `has_capability('mod/quiz:viewreports', $cm->context) || has_capability('moodle/question:viewall', $context) || has_capability('moodle/question:useall', $context)`; при отсутствии — warning `accessdenied` (переиспользует существующую строку `contentwarning_accessdenied`), контент пустой, `break`.
-    - `read_quiz(\core_course\cm_info $cm): array{0:string,1:string}` → `\mod_quiz\quiz_settings::create((int)$cm->instance)->get_structure()->get_slots()`; для каждого слота с `questionid > 0` — `\question_bank::load_question((int)$slot->questionid)` в `try/catch` (битый/missing вопрос → `continue`, не роняет батч); пустой/незагружаемый тест → `['', 'markdown']`.
-    - `format_question(\question_definition $question, int $number, float $maxmark): string` → Markdown-блок: номер, `$question->qtype->name()`, `$question->name`, очищенный `$question->questiontext` (через `content_helper::html_to_clean_text()`), варианты `$question->options->answers[]` с `[✓]` при `fraction > 0` и баллами (`format_float(..., 2, false, true)`).
-    - Формат результата `markdown`; warning-коды строго alphanumeric (без `_`).
-  - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
-
-- [x] **Шаг 2:** Пометить quiz как поддерживаемый в фазе структуры (end-to-end).
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (398 строк)
-  - **Точка правки:** `get_course_structure::evaluate_module_content_support()`, вставка `case 'quiz':` перед `default:` (строки 327–329)
-  - **Строк изменяется:** ~15 (≤150)
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:** `case 'quiz':` → в `try/catch`: `$slots = \mod_quiz\quiz_settings::create((int)$cm->instance)->get_structure()->get_slots(); return [true, (int)(count($slots) * 200)];`; при исключении — `[true, 0]`. Без чтения тяжёлых тел (только число слотов).
-  - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
-
-- [x] **Шаг 3:** PHPUnit-тесты чтения quiz (admin читает вопросы; студент получает `accessdenied`).
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (1817 строк; append-only, под `/split-file` не подпадает)
-  - **Точка правки:** добавление тест-методов в конец класса `external_test` (после существующих тестов `get_module_content`, ~строка 830)
-  - **Строк изменяется:** ~110 (≤150)
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/delete_empty_sections.php` (новый, ~210 строк); `moodle-code/public/local/mcp/lang/en/local_mcp.php` (+3 строки)
+  - **Точка правки:** новый файл целиком; lang — перед `privacy:metadata`.
+  - **Строк изменяется:** ~210 (новый файл ≤250)
   - **Модель:** local
   - **Риск:** medium
-  - **Контракт:** сетап через `getDataGenerator()->create_module('quiz', ['course' => $course->id])`, `get_plugin_generator('core_question')` → `create_question_category(['contextid' => \context_module::instance($quiz->cmid)->id])` → `create_question('multichoice', ...)` → `quiz_add_quiz_question($qid, $quiz)`. Тесты: (1) admin → `success=true`, `format=markdown`, контент содержит имя вопроса, текст, `multichoice`, `[✓]`; (2) студент (`enrol_user(..., 'student')` + `setUser()`) → warning `accessdenied`, контент пустой.
-  - **Зависимости:** шаг 1
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
+  - **Контракт:**
+    - Класс `local_mcp\external\delete_empty_sections extends external_api`.
+    - `execute_parameters()`: `courseid` (PARAM_INT), `dryrun` (PARAM_BOOL, VALUE_DEFAULT, false).
+    - `execute_returns()`: `success` (PARAM_BOOL), `courseid` (PARAM_INT), `deletedcount` (PARAM_INT), `sections` (external_multiple_structure из `section` PARAM_INT + `name` PARAM_TEXT), `warnings` (external_warnings).
+    - `execute(int $courseid, bool $dryrun = false): array`:
+      1) `validate_parameters`; `get_course($courseid)` в try/catch → `failure('deletedb'|'deletecourseinvalid', ...)`.
+      2) `require_once($CFG->dirroot . '/course/lib.php')`; `$context = \context_course::instance($courseid)`; `self::validate_context($context)`; `require_capability('moodle/course:update', $context)`.
+      3) `$modinfo = get_fast_modinfo($course)`; `$sectionmodules = $modinfo->get_sections()`; `$sections = $modinfo->get_section_info_all()`.
+      4) Сортировка по `->section` DESC (usort `<=>` в PHP).
+      5) Для каждой секции с `section > 0`: пустая если `empty($sectionmodules[$sectionnum])` И `trim(strip_tags((string)$section->summary)) === ''`.
+      6) `dryrun=true` → только фиксировать кандидата в `sections[]`, `deletedcount` не инкрементировать.
+      7) `dryrun=false` → `course_delete_section($course, $section, false)` в try/catch; `=== false` или `\Throwable` → warning `deletesectionfailed` (alphanumeric) + `error_log`, вызов не ронять; успех → `deletedcount++` + запись в `sections[]`.
+      8) `name` из `$section->name`, при пустом — `get_section_name($course, $section)`.
+    - warning-коды: `deletecourseinvalid`, `deletedb`, `deletesectionfailed` (без `_`).
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [x] **Шаг 4:** Обновить docstring `get_course_materials` (указать поддержку `quiz`).
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1050 строк)
-  - **Точка правки:** `get_course_materials()`, docstring (строка ~889: перечень типов `(page, book, label, resource)` → `(page, book, label, resource, quiz)`)
-  - **Строк изменяется:** ~2 (≤150)
+- [ ] **Шаг 2:** Регистрация WS + bump версии.
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/db/services.php`; `moodle-code/public/local/mcp/version.php`
+  - **Точка правки:** запись `'local_mcp_delete_empty_sections'` в `$functions` (после `local_mcp_populate_course`) и в `$services['mcp']['functions']`; `version.php:10` bump.
+  - **Строк изменяется:** ~10
   - **Модель:** local
   - **Риск:** low
-  - **Контракт:** без изменения сигнатуры инструмента и логики `_get_course_materials_impl` (она модуль-агностична).
+  - **Контракт:** `classname => \local_mcp\external\delete_empty_sections::class`, `type => 'write'`, `capabilities => ''` (capability проверяется в `execute()` через `require_capability`), `ajax => false`. `$plugin->version = 2026121105;`.
+  - **Зависимости:** шаг 1
+  - **Проверка:** `php -l` + `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` + `purge_caches.php` + `php public/admin/tool/phpunit/cli/init.php`
+
+- [ ] **Шаг 3:** PHPUnit-тесты `delete_empty_sections`.
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (1930 строк; append-only)
+  - **Точка правки:** импорт `delete_empty_sections` (алфавитно после `create_quiz`), `#[CoversClass]` после `populate_course`, тест-методы в конец класса.
+  - **Строк изменяется:** ~140 (≤150)
+  - **Модель:** local
+  - **Риск:** medium
+  - **Контракт:** сетап `course_create_sections($course->id, 3)` + пустая секция с пустым summary (оставить без имени/сводки); тесты:
+    (1) admin → `deletedcount` корректный, `sections[]` содержит удалённые номера/имена, записи реально исчезли из `course_sections`;
+    (2) `dryrun=true` → `deletedcount=0`, `sections[]` непуст, секции остались;
+    (3) непустая секция (с модулем `label`) не удаляется; (4) секция 0 не удаляется;
+    (5) пользователь без `moodle/course:update` → `\required_capability_exception` (`$this->expectException`).
+    Вызовы оборачивать `external_api::clean_returnvalue(delete_empty_sections::execute_returns(), ...)`.
+  - **Зависимости:** шаг 2
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
+
+## Python
+
+- [ ] **Шаг 4:** Поле `remove_empty_sections` в `CourseSchema`.
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (196 строк)
+  - **Точка правки:** `CourseSchema` (строки 104–119) — после `sections`.
+  - **Строк изменяется:** ~2
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:** `remove_empty_sections: bool = False`.
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 5:** Тест контракта docstring `get_course_materials`.
+- [ ] **Шаг 5:** Клиент `delete_empty_sections()` в `moodle_client.py`.
   - **Слой:** Python
-  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (1434 строки; append-only)
-  - **Точка правки:** добавление теста в секцию `# === get_course_materials` (~строка 560)
-  - **Строк изменяется:** ~15 (≤150)
+  - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (652 строки)
+  - **Точка правки:** константа `WS_FUNCTION_DELETE_EMPTY_SECTIONS = "local_mcp_delete_empty_sections"` (после строки 26); TypedDict `DeleteEmptySectionsSection`/`DeleteEmptySectionsResult` (после `PopulateCourseResult`, ~228); метод `delete_empty_sections()` (после `populate_course`, ~578).
+  - **Строк изменяется:** ~55 (≤150)
   - **Модель:** local
   - **Риск:** low
-  - **Контракт:** `test_get_course_materials_docstring_mentions_quiz` — импортировать публичный инструмент `get_course_materials` из `moodle_mcp.server` и проверить `"quiz" in get_course_materials.__doc__`.
-  - **Зависимости:** шаг 4
+  - **Контракт:** payload `{"courseid": courseid, "dryrun": dry_run}`; результат `{success, courseid, deletedcount, sections, warnings}`; делегирует `_post_ws(...)` с `failure_detail="Удаление пустых секций не выполнено"`. Аргумент Python `dry_run` → ключ WS `dryrun`.
+  - **Зависимости:** нет
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+
+- [ ] **Шаг 6:** Инструмент `cleanup_empty_sections` в `server.py`.
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1050 строк)
+  - **Точка правки:** импорт `DeleteEmptySectionsResult`; `_delete_empty_sections_impl()` после `_create_quiz_impl` (~684); MCP-инструмент `cleanup_empty_sections` в блок инструментов (после `create_quiz`, ~976).
+  - **Строк изменяется:** ~70 (≤150)
+  - **Модель:** [CLOUD]
+  - **Риск:** low
+  - **Контракт:** `_delete_empty_sections_impl(settings, course_id, dry_run, *, moodle_transport)` → `validate_config` → `with build_client(...) as client: resolved = _resolve_course_id(client, course_id); data = client.delete_empty_sections(resolved, dry_run=dry_run)`; `MoodleApiError` → `ToolFailure`. Инструмент `cleanup_empty_sections(course_id: int | str, dry_run: bool = False) -> DeleteEmptySectionsResult | ToolFailure` вызывает `_delete_empty_sections_impl(Settings(), course_id, dry_run)`.
+  - **Зависимости:** шаг 5
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+
+- [ ] **Шаг 7:** Интеграция `remove_empty_sections` в `_build_or_update_course_impl`.
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1050 строк)
+  - **Точка правки:** `BuildCourseResult` (строки 109–121) — поле `sectionsdeleted: NotRequired[int]`; в `_build_or_update_course_impl` после `client.populate_course(...)` (~811) вызов `client.delete_empty_sections(courseid, dry_run=False)` при `schema.remove_empty_sections`; проброс в `summary`.
+  - **Строк изменяется:** ~25 (≤150)
+  - **Модель:** [CLOUD]
+  - **Риск:** medium
+  - **Контракт:** только при `bool(schema.remove_empty_sections)`; результат `deletedcount` кладётся в `summary["sectionsdeleted"]`; docstring `build_or_update_course` дополнен упоминанием флага.
+  - **Зависимости:** шаги 4, 5
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+
+- [ ] **Шаг 8:** Тесты Python.
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (1442 строки; append-only)
+  - **Точка правки:** импорт `_delete_empty_sections_impl`/`cleanup_empty_sections`/`DeleteEmptySectionsResult`; тесты в новых секциях в конце файла.
+  - **Строк изменяется:** ~130 (≤150)
+  - **Модель:** local
+  - **Риск:** medium
+  - **Контракт:**
+    (1) `test_cleanup_empty_sections_success` — MockTransport, форма запроса `wsfunction=local_mcp_delete_empty_sections` + `courseid`/`dryrun`;
+    (2) `test_cleanup_empty_sections_resolves_shortname` — shortname резолвится через `find_courses` до вызова WS;
+    (3) `test_cleanup_empty_sections_moodle_api_error` — `success=false` → `ToolFailure`;
+    (4) `test_build_or_update_course_remove_empty_sections` — схема с `remove_empty_sections=True` добавляет вызов `local_mcp_delete_empty_sections` после `populate_course`, в сводке `sectionsdeleted`;
+    (5) `test_course_schema_remove_empty_sections_default_false`.
+  - **Зависимости:** шаги 6, 7
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
