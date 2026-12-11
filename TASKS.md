@@ -89,7 +89,7 @@
     - В `populate_course::update_module()` ветка `$modtype === 'quiz'`: вызвать `create_quiz::update_quiz(...)` и вернуть `['action'=>'updated','cmid'=>...]`; при `success=false` → warning `populatequizupdatefailed`, вернуть `false`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 4:** Поднять версию плагина и добавить lang-строки для новых warning-кодов.
+- [x] **Шаг 4:** Поднять версию плагина и добавить lang-строки для новых warning-кодов.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/version.php`, `moodle-code/public/local/mcp/lang/en/local_mcp.php`
   - **Контракт:**

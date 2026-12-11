@@ -75,5 +75,10 @@ $string['populateerror_unsupportedmod'] = 'This activity type is not supported b
 $string['populateerror_quizcreationfailed'] = 'The quiz could not be created. Check the server logs for details.';
 $string['populateerror_bookchaptersfailed'] = 'Book chapters could not be written into the newly created book instance. Check the server logs for details.';
 $string['populateerror_sectionnotfound'] = 'The requested section number does not exist in this course; the whole section entry was skipped.';
+$string['populateerror_modupdatefailed'] = 'The existing activity module could not be updated in place. Check the server logs for details.';
+$string['populateerror_bookchapterssyncfailed'] = 'Book chapters could not be synchronised on the updated book instance. Check the server logs for details.';
+$string['populateerror_quizattempts'] = 'The quiz has existing attempts, so its question slots were not rebuilt; only the quiz settings were updated.';
+$string['populateerror_quizupdatefailed'] = 'The quiz could not be updated in place. Check the server logs for details.';
 
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
+$string['populateerror_reorderfailed'] = 'Failed to reorder section modules.';
