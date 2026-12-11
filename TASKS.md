@@ -26,7 +26,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 2:** Регистрация WS + bump версии плагина.
+- [x] **Шаг 2:** Регистрация WS + bump версии плагина.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/db/services.php` (110 строк), `moodle-code/public/local/mcp/version.php` (13 строк)
   - **Точка правки:** `services.php` — добавить `local_mcp_find_courses` в `$functions` (после строки 64) и в `$services['mcp']['functions']` (после строки 100); `version.php` — `$plugin->version` (строка 10)

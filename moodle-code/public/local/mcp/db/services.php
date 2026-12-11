@@ -62,6 +62,15 @@ $functions = [
         // See local_mcp_get_course_structure: access control lives in execute().
         'ajax'          => false,
     ],
+    'local_mcp_find_courses' => [
+        'classname'     => \local_mcp\external\find_courses::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Search courses by shortname/fullname (PHP-side filtering, cross-DB safe).',
+        'type'          => 'read',
+        // No capability gate on purpose: execute() filters hidden courses via viewhiddencourses check.
+        'ajax'          => false,
+    ],
     'local_mcp_find_or_create_category' => [
         'classname'     => \local_mcp\external\find_or_create_category::class,
         'methodname'    => 'execute',
@@ -98,6 +107,7 @@ $services = [
             'local_mcp_create_quiz',
             'local_mcp_get_course_structure',
             'local_mcp_get_module_content',
+            'local_mcp_find_courses',
             'local_mcp_find_or_create_category',
             'local_mcp_ensure_course',
             'local_mcp_populate_course',
