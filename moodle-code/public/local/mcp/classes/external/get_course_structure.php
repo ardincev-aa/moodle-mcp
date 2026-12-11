@@ -48,6 +48,13 @@ require_once($CFG->dirroot . '/course/lib.php');
 class get_course_structure extends external_api {
 
     /**
+     * Rough number of characters assumed for one quiz question slot, used only to
+     * estimate how much text reading a quiz would return. It is deliberately coarse:
+     * the exact body length can only be known after loading every question.
+     */
+    private const QUIZ_CHARS_PER_SLOT = 200;
+
+    /**
      * Returns description of method parameters.
      *
      * @return external_function_parameters
@@ -283,9 +290,11 @@ class get_course_structure extends external_api {
     /**
      * Determine whether a module's content is extractable and estimate its length.
      *
-     * Only page, book, label and resource modules count as supported here; for
+     * Only page, book, label, resource and quiz modules count as supported here; for
      * resources the verdict depends on whether the primary file has an extension
-     * this plugin can parse (see content_helper::SUPPORTED_FILE_EXTS).
+     * this plugin can parse (see content_helper::SUPPORTED_FILE_EXTS), and for quizzes
+     * it additionally requires question-bank visibility - without it
+     * get_module_content() would refuse to return the body anyway.
      *
      * @param cm_info $cm The module info object to inspect.
      * @return array{0: bool, 1: int} A pair of [supported, char_count_estimate].
@@ -323,6 +332,29 @@ class get_course_structure extends external_api {
                     return [false, 0];
                 }
                 return [true, (int) $file->get_filesize()];
+
+            case 'quiz':
+                // Reading a quiz body requires question-bank visibility, not just mod/quiz:view
+                // (which only grants attempting the quiz). Without it get_module_content() would
+                // answer with an accessdenied warning, so do not advertise the module as supported.
+                $coursecontext = \context_course::instance((int) $cm->course);
+                $canviewquestions = has_capability('mod/quiz:viewreports', $cm->context)
+                    || has_capability('moodle/question:viewall', $coursecontext)
+                    || has_capability('moodle/question:useall', $coursecontext);
+                if (!$canviewquestions) {
+                    return [false, 0];
+                }
+
+                // Cheap DML count instead of loading the quiz structure API: the estimate is only
+                // a heuristic for the batch budget, and question bodies are read by
+                // get_module_content(), not here.
+                try {
+                    $slotcount = (int) $DB->count_records('quiz_slots', ['quizid' => (int) $cm->instance]);
+                } catch (\Throwable $e) {
+                    debugging('Unable to count quiz slots for course module ' . $cm->id, DEBUG_DEVELOPER);
+                    return [true, 0];
+                }
+                return [true, $slotcount * self::QUIZ_CHARS_PER_SLOT];
 
             default:
                 return [false, 0];

@@ -23,7 +23,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 2:** Пометить quiz как поддерживаемый в фазе структуры (end-to-end).
+- [x] **Шаг 2:** Пометить quiz как поддерживаемый в фазе структуры (end-to-end).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (398 строк)
   - **Точка правки:** `get_course_structure::evaluate_module_content_support()`, вставка `case 'quiz':` перед `default:` (строки 327–329)
