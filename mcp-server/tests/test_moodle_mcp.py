@@ -737,7 +737,11 @@ def _build_course_mock_transport() -> tuple[httpx.MockTransport, list[str]]:
         if function == "local_mcp_populate_course":
             return httpx.Response(200, json={
                 "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 3, "modulesdeleted": 0, "warnings": [],
+                "modulescreated": 2, "modulesupdated": 1, "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "book", "name": "Книга", "action": "updated", "cmid": 71},
+                ],
+                "warnings": [],
             })
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
@@ -776,7 +780,63 @@ def test_build_or_update_course_impl_happy_path() -> None:
     ]
     assert result["courseid"] == 15 and result["categoryid"] == 7
     assert result["created"] is True
-    assert result["sectionsprocessed"] == 1 and result["modulescreated"] == 3
+    assert result["sectionsprocessed"] == 1 and result["modulescreated"] == 2
+    # Новые поля ответа: счётчик обновлённых на месте модулей и отчёт по каждому модулю.
+    assert result["modulesupdated"] == 1 and result["modulesdeleted"] == 0
+    assert result["modules"][0]["cmid"] == 71
+    assert result["modules"][0]["action"] == "updated"
+
+
+def test_build_or_update_course_replace_updates_module_in_place() -> None:
+    """replace: обновлённый модуль сохраняет cmid, отчёт modules[] содержит action=updated."""
+    captured_modes: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": False,
+                "visible": form.get("visible", "0"), "warnings": [],
+            })
+        if function == "local_mcp_populate_course":
+            captured_modes.append(form.get("mode", ""))
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "sectionsprocessed": 1,
+                "modulescreated": 0, "modulesupdated": 1, "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "book", "name": "Книга", "action": "updated", "cmid": 71},
+                ],
+                "warnings": [],
+            })
+        raise AssertionError(f"Неожиданный wsfunction: {function}")
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "sections": [{"sectionnum": 0, "modules": [
+            {
+                "type": "book", "name": "Книга",
+                "chapters": [{"title": "Глава 1", "content": "Новый текст"}],
+            },
+        ]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    # Режим по умолчанию — replace: модуль обновляется на месте, а не пересоздаётся.
+    assert captured_modes == ["replace"]
+    assert result["modulesupdated"] == 1 and result["modulescreated"] == 0
+    modules = result["modules"]
+    assert len(modules) == 1
+    assert modules[0]["modname"] == "book" and modules[0]["name"] == "Книга"
+    assert modules[0]["action"] == "updated" and modules[0]["cmid"] == 71
 
 
 def test_build_or_update_course_populates_form_fields() -> None:
@@ -809,7 +869,12 @@ def test_build_or_update_course_populates_form_fields() -> None:
             captured["quiz_maxgrade"] = [v for k, v in form.items() if "[maxgrade]" in k]
             return httpx.Response(200, json={
                 "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 2, "modulesdeleted": 1, "warnings": [],
+                "modulescreated": 2, "modulesupdated": 0, "modulesdeleted": 1,
+                "modules": [
+                    {"modname": "page", "name": "Страница", "action": "created", "cmid": 71},
+                    {"modname": "quiz", "name": "Тест", "action": "created", "cmid": 72},
+                ],
+                "warnings": [],
             })
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
@@ -945,7 +1010,13 @@ def test_build_or_update_course_mixed_quiz_sources() -> None:
             ]
             return httpx.Response(200, json={
                 "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 3, "modulesdeleted": 0, "warnings": [],
+                "modulescreated": 3, "modulesupdated": 0, "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "quiz", "name": "Из XML", "action": "created", "cmid": 81},
+                    {"modname": "quiz", "name": "Из банка", "action": "created", "cmid": 82},
+                    {"modname": "quiz", "name": "Пустой", "action": "created", "cmid": 83},
+                ],
+                "warnings": [],
             })
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
@@ -1050,6 +1121,19 @@ def test_build_or_update_course_tool_jsonschema_exposes_course_schema() -> None:
     assert "xmlcontent" in tool_description
 
 
+def test_build_or_update_course_replace_documented() -> None:
+    """Docstring инструмента документирует in-place update: сохранение cmid и отчёт modules[]."""
+    result = asyncio.run(mcp.list_tools())
+    tools = result if isinstance(result, list) else getattr(result, "tools", [])
+    tool = next(t for t in tools if t.name == "build_or_update_course")
+    description = tool.description or ""
+
+    # LLM должна видеть, что replace не пересоздаёт модули, а обновляет их с сохранением cmid.
+    assert "cmid" in description
+    assert "modulesupdated" in description
+    assert "action" in description
+
+
 
 def test_build_or_update_course_tool_accepts_dict_and_model(
     monkeypatch: pytest.MonkeyPatch,
@@ -1073,6 +1157,7 @@ def test_build_or_update_course_tool_accepts_dict_and_model(
             "created": True,
             "sectionsprocessed": 0,
             "modulescreated": 0,
+            "modulesupdated": 0,
             "modulesdeleted": 0,
         }
 

@@ -38,6 +38,7 @@ from moodle_mcp.moodle_client import (
     CourseStructureResult,
     CreateQuizResult,
     ImportResult,
+    ModuleAction,
     ModuleContent,
     MoodleApiError,
     Settings,
@@ -109,7 +110,9 @@ class BuildCourseResult(TypedDict):
     created: bool
     sectionsprocessed: int
     modulescreated: int
+    modulesupdated: int
     modulesdeleted: int
+    modules: NotRequired[list[ModuleAction]]
     warnings: NotRequired[list[object]]
 
 
@@ -671,6 +674,7 @@ def _build_or_update_course_impl(
     created = False
     sectionsprocessed = 0
     modulescreated = 0
+    modulesupdated = 0
     modulesdeleted = 0
 
     try:
@@ -730,6 +734,7 @@ def _build_or_update_course_impl(
         # populate_course бросает исключение при success=false — здесь success=True.
         sectionsprocessed = int(result_data["sectionsprocessed"])
         modulescreated = int(result_data["modulescreated"])
+        modulesupdated = int(result_data.get("modulesupdated") or 0)
         modulesdeleted = int(result_data["modulesdeleted"])
     except MoodleApiError as exc:
         failure: ToolFailure = {"success": False, "error": str(exc)}
@@ -744,8 +749,13 @@ def _build_or_update_course_impl(
         "created": created,
         "sectionsprocessed": sectionsprocessed,
         "modulescreated": modulescreated,
+        "modulesupdated": modulesupdated,
         "modulesdeleted": modulesdeleted,
     }
+    # Отчёт по каждому модулю (action: created|updated + итоговый cmid) — если WS его вернул.
+    result_modules = result_data.get("modules") or []
+    if isinstance(result_modules, list):
+        summary["modules"] = cast(list[ModuleAction], result_modules)
     if warnings:
         summary["warnings"] = warnings
     return summary
@@ -910,7 +920,11 @@ def build_or_update_course(
           ]
         }
         Подсказки: subchapter=1 — вложенная подглава, 0 — глава верхнего уровня;
-    @param mode replace — пересоздать модули целевых секций, append — добавить;
+    @param mode replace — обновлять существующие модули целевых секций на месте,
+        сохраняя их ``cmid`` и ``instance`` (матчинг по ``(modname, name)`` внутри секции);
+        удаляются только модули, отсутствующие в схеме. Ответ содержит счётчик
+        ``modulesupdated`` и отчёт ``modules[]`` с полем ``action`` (``created`` | ``updated``).
+        append — только добавлять;
 
     @param visible_on_create видимость курса при создании (0 — скрыт, 1 — виден);
     @return сводка BuildCourseResult либо ToolFailure {"success": False, "error"}.

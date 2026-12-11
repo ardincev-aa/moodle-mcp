@@ -184,6 +184,15 @@ class EnsureCourseResult(TypedDict):
     warnings: NotRequired[list[object]]
 
 
+class ModuleAction(TypedDict):
+    """Действие, выполненное с модулем курса при наполнении (populate_course)."""
+
+    modname: str
+    name: str
+    action: str  # "created" | "updated"
+    cmid: int
+
+
 class PopulateCourseResult(TypedDict):
     """Успешный ответ WS ``local_mcp_populate_course`` (данные с success=true)."""
 
@@ -191,7 +200,10 @@ class PopulateCourseResult(TypedDict):
     courseid: int
     sectionsprocessed: int
     modulescreated: int
+    # Поле опционально: старые сборки WS-функции отвечают без него (обратная совместимость).
+    modulesupdated: NotRequired[int]
     modulesdeleted: int
+    modules: NotRequired[list[ModuleAction]]
     warnings: NotRequired[list[object]]
 
 
@@ -260,7 +272,10 @@ class MoodleClient:
             "xmlcontent": xmlcontent,
             "categoryname": categoryname,
         }
-        return self._post_ws(WS_FUNCTION, payload, failure_detail="Импорт вопросов не выполнен")
+        return cast(
+            ImportResult,
+            self._post_ws(WS_FUNCTION, payload, failure_detail="Импорт вопросов не выполнен"),
+        )
 
     def create_quiz(
         self,
@@ -302,10 +317,13 @@ class MoodleClient:
         for idx, qid in enumerate(questionids or []):
             payload[f"questionids[{idx}]"] = qid
 
-        return self._post_ws(
-            WS_FUNCTION_CREATE_QUIZ,
-            payload,
-            failure_detail="Создание теста не выполнено",
+        return cast(
+            CreateQuizResult,
+            self._post_ws(
+                WS_FUNCTION_CREATE_QUIZ,
+                payload,
+                failure_detail="Создание теста не выполнено",
+            ),
         )
 
     def get_course_structure(self, courseid: int) -> CourseStructureResult:
@@ -325,10 +343,13 @@ class MoodleClient:
                 чтение структуры курса завершилось с ``success=false``.
         """
         payload = {"courseid": courseid}
-        return self._post_ws(
-            WS_FUNCTION_GET_STRUCTURE,
-            payload,
-            failure_detail="Чтение структуры курса не выполнено",
+        return cast(
+            CourseStructureResult,
+            self._post_ws(
+                WS_FUNCTION_GET_STRUCTURE,
+                payload,
+                failure_detail="Чтение структуры курса не выполнено",
+            ),
         )
 
     def get_module_content(self, courseid: int, cmids: list[int]) -> ModuleContentResult:
@@ -352,10 +373,13 @@ class MoodleClient:
         for idx, cmid in enumerate(cmids):
             payload[f"cmids[{idx}]"] = cmid
 
-        return self._post_ws(
-            WS_FUNCTION_GET_CONTENT,
-            payload,
-            failure_detail="Чтение материалов курса не выполнено",
+        return cast(
+            ModuleContentResult,
+            self._post_ws(
+                WS_FUNCTION_GET_CONTENT,
+                payload,
+                failure_detail="Чтение материалов курса не выполнено",
+            ),
         )
 
     def find_or_create_category(self, name: str, parentname: str = "") -> FindCategoryResult:
@@ -444,12 +468,13 @@ class MoodleClient:
             sections: список словарей-секций в формате ``section_to_payload``;
                 вложенные списки сериализуются индексным синтаксисом REST
                 (``sections[{i}][modules][{j}][chapters][{k}][title]`` и т.д.).
-            mode: ``replace`` — удалять существующие модули целевых секций
-                перед созданием новых; ``append`` — только добавлять.
+            mode: ``replace`` — обновлять существующие модули целевых секций на месте
+                (сохраняя ``cmid`` и ``instance``), удалять только те, которых нет в схеме;
+                ``append`` — только добавлять.
 
         Returns:
             Dict от WS: ``{success, courseid, sectionsprocessed, modulescreated,
-            modulesdeleted, warnings}``.
+            modulesupdated, modulesdeleted, modules[].action, warnings}``.
 
         Raises:
             MoodleConfigError: конфигурация неполная или URL без схемы/хоста.

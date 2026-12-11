@@ -116,7 +116,7 @@
     5. `test_populate_course_new_warning_codes_alphanumeric()`: проверить, что все коды из `$res['warnings']` и `$res['modules']` (поле `action`) удовлетворяют `/^[a-zA-Z0-9]+$/`.
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 6:** Обновить TypedDict-результаты и docstring в Python-клиенте и сервере.
+- [x] **Шаг 6:** Обновить TypedDict-результаты и docstring в Python-клиенте и сервере.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py`, `mcp-server/src/moodle_mcp/server.py`
   - **Контракт:**
@@ -133,7 +133,7 @@
     - Обновить docstring инструмента `build_or_update_course` и метода `MoodleClient.populate_course`: явно указать, что `replace` теперь обновляет модули на месте (сохраняя `cmid`), удаляет только отсутствующие в схеме, и что ответ содержит `modulesupdated` и `modules[].action`.
   - **Проверка:** `cd mcp-server && uv run ruff check .`
 
-- [ ] **Шаг 7:** pytest-тесты на новые поля результата.
+- [x] **Шаг 7:** pytest-тесты на новые поля результата.
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py`
   - **Контракт:**
