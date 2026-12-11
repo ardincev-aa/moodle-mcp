@@ -15,3 +15,6 @@ moodle-code/public/local/*
 !moodle-code/public/local/mcp/
 !moodle-code/Dockerfile
 scripts/
+
+# Локальная рабочая память сессий (шаблон — NOTES.md.example)
+NOTES.md

@@ -32,6 +32,8 @@
 
 ## Работа с бэклогом и багами (GitHub Issues)
 
+> ⚠️ Этот раздел — для **отдельных сессий управления бэклогом** (триаж, создание/закрытие задач). В кодовых воркфлоу `/next-task` и `/fix-bug` вызовы `github-tracker`/`list_issues` **запрещены** (см. `.clinerules/db-and-workflow.md` §12).
+
 - **Репозиторий:** `ardincev-aa/moodle-mcp` (не переспрашивай `owner` и `repo`).
 - **Инструменты MCP (`github-tracker`):** используй `list_issues`, `issue_write` (`method: "create"` или `"update"`) и `add_issue_comment`.
 - **Лейблы:** тип (`bug`, `enhancement`), приоритет (`priority:critical`, `priority:high`, `priority:medium`, `priority:low`), статус (`status:in-progress`).
@@ -41,3 +43,9 @@
 2. **Взятие в работу:** перед началом правок обнови задачу через `issue_write` (`method: "update"`, добавив лейбл `status:in-progress`) и оставь краткий план исправления через `add_issue_comment`.
 3. **Завершение и закрытие:** после исправления кода и успешного прогона тестов (`uv run pytest`, `ruff check`, PHPUnit при правках PHP) оставь итоговый комментарий через `add_issue_comment` (что изменено и статус тестов) и закрой задачу через `issue_write` (`method: "update"`, `state: "closed"`, убрав `status:in-progress`).
 4. **Создание задач при планировании:** перед созданием новой задачи проверь дубликаты через `list_issues`, затем создай через `issue_write` (`method: "create"`) с лейблами типа и приоритета.
+
+## Гибридный стек и маршрутизация моделей
+- **Локальные модели (`qwen4-35b-a3b@iq2_s`, `gemma-4-26b-a4b-qat`):** выполняют атомарные шаги `local` (1–2 файла ≤ 250 строк, фрагмент ≤ 150 строк), `/review-diff` и простые багфиксы. Для правок предпочтителен не-thinking квант (thinking сжигает вывод на `<think>` до первого вызова инструмента).
+- **Облачные модели (`deepseek-reasoner` / `deepseek-chat`):** выполняют планирование (`/plan-tasks`), декомпозицию крупных файлов (`/split-file`), полный аудит (`/full-review`) и шаги `[CLOUD]` (> 400 строк или структурная правка). Лимиты чтения локальных моделей к облаку не применяются (см. `.clinerules/db-and-workflow.md` §7).
+- **Окружение:** LM Studio Context = `65536` (Batch `512/512`, Context Checkpoints `0`, KV Cache `Q8_0`, Flash Attention `ON`); Cline Context Window = `60000`, `Max Output Tokens = 16384`, `Checkpoints = ON`; MCP `github-tracker` отключается на время кодовых воркфлоу (включается только в сессиях работы с бэклогом).
+- **Структурная целостность:** список методов до/после правки сверяй скриптом `.clinerules/tools/list_methods.py` (см. `.clinerules/db-and-workflow.md` §13).
