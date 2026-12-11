@@ -34,7 +34,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 3:** PHPUnit-тесты чтения quiz (admin читает вопросы; студент получает `accessdenied`).
+- [x] **Шаг 3:** PHPUnit-тесты чтения quiz (admin читает вопросы; студент получает `accessdenied`).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (1817 строк; append-only, под `/split-file` не подпадает)
   - **Точка правки:** добавление тест-методов в конец класса `external_test` (после существующих тестов `get_module_content`, ~строка 830)
@@ -45,7 +45,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 4:** Обновить docstring `get_course_materials` (указать поддержку `quiz`).
+- [x] **Шаг 4:** Обновить docstring `get_course_materials` (указать поддержку `quiz`).
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1050 строк)
   - **Точка правки:** `get_course_materials()`, docstring (строка ~889: перечень типов `(page, book, label, resource)` → `(page, book, label, resource, quiz)`)

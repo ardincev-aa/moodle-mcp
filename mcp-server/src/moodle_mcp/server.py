@@ -886,7 +886,7 @@ def list_course_materials(courseid: int | str) -> CourseStructureResult | ToolFa
 def get_course_materials(
     courseid: int | str, cmids: list[int], max_chars: int = DEFAULT_MAX_CHARS
 ) -> CourseMaterialsResult | ToolFailure:
-    """Читает очищенные материалы указанных модулей курса (page, book, label, resource).
+    """Читает очищенные материалы указанных модулей курса (page, book, label, resource, quiz).
 
     @param courseid id курса Moodle либо его shortname (например ``my-course-2024``);
     @param cmids список id модулей для чтения;
