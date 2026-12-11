@@ -135,8 +135,8 @@ LMSTUDIO_MODEL=qwen4-35b-a3b@iq2_s
 - **Типы модулей:** `label` (`content`), `page` (`name`, `intro`, `content`), `book` (`name`, `intro`, `chapters[]`), `quiz` (`name`, `intro`, `maxgrade`).
 - **Источник вопросов quiz:** ровно один из `question_ids` (id из банка вопросов курса) **или** `xmlcontent` (inline Moodle XML, проверяется локально до сетевых вызовов); при одновременной передаче обоих — ошибка валидации, при отсутствии обоих — предупреждение `quizwithoutquestions`. Inline-XML импортируется в подкатегорию `"<fullname>/Quiz N"`.
 - **Секции:** `sectionnum = -1` — секция ищется по точному имени `name` и добавляется в конец курса, если не найдена.
-- **Идемпотентность:** курс ищется по `shortname` и обновляется, а не дублируется; категория ищется по имени. `mode="replace"` (по умолчанию) пересоздаёт модули целевых секций, `mode="append"` только добавляет новые. `visible_on_create` (0/1) задаёт видимость только при создании курса.
-- **Ответ:** `courseid`, `categoryid`, `created`, `sectionsprocessed`, `modulescreated`, `modulesdeleted`, `warnings[]`.
+- **Идемпотентность:** курс ищется по `shortname` и обновляется, а не дублируется; категория ищется по имени. `mode="replace"` (по умолчанию) обновляет модули целевых секций на месте с сохранением `cmid` и удаляет только отсутствующие в схеме, `mode="append"` только добавляет новые. `visible_on_create` (0/1) задаёт видимость только при создании курса.
+- **Ответ:** `courseid`, `categoryid`, `created`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]` (по каждому модулю: `modname`, `name`, `action`, `cmid`), `warnings[]`.
 
 ## Лицензия
 MIT
