@@ -427,9 +427,13 @@ class get_module_content extends external_api {
                 continue; // Description or random slot: no static question to read.
             }
             try {
+                // load_question() returns a question_definition instance whose answer
+                // options are exposed via its $answers property (each entry carries
+                // ->answer and ->fraction), not via an options->answers array.
                 $question = \question_bank::load_question($questionid);
             } catch (\Throwable $e) {
-                continue; // Deleted/broken question: skip it instead of failing the batch.
+                // Deleted/broken question: skip it instead of failing the batch.
+                continue;
             }
             $blocks[] = self::format_question($question, $number, (float) ($slot->maxmark ?? 0));
         }
@@ -444,12 +448,12 @@ class get_module_content extends external_api {
      * question text, then every answer option prefixed with '[✓]' when it is correct
      * (fraction > 0) so an LLM can reason about the quiz the way a teacher reads it.
      *
-     * @param \question_definition $question The loaded question definition.
+     * @param \question_definition|\stdClass $question The loaded question (definition instance or raw data).
      * @param int $number Position of the question inside the quiz (1-based slot number).
      * @param float $maxmark Maximum mark the question is worth in this quiz.
      * @return string Markdown block describing the question.
      */
-    protected static function format_question(\question_definition $question, int $number, float $maxmark): string {
+    protected static function format_question($question, int $number, float $maxmark): string {
         $qtype = 'unknown';
         try {
             $qtype = (string) $question->qtype->name();
@@ -472,6 +476,10 @@ class get_module_content extends external_api {
         }
 
         $answers = $question->options->answers ?? null;
+        if (!is_array($answers)) {
+            // question_definition exposes loaded answers via its $answers property.
+            $answers = $question->answers ?? null;
+        }
         if (is_array($answers) && !empty($answers)) {
             foreach ($answers as $answer) {
                 $answertext = content_helper::html_to_clean_text((string) ($answer->answer ?? ''));
