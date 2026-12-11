@@ -242,8 +242,25 @@ class get_module_content extends external_api {
                     }
                     break;
 
+                case 'quiz':
+                    // 'mod/quiz:view' only grants attempting the quiz, not reading its
+                    // questions/answers, so question-bank visibility is required as well.
+                    $canviewquestions = has_capability('mod/quiz:viewreports', $cm->context)
+                        || has_capability('moodle/question:viewall', $context)
+                        || has_capability('moodle/question:useall', $context);
+                    if (!$canviewquestions) {
+                        $warnings[] = self::warning(
+                            'accessdenied',
+                            (string) $cmid,
+                            get_string('contentwarning_accessdenied', 'local_mcp')
+                        );
+                        break;
+                    }
+                    [$content, $format] = self::read_quiz($cm);
+                    break;
+
                 default:
-                    // Quiz, forum and everything else has no single text body to read.
+                    // Forum and everything else has no single text body to read.
                     $warnings[] = self::warning(
                         'unsupportedmod',
                         (string) $cmid,
@@ -379,6 +396,96 @@ class get_module_content extends external_api {
         }
 
         return [trim(implode("\n\n", $blocks)), 'markdown'];
+    }
+
+    /**
+     * Assemble the cleaned Markdown body of a quiz from its question slots.
+     *
+     * Slots are read in quiz order through the mod_quiz structure API (no direct SQL on the
+     * question tables). Random and description slots carry no static question and are
+     * skipped; a question that cannot be loaded (deleted or broken bank entry) is skipped
+     * too, so one bad record never aborts the whole batch.
+     *
+     * @param \core_course\cm_info $cm The course module record of a quiz activity.
+     * @return array{0: string, 1: string} [content, format]; questions in slot order.
+     */
+    protected static function read_quiz(\core_course\cm_info $cm): array {
+        try {
+            $structure = \mod_quiz\quiz_settings::create((int) $cm->instance)->get_structure();
+            $slots = $structure->get_slots();
+        } catch (\Throwable $e) {
+            // A quiz whose settings cannot be loaded is reported like an empty body.
+            return ['', 'markdown'];
+        }
+
+        $blocks = [];
+        $number = 0;
+        foreach ($slots as $slot) {
+            $number++;
+            $questionid = (int) ($slot->questionid ?? 0);
+            if ($questionid <= 0) {
+                continue; // Description or random slot: no static question to read.
+            }
+            try {
+                $question = \question_bank::load_question($questionid);
+            } catch (\Throwable $e) {
+                continue; // Deleted/broken question: skip it instead of failing the batch.
+            }
+            $blocks[] = self::format_question($question, $number, (float) ($slot->maxmark ?? 0));
+        }
+
+        return [trim(implode("\n\n", $blocks)), 'markdown'];
+    }
+
+    /**
+     * Render a single quiz question as a Markdown block.
+     *
+     * The block starts with the slot number, question type, title and mark, then the cleaned
+     * question text, then every answer option prefixed with '[✓]' when it is correct
+     * (fraction > 0) so an LLM can reason about the quiz the way a teacher reads it.
+     *
+     * @param \question_definition $question The loaded question definition.
+     * @param int $number Position of the question inside the quiz (1-based slot number).
+     * @param float $maxmark Maximum mark the question is worth in this quiz.
+     * @return string Markdown block describing the question.
+     */
+    protected static function format_question(\question_definition $question, int $number, float $maxmark): string {
+        $qtype = 'unknown';
+        try {
+            $qtype = (string) $question->qtype->name();
+        } catch (\Throwable $e) {
+            $qtype = 'unknown';
+        }
+
+        $title = trim(strip_tags((string) $question->name));
+        $heading = '### ' . $number . '.';
+        if ($title !== '') {
+            $heading .= ' ' . $title;
+        }
+        $heading .= ' [' . $qtype . '] (' . format_float($maxmark, 2, false, true) . ')';
+
+        $lines = [$heading];
+
+        $text = content_helper::html_to_clean_text((string) $question->questiontext);
+        if ($text !== '') {
+            $lines[] = $text;
+        }
+
+        $answers = $question->options->answers ?? null;
+        if (is_array($answers) && !empty($answers)) {
+            foreach ($answers as $answer) {
+                $answertext = content_helper::html_to_clean_text((string) ($answer->answer ?? ''));
+                if ($answertext === '') {
+                    continue;
+                }
+                $fraction = (float) ($answer->fraction ?? 0);
+                $marker = $fraction > 0 ? '[✓]' : '[ ]';
+                $lines[] = '- ' . $marker . ' ' . $answertext
+                    . ' (' . format_float($fraction, 2, false, true) . ')';
+            }
+        }
+
+        return implode("\n", $lines);
     }
 
     /**
