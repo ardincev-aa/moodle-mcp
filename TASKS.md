@@ -14,7 +14,7 @@
 
 ## PHP
 
-- [ ] **Шаг 1:** Новый WS-класс `delete_empty_sections` + lang-строки.
+- [x] **Шаг 1:** Новый WS-класс `delete_empty_sections` + lang-строки.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/delete_empty_sections.php` (новый, ~210 строк); `moodle-code/public/local/mcp/lang/en/local_mcp.php` (+3 строки)
   - **Точка правки:** новый файл целиком; lang — перед `privacy:metadata`.
