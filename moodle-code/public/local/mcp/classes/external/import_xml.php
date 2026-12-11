@@ -557,7 +557,11 @@ class import_xml extends external_api {
                  WHERE be.questioncategoryid = ?';
         // Count ready and hidden questions alike: importing a "duplicate" name against a hidden
         // question would still collide once that question becomes visible again.
-        $rows = $DB->get_records_sql($sql, ["ready", "hidden", $catid]);
+        $rows = $DB->get_records_sql($sql, [
+            \core_question\local\bank\question_version_status::QUESTION_STATUS_READY,
+            \core_question\local\bank\question_version_status::QUESTION_STATUS_HIDDEN,
+            $catid,
+        ]);
 
         $names = [];
         foreach ($rows as $row) {

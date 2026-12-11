@@ -40,7 +40,10 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Create a Quiz activity in the course and attach existing questions to it.',
         'type'          => 'write',
-        'capabilities'  => 'moodle/course:manageactivities,mod/quiz:addinstance,moodle/question:useall',
+        // No service-level capability on purpose: external_api::validate_context() requires ALL
+        // declared capabilities, while execute()/create_module() check the exact per-module
+        // capability (mod/quiz:addinstance + moodle/question:useall) inside the run.
+        'capabilities'  => '',
         'ajax'          => false,
     ],
     'local_mcp_get_course_structure' => [
@@ -99,7 +102,10 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Populate course sections and modules (label/page/book/quiz) in replace or append mode.',
         'type'          => 'write',
-        'capabilities'  => 'moodle/course:manageactivities,mod/quiz:addinstance,moodle/question:useall',
+        // No service-level capability on purpose: execute() checks moodle/course:manageactivities
+        // for the whole run, and create_module() additionally checks mod/<modtype>:addinstance
+        // per module (plus moodle/question:useall for quiz questions).
+        'capabilities'  => '',
         'ajax'          => false,
     ],
 ];

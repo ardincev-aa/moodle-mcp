@@ -395,13 +395,16 @@ class get_course_structure extends external_api {
      *
      * Mirrors core's own availability check so that restricted sections (for
      * example, condition-restricted ones) report 'available' => false rather
-     * than being silently treated as visible.
+     * than being silently treated as visible. The 'available' flag on the
+     * section_info record (computed by modinfo against the current user and
+     * restriction system) is authoritative; presence of availabilityjson alone
+     * does not mean the section is blocked.
      *
-     * @param object $sectioninfo The course_sections record of the section to check.
+     * @param object $sectioninfo The course_section_info record of the section to check.
      * @return bool True when no active restriction blocks this section.
      */
     protected static function is_section_available(object $sectioninfo): bool {
-        return empty($sectioninfo->availabilityjson);
+        return (bool) $sectioninfo->available;
     }
 
     /**

@@ -126,9 +126,20 @@ class populate_course extends external_api {
     public static function execute(int $courseid, string $mode = 'replace', array $sections = []): array {
         global $DB;
 
+        // Reject any mode other than the two supported ones instead of silently
+        // falling back to the destructive 'replace' behaviour.
+        if (!in_array($mode, ['replace', 'append'], true)) {
+            error_log('MCPPopulateCourse unsupported mode: ' . $mode);
+            return self::failure(
+                'populateinvalidmode',
+                'mode',
+                get_string('populateerror_invalidmode', 'local_mcp'),
+            );
+        }
+
         $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => (int) $courseid,
-            'mode' => in_array($mode, ['replace', 'append'], true) ? $mode : 'replace',
+            'mode' => $mode,
             'sections' => is_array($sections) ? array_values($sections) : [],
         ]);
         // Everything below works on the validated payload so defaults are always present.

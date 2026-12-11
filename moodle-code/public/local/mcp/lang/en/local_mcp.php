@@ -79,6 +79,7 @@ $string['populateerror_modupdatefailed'] = 'The existing activity module could n
 $string['populateerror_bookchapterssyncfailed'] = 'Book chapters could not be synchronised on the updated book instance. Check the server logs for details.';
 $string['populateerror_quizattempts'] = 'The quiz has existing attempts, so its question slots were not rebuilt; only the quiz settings were updated.';
 $string['populateerror_quizupdatefailed'] = 'The quiz could not be updated in place. Check the server logs for details.';
+$string['populateerror_invalidmode'] = 'Unsupported population mode: only "replace" and "append" are accepted.';
 
 // Course search web service error strings (find_courses). The lang key mirrors the alphanumeric warning code.
 $string['findcourseserror_db'] = 'A database error occurred while searching for courses. Check the server logs for details.';
