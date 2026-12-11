@@ -17,7 +17,7 @@
    - Корректность работы с банком вопросов (`mod_qbank`, `CONTEXT_MODULE`, `question_bank_helper`) и модулями курса (`mod_quiz`, `add_moduleinfo`).
    - Проверка прав доступа (`require_capability`), валидация параметров (`validate_parameters`), защита от SQL-инъекций и XSS.
    - Наличие `privacy/provider.php` (GDPR) и корректность `version.php` / `db/services.php`.
-2. **MCP-сервер & Типизация (Python 3.12):**
+2. **MCP-сервер & Типизация (Python 3.11+):**
    - Соответствие спецификации `mcp >= 2.3` (`MCPServer`), строгая типизация (отсутствие сырого `Any`).
    - Обработка таймаутов, сетевых ошибок `httpx` (LM Studio и Moodle REST API) и некорректного XML.
    - Актуальность зависимостей в `pyproject.toml`.

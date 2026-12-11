@@ -10,7 +10,8 @@
 
 PHP сканируется регулярным выражением по `function <name>(`.
 Python разбирается модулем `ast` (функции и методы, включая асинхронные).
-Печатает по одному имени на строку в порядке исходника.
+Печатает по одному имени на строку в порядке исходника. При дубле имени —
+печатает `DUPLICATES: <name>` в stderr и выходит с кодом 1.
 """
 
 from __future__ import annotations
@@ -65,6 +66,16 @@ def main(argv: list[str]) -> int:
     else:
         print(f"Unsupported extension: {path.suffix}", file=sys.stderr)
         return 2
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for name in names:
+        if name in seen and name not in duplicates:
+            duplicates.append(name)
+        seen.add(name)
+    if duplicates:
+        for name in duplicates:
+            print(f"DUPLICATES: {name}", file=sys.stderr)
+        return 1
     for name in names:
         print(name)
     return 0
