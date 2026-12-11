@@ -5,10 +5,10 @@
   ```php
   defined('MOODLE_INTERNAL') || die();
   $plugin->component = 'local_mcp';
-  $plugin->version   = 2026121008;        // YYYYMMDDXX
-  $plugin->requires  = 2025041400;        // Moodle 5.0+
+  $plugin->version   = 2026121103;        // YYYYMMDDXX
+  $plugin->requires  = 2025100600;        // Moodle 5.1+ (MOODLE_501_STABLE)
   $plugin->maturity  = MATURITY_ALPHA;
-  $plugin->release   = '0.1.0';
+  $plugin->release   = '0.3.1';
   ```
 - `lang/en/local_mcp.php`:
   ```php
@@ -17,7 +17,7 @@
   ```
 - `db/services.php`:
   Регистрация функции в массиве `$functions` и (опционально) предустановленного сервиса в `$services`.
-  Обязательные ключи функции: `classname`, `methodname`, `description`, `type` (`'write'`), `capabilities` (`'moodle/question:add'`), `ajax` (`false`).
+  Обязательные ключи функции: `classname`, `methodname`, `description`, `type` (`'write'`), `ajax` (`false`); `capabilities` — список через запятую, который `external_api::validate_context()` требует **целиком** (логическое И). Если у веток функции разные права (как у `ensure_course`: create / update / changecategory), поле оставляют пустым (`''`), а `require_capability` вызывают в `execute()` под конкретную ветку.
 
 ## 2. External API (`classes/external/import_xml.php`)
 - Пространство имён: `namespace local_mcp\external;`
@@ -43,10 +43,14 @@
   - `moodle-code/public/lib/questionlib.php`
 
 ## Чтение структуры курса (`local_mcp_get_course_structure`)
-- Тип сервиса: `read`, capabilities: `moodle/course:view`; аргумент — только `courseid`.
+- Тип сервиса: `read`; capability на уровне функции не декларируется, в `execute()` — `moodle/course:view` либо `is_enrolled()`; аргумент — только `courseid`.
 - Источники данных: метаданные курса (`get_course()`), `get_fast_modinfo($course)` + `$modinfo->get_section_info_all()`, модули из `$modinfo->get_cms` / секций; имена секций при пустом `name` — через `get_section_name()`.
 - Секция 0 («Общее») включается в ответ всегда.
 - Для каждого модуля: пропуск при `!$cm->uservisible`; точечная проверка `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info($cap)`), т.к. у `label` capability нет; `supported` и `char_count_estimate` вычисляются без чтения тяжёлых тел (для `resource` estimate = `filesize`).
+
+## Поиск курсов (`local_mcp_find_courses`)
+- Тип `read`, сервисной capability нет: `execute()` валидирует `context_system::instance()` (проверка токена), затем читает `course` через `$DB->get_records()` и фильтрует подстроку в PHP (`mb_stripos` по `shortname`/`fullname`) — кросс-БД без `LIKE`.
+- Аргументы: `query` (PARAM_TEXT, `''` = без фильтра), `categoryid` (PARAM_INT, 0 = все категории), `limit` (PARAM_INT, зажимается 1..100, по умолчанию 20). `SITEID` исключается; скрытые курсы пропускаются без `moodle/course:viewhiddencourses` (проверка на `context_course::instance($id)`); `fullname` отдаётся через `format_string(..., true)`, `shortname` — сырой (для точного сравнения на стороне клиента).
 
 ## Чтение материалов курса (`local_mcp_get_module_content`)
 - Аргументы: `courseid` (PARAM_INT) и `cmids[]` (индексный синтаксис массива в REST-запросе). Возвращает по каждому `cmid`: `content`, `format` (`text|markdown`), `truncated` (PHP отдаёт полный текст; обрезка батча — только в MCP-сервере) и помодульные warnings.
@@ -64,3 +68,10 @@
 - `quiz_add_quiz_question($qid, $quiz)` в Moodle 5.1 возвращает `false` только если вопрос уже есть в тесте, а при успешном добавлении возвращает `null` (void) — проверять строго через `!== false`.
 - В `$moduleinfo` для `add_moduleinfo()` обязательно передавать `'cmidnumber' => ''`, иначе `course/modlib.php` кидает PHP Warning.
 - Поле `warningcode` в `external_warnings()` имеет тип `PARAM_ALPHANUM` — не использовать подчёркивания `_` в кодах предупреждений.
+
+## Наполнение курса (`local_mcp_populate_course`)
+- `create_module()` вызывает `require_capability('mod/' . $modtype . ':addinstance', \context_course::instance((int) $course->id))` для `label`/`page`/`book`/`quiz`: `add_moduleinfo()` эту capability не проверяет сам. `process_module()` перехватывает `\required_capability_exception` и пробрасывает её, чтобы отказ по правам не превращался в warning «DB error».
+- Матчинг существующих модулей в режиме `replace` идёт по ключу `mb_strtolower(modname) . '|' . mb_strtolower(trim(name))` — одинаково в `index_existing_modules()` и `process_module()`, чтобы регистр имени не вызывал лишнее пересоздание модуля (потеря `cmid`/попыток).
+
+## Идемпотентный курс (`local_mcp_ensure_course`)
+- Сервисная декларация `'capabilities' => ''`; в `execute()` — `moodle/course:create` при создании, `moodle/course:update` при обновлении, `moodle/course:changecategory` при фактическом переносе в другую категорию. Список через запятую в `db/services.php` трактуется `validate_context()` как И, поэтому его здесь не используют.

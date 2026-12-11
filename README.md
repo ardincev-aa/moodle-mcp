@@ -4,7 +4,7 @@
 
 Проект связывает AI-агентов (VS Code Cline, DeepSeek Harness и др.) с Moodle 5.1: генерирует вопросы в формате Moodle XML через локальную модель, валидирует структуру и импортирует их в выбранный курс через собственный REST-веб-сервис, а также читает материалы курса (конспекты) для генерации вопросов на их основе.
 
-> **Текущий релиз: v0.3.0** — идемпотентное создание и наполнение корпоративных курсов по Markdown-схеме `CourseSchema`.
+> **Текущий релиз: v0.3.1** — идемпотентное создание и наполнение корпоративных курсов по Markdown-схеме `CourseSchema`.
 
 ## Возможности
 - **Генерация Moodle XML (`generate_quiz_xml`):** создание вопросов по заданной теме, сложности и количеству через OpenAI-совместимый API (LM Studio).
@@ -14,10 +14,11 @@
 - **Создание и наполнение курса (`build_or_update_course`, v0.3.0):** один вызов превращает Markdown-схему `CourseSchema` в категорию + курс + секции + модули `label`/`page`/`book`/`quiz`; повторный запуск идемпотентно обновляет тот же курс (поиск по `shortname`), тексты конвертируются Markdown -> очищенный HTML.
 - **Чтение структуры курса (`list_course_materials`):** дерево `sections[] -> modules[]` без контента — для выбора модулей по `char_count_estimate`.
 - **Чтение материалов курса (`get_course_materials`):** пакетное извлечение очищенного текста/Markdown модулей `page`, `book`, `label`, `resource` (файлы `.txt/.md/.html/.docx/.pdf`) с обрезкой под бюджет контекста LLM.
+- **Поиск курсов (`find_courses`):** поиск курсов по подстроке `shortname`/`fullname` с фильтром по категории и лимитом выдачи (1..100); скрытые курсы отдаются только при наличии `moodle/course:viewhiddencourses`. Позволяет адресовать инструменты чтения и наполнения не только числовым `courseid`, но и `shortname`.
 
 ## Архитектура
 Проект состоит из двух компонентов:
-1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course` и `local_mcp_populate_course`.
+1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course` и `local_mcp_populate_course`.
 2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`).
 
 Подробное описание внутренних механизмов и схемы взаимодействия см. в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -37,7 +38,7 @@
    php admin/cli/upgrade.php --non-interactive
    ```
 3. Включите веб-сервисы и протокол REST (**Администрирование -> Сервер -> Веб-сервисы -> Обзор**).
-4. Проверьте наличие сервиса **`mcp`** (`local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`), назначьте пользователя и сгенерируйте для него REST-токен.
+4. Проверьте наличие сервиса **`mcp`** (`local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`), назначьте пользователя и сгенерируйте для него REST-токен.
 
 ### 2. Настройка и запуск MCP-сервера
 ```bash

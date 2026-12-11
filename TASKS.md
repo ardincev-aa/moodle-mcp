@@ -93,7 +93,7 @@
   - **Зависимости:** шаг 4 (клиент `find_courses`), шаги 1–2 (WS на сервере для интеграционного прогона)
   - **Проверка:** `cd mcp-server && uv run ruff check .` → OK; `uv run pytest` → 2 ожидаемых падения (см. выше), исправляются шагом 6
 
-- [ ] **Шаг 6:** Обновление и добавление Python-тестов.
+- [x] **Шаг 6:** Обновление и добавление Python-тестов.
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (1176 строк; append-mostly, под `/split-file` не подпадает)
   - **Точка правки:** импорты `_find_courses_impl`, `_resolve_course_id`, `find_courses` (строки 30–40); `test_server_registers_seven_tools` → 8 инструментов (строки 1056–1070); `test_list_course_materials_invalid_courseid` → переписать под shortname-резолв (строки 529–539); новые тесты в конце файла (после строки 1176)
@@ -109,3 +109,4 @@
     - `test_list_course_materials_resolves_shortname()` / `test_get_course_materials_resolves_shortname()` — `course_id` строкой → внутри `find_courses`, затем `get_course_structure`/`get_module_content` с int id
   - **Зависимости:** шаг 4, 5
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+  - **Отклонение от контракта (зафиксировано шагом 6):** вместо переписывания `test_list_course_materials_invalid_courseid` под два случая создан `test_list_course_materials_numeric_string_courseid` (числовая строка без `find_courses`), кейсы с shortname вынесены в отдельные тесты `test_list_course_materials_resolves_shortname` / `test_list_course_materials_shortname_not_found` / `test_get_course_materials_resolves_shortname`; `test_server_registers_seven_tools` переименован в `test_server_registers_eight_tools`. Итог: 67 passed.

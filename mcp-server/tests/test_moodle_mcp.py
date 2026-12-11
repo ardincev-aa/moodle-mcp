@@ -23,6 +23,7 @@ from moodle_mcp.course_schema import (
     markdown_to_html,
 )
 from moodle_mcp.moodle_client import (
+    MoodleApiError,
     MoodleClient,
     MoodleConfigError,
     Settings,
@@ -31,11 +32,14 @@ from moodle_mcp.server import (
     MAX_QUESTIONS_PER_REQUEST,
     _build_or_update_course_impl,
     _create_quiz_impl,
+    _find_courses_impl,
     _generate_quiz_xml_impl,
     _get_course_materials_impl,
     _import_quiz_xml_impl,
     _list_course_materials_impl,
+    _resolve_course_id,
     build_or_update_course,
+    find_courses,
     mcp,
 )
 from moodle_mcp.server import validate_quiz_xml as tool_validate_quiz_xml
@@ -526,17 +530,31 @@ def test_list_course_materials_success() -> None:
     assert result["sections"][0]["modules"][0]["cmid"] == 10
 
 
-def test_list_course_materials_invalid_courseid() -> None:
-    """Не-int courseid — controlled-ошибка до любых сетевых вызовов."""
+def test_list_course_materials_numeric_string_courseid() -> None:
+    """Числовая строка courseid приводится к int без запроса local_mcp_find_courses."""
+
+    calls: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        raise AssertionError("При невалидном courseid сеть не должна вызываться")
+        form = dict(parse_qsl(request.content.decode()))
+        calls.append(form["wsfunction"])
+        # Числовой идентификатор не требует поиска курса по shortname.
+        assert form["wsfunction"] == "local_mcp_get_course_structure"
+        assert form["courseid"] == "2"
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 2,
+            "fullname": "Курс",
+            "shortname": "K",
+            "idnumber": "",
+            "sections": [],
+        })
 
     result = _list_course_materials_impl(
-        make_settings(), "abc", moodle_transport=httpx.MockTransport(handler),
+        make_settings(), "2", moodle_transport=httpx.MockTransport(handler),
     )
-    assert result["success"] is False
-    assert "courseid" in result["error"]
+    assert result["success"] is True
+    assert calls == ["local_mcp_get_course_structure"]
 
 
 # === get_course_materials (шаг 9) =============================================
@@ -1053,7 +1071,7 @@ def test_build_or_update_course_mixed_quiz_sources() -> None:
 
 # === Регистрация инструментов ==================================================
 
-def test_server_registers_seven_tools() -> None:
+def test_server_registers_eight_tools() -> None:
 
     result = asyncio.run(mcp.list_tools())
     # Разные версии SDK возвращают то list, то ListToolsResult — поддержим оба.
@@ -1062,6 +1080,7 @@ def test_server_registers_seven_tools() -> None:
     assert names == [
         "build_or_update_course",
         "create_quiz",
+        "find_courses",
         "generate_quiz_xml",
         "get_course_materials",
         "import_quiz_xml",
@@ -1174,3 +1193,242 @@ def test_build_or_update_course_tool_accepts_dict_and_model(
     assert from_model["success"] is True
     assert len(captured) == 2
     assert all(isinstance(item, CourseSchema) for item in captured)
+
+
+# === find_courses (шаг 6) =====================================================
+
+def test_find_courses_success() -> None:
+    """Форма запроса: wsfunction local_mcp_find_courses + query/categoryid/limit."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert request.url.path == "/webservice/rest/server.php"
+        assert form["wsfunction"] == "local_mcp_find_courses"
+        assert form["query"] == "math"
+        assert form["categoryid"] == "7"
+        assert form["limit"] == "5"
+        return httpx.Response(200, json={
+            "success": True,
+            "courses": [
+                {
+                    "id": 3, "shortname": "math-1", "fullname": "Математика",
+                    "categoryid": 7, "categoryname": "Наука", "visible": True,
+                },
+            ],
+            "warnings": [],
+        })
+
+    result = _find_courses_impl(
+        make_settings(), "math", 7, 5, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert [course["id"] for course in result["courses"]] == [3]
+    assert result["courses"][0]["categoryname"] == "Наука"
+
+
+def test_find_courses_moodle_api_error() -> None:
+    """Ответ success=false от WS превращается в ToolFailure, а не в исключение."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "success": False,
+            "warnings": [{"warningcode": "findcoursesdb", "message": "DB error"}],
+        })
+
+    result = _find_courses_impl(
+        make_settings(), "", 0, 20, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "Поиск курсов не выполнен" in result["error"]
+
+
+def test_find_courses_tool_forwards_args(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Инструмент find_courses пробрасывает query/category_id/limit в impl-функцию."""
+    captured: list[tuple[str, int, int]] = []
+
+    def fake_impl(
+        settings: Settings,
+        query: str = "",
+        category_id: int = 0,
+        limit: int = 20,
+        **kwargs: object,
+    ) -> dict[str, object]:
+        captured.append((query, category_id, limit))
+        return {"success": True, "courses": []}
+
+    monkeypatch.setattr("moodle_mcp.server._find_courses_impl", fake_impl)
+
+    result = find_courses("math", 7, 5)
+    assert result["success"] is True
+    assert captured == [("math", 7, 5)]
+
+
+# === _resolve_course_id (шаг 6) ===============================================
+
+class _StubCourseClient:
+    """Двойник MoodleClient: только find_courses (для _resolve_course_id)."""
+
+    def __init__(self, courses: list[dict[str, object]]) -> None:
+        self.courses = courses
+        self.calls: list[dict[str, object]] = []
+
+    def find_courses(
+        self, query: str = "", category_id: int = 0, limit: int = 20
+    ) -> dict[str, object]:
+        self.calls.append({"query": query, "category_id": category_id, "limit": limit})
+        return {"success": True, "courses": self.courses}
+
+
+def test_resolve_course_id_int() -> None:
+    """int возвращается как есть, без обращения к WS."""
+    client = _StubCourseClient([])
+    assert _resolve_course_id(client, 42) == 42  # type: ignore[arg-type]
+    assert client.calls == []
+
+
+def test_resolve_course_id_numeric_string() -> None:
+    """Числовая строка (с пробелами) приводится к int без обращения к WS."""
+    client = _StubCourseClient([])
+    assert _resolve_course_id(client, " 17 ") == 17  # type: ignore[arg-type]
+    assert client.calls == []
+
+
+def test_resolve_course_id_shortname_exact_match() -> None:
+    """Точное совпадение shortname без учёта регистра даёт id курса."""
+    client = _StubCourseClient([
+        {"id": 5, "shortname": "math", "fullname": "Математика"},
+        {"id": 6, "shortname": "math-advanced", "fullname": "Математика (углублённая)"},
+    ])
+
+    assert _resolve_course_id(client, "MATH") == 5  # type: ignore[arg-type]
+    # Подстрочное совпадение (math-advanced) отбрасывается: резолв однозначен.
+    assert client.calls == [{"query": "MATH", "category_id": 0, "limit": 50}]
+
+
+def test_resolve_course_id_shortname_ambiguous() -> None:
+    """Два курса с одинаковым shortname — ошибка с просьбой уточнить идентификатор."""
+    client = _StubCourseClient([
+        {"id": 5, "shortname": "math"},
+        {"id": 9, "shortname": " Math "},
+    ])
+
+    with pytest.raises(MoodleApiError, match="Найдено 2 курсов"):
+        _resolve_course_id(client, "math")  # type: ignore[arg-type]
+
+
+def test_resolve_course_id_shortname_not_found() -> None:
+    """Несуществующий shortname — ошибка с явным текстом."""
+    client = _StubCourseClient([{"id": 5, "shortname": "math"}])
+
+    with pytest.raises(MoodleApiError, match="не найден"):
+        _resolve_course_id(client, "physics")  # type: ignore[arg-type]
+
+
+# === Резолв shortname в инструментах чтения материалов (шаг 6) ================
+
+def test_list_course_materials_resolves_shortname() -> None:
+    """courseid по shortname резолвится через find_courses, затем читается структура."""
+    functions: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        functions.append(form["wsfunction"])
+        if form["wsfunction"] == "local_mcp_find_courses":
+            assert form["query"] == "my-course"
+            return httpx.Response(200, json={
+                "success": True,
+                "courses": [
+                    {
+                        "id": 4, "shortname": "my-course", "fullname": "Мой курс",
+                        "categoryid": 1, "categoryname": "Категория", "visible": True,
+                    },
+                ],
+                "warnings": [],
+            })
+        assert form["wsfunction"] == "local_mcp_get_course_structure"
+        assert form["courseid"] == "4"
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 4,
+            "fullname": "Мой курс",
+            "shortname": "my-course",
+            "idnumber": "",
+            "sections": [{
+                "sectionid": 1,
+                "section": 0,
+                "name": "Общее",
+                "summary": "",
+                "visible": True,
+                "available": True,
+                "modules": [],
+            }],
+        })
+
+    result = _list_course_materials_impl(
+        make_settings(), "my-course", moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["courseid"] == 4
+    assert result["sections"][0]["name"] == "Общее"
+    assert functions == ["local_mcp_find_courses", "local_mcp_get_course_structure"]
+
+
+def test_list_course_materials_shortname_not_found() -> None:
+    """Несуществующий shortname — ToolFailure; структура курса не запрашивается."""
+    functions: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        functions.append(form["wsfunction"])
+        return httpx.Response(200, json={"success": True, "courses": [], "warnings": []})
+
+    result = _list_course_materials_impl(
+        make_settings(), "missing", moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "не найден" in result["error"]
+    assert functions == ["local_mcp_find_courses"]
+
+
+def test_get_course_materials_resolves_shortname() -> None:
+    """courseid по shortname резолвится, get_module_content вызывается с int id."""
+    functions: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        functions.append(form["wsfunction"])
+        if form["wsfunction"] == "local_mcp_find_courses":
+            return httpx.Response(200, json={
+                "success": True,
+                "courses": [
+                    {
+                        "id": 4, "shortname": "my-course", "fullname": "Мой курс",
+                        "categoryid": 1, "categoryname": "Категория", "visible": True,
+                    },
+                ],
+                "warnings": [],
+            })
+        assert form["wsfunction"] == "local_mcp_get_module_content"
+        assert form["courseid"] == "4"
+        assert form["cmids[0]"] == "10"
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 4,
+            "modules": [
+                {
+                    "cmid": 10, "modname": "page", "name": "P1",
+                    "content": "Текст страницы.", "format": "markdown",
+                    "truncated": False, "warnings": [],
+                },
+            ],
+            "warnings": [],
+        })
+
+    result = _get_course_materials_impl(
+        make_settings(), "my-course", [10], moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["courseid"] == 4
+    assert "Текст страницы." in result["materials"]
+    assert functions == ["local_mcp_find_courses", "local_mcp_get_module_content"]
+

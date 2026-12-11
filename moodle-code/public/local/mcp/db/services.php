@@ -86,7 +86,11 @@ $functions = [
         'classpath'     => '',
         'description'   => 'Find an existing course by short name and update its metadata, or create it idempotently.',
         'type'          => 'write',
-        'capabilities'  => 'moodle/course:create,moodle/course:update',
+        // No service-level capability on purpose: external_api::validate_context() requires ALL
+        // declared capabilities on the validated context, so 'create,update' would demand both on
+        // every branch. execute() checks the exact capability of the branch it takes instead
+        // (create / update / changecategory).
+        'capabilities'  => '',
         'ajax'          => false,
     ],
     'local_mcp_populate_course' => [

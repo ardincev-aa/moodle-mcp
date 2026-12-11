@@ -262,7 +262,7 @@ class populate_course extends external_api {
      *
      * @param object $modinfo Fast modinfo snapshot of the course.
      * @param array $sectioncminfo Module ids of the section in sequence order.
-     * @return array Map "lowercase modname|name" => list of cm_info records.
+     * @return array Map "lowercase modname|lowercase name" => list of cm_info records.
      */
     protected static function index_existing_modules(object $modinfo, array $sectioncminfo): array {
         $existingcmlist = [];
@@ -276,7 +276,7 @@ class populate_course extends external_api {
             if ($existingcm === null) {
                 continue;
             }
-            $key = mb_strtolower(trim($existingcm->modname)) . '|' . trim((string) $existingcm->name);
+            $key = mb_strtolower(trim($existingcm->modname)) . '|' . mb_strtolower(trim((string) $existingcm->name));
             $existingcmlist[$key][] = $existingcm;
         }
         return $existingcmlist;
@@ -358,7 +358,7 @@ class populate_course extends external_api {
             // Replace mode: consume the first unused existing module with the same (modname, name).
             $matchedcm = null;
             if ($mode === 'replace') {
-                $key = mb_strtolower($modname) . '|' . trim((string) ($module['name'] ?? ''));
+                $key = $modname . '|' . mb_strtolower(trim((string) ($module['name'] ?? '')));
                 if (!empty($existingcmlist[$key])) {
                     // Deterministic positional FIFO: the first schema module with a name takes
                     // the first existing module carrying that name, the second takes the second.
@@ -371,6 +371,9 @@ class populate_course extends external_api {
                 try {
                     $updated = self::update_module($course, $section, $matchedcm,
                         ['modname' => $modname, 'name' => $modulename] + $module, $warnings);
+                } catch (\required_capability_exception $e) {
+                    // A capability rejection must abort the request, not be reported as a DB error.
+                    throw $e;
                 } catch (\Throwable $e) {
                     error_log('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
                         ']: ' . $e->getMessage());
@@ -391,6 +394,9 @@ class populate_course extends external_api {
             } else {
                 try {
                     $created = self::create_module($course, $section, $module, $warnings);
+                } catch (\required_capability_exception $e) {
+                    // A capability rejection must abort the request, not be reported as a DB error.
+                    throw $e;
                 } catch (\Throwable $e) {
                     error_log('MCPPopulateCourse module handling failure in sections[' . $index . '][' . $mindex .
                         ']: ' . $e->getMessage());
@@ -551,6 +557,7 @@ class populate_course extends external_api {
      * @param array $module Validated schema definition of the module.
      * @param array &$warnings Warning list, appended on recoverable failures.
      * @return array|false ['cmid' => int, 'instance' => int] on success, false on a recoverable failure.
+     * @throws \required_capability_exception When the user may not add instances of this module type.
      */
     protected static function create_module(object $course, object $section, array $module,
             array &$warnings): array|false {
@@ -572,6 +579,13 @@ class populate_course extends external_api {
                 'message' => get_string('populateerror_namerequired', 'local_mcp')];
             return false;
         }
+
+        // Defence in depth: db/services.php only gates the whole service with
+        // moodle/course:manageactivities, while add_moduleinfo() does not check the per-activity
+        // capability on its own (course/modedit.php performs it before calling add_moduleinfo()).
+        // required_capability_exception is rethrown by process_module() so a permission denial
+        // aborts the request instead of being downgraded to a per-module database warning.
+        require_capability('mod/' . $modtype . ':addinstance', \context_course::instance((int) $course->id));
 
         // Per-module metadata is read from the validated payload: execute_parameters() declares
         // defaults for every optional field, so the array keys are always present here.

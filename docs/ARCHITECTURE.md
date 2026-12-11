@@ -47,16 +47,18 @@
 5. **`list_course_materials`** (шаг A чтения материалов) — возвращает структуру курса без тел контента: метаданные + дерево `sections[] -> modules[]` с флагами видимости/доступности, поддержкой чтения (`supported`) и оценкой объёма (`char_count_estimate`). Механизм — WS `local_mcp_get_course_structure`.
 6. **`get_course_materials`** (шаг B чтения материалов) — пакетно извлекает очищенный текст/Markdown модулей по списку `cmids` (WS `local_mcp_get_module_content`) и обрезает результат под бюджет контекста LLM (`max_chars`, по умолчанию 60000; при превышении — маркер `[TRUNCATED: ...]` и список пропущенных `omitted_cmids`).
 7. **`build_or_update_course`** (v0.3.0) — идемпотентное создание и наполнение курса по Markdown-схеме `CourseSchema` за один вызов: `find_or_create_category` -> `ensure_course` -> импорт inline-Moodle XML вопросов quiz-модулей -> `populate_course`. Детали цикла, правила схемы и контракты трёх новых WS — в разделе 2.4.
+8. **`find_courses`** — поиск курсов по подстроке `shortname`/`fullname` (опционально в пределах категории) с лимитом выдачи 1..100. Механизм — WS `local_mcp_find_courses`: чтение `course` через DML API, регистронезависимый фильтр `mb_stripos` в PHP (кросс-БД, без `LIKE`), исключение `SITEID` и скрытых курсов без `moodle/course:viewhiddencourses`. Python-сторона (`FindCoursesResult`) использует его для резолва `shortname` -> `courseid` перед чтением/наполнением.
 
 ---
 
 ### 2.2. Локальный плагин Moodle (`moodle-code/public/local/mcp/`)
-Плагин реализует веб-сервисы в сервисе `mcp`: запись — `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`; чтение — `local_mcp_get_course_structure` и `local_mcp_get_module_content` (тип `read`).
+Плагин реализует веб-сервисы в сервисе `mcp`: запись — `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`; чтение — `local_mcp_find_courses`, `local_mcp_get_course_structure` и `local_mcp_get_module_content` (тип `read`).
 
-**Разграничение прав (v0.3.0):**
-- Write-сервисы декларируют capabilities в `db/services.php` (`moodle/question:add`; `moodle/category:manage`; `moodle/course:create`+`moodle/course:update`; `moodle/course:manageactivities`+`mod/quiz:addinstance`+`moodle/question:useall`).
-- Read-сервисы **намеренно не декларируют** capability на уровне функции: `execute()` допускает либо `moodle/course:view`, либо активную запись на курс (`is_enrolled()`). Гейт в `db/services.php` отклонил бы записанных на курс пользователей без привилегий, поэтому контроль доступа целиком сосредоточен в `execute()`.
-- Смена категории существующего курса дополнительно требует `moodle/course:changecategory` (`ensure_course`: сервисная декларация содержит только `create`/`update`, поэтому проверка выполняется в `execute()` при фактической смене `category`).
+**Разграничение прав (v0.3.1):**
+- Write-сервисы декларируют capabilities в `db/services.php` (`moodle/question:add`; `moodle/category:manage`; `moodle/course:manageactivities`+`mod/quiz:addinstance`+`moodle/question:useall`).
+- `local_mcp_ensure_course` **намеренно не декларирует** capability на уровне функции (`'capabilities' => ''`): `external_api::validate_context()` требует **все** перечисленные capabilities на валидируемом контексте, поэтому список `create,update` заставлял бы проходить обе проверки в любой ветке. `execute()` сам вызывает `require_capability` под конкретную ветку: `moodle/course:create` при создании, `moodle/course:update` при обновлении, `moodle/course:changecategory` при фактическом переносе курса в другую категорию.
+- `local_mcp_populate_course` дополнительно проверяет `mod/<modname>:addinstance` в `create_module()` для каждого создаваемого модуля (`label`/`page`/`book`/`quiz`): `add_moduleinfo()` эту capability не проверяет, поэтому гейт дублируется по принципу defence in depth; `required_capability_exception` пробрасывается наружу, а не превращается в warning «DB error».
+- Read-сервисы **намеренно не декларируют** capability на уровне функции: `execute()` допускает либо `moodle/course:view`, либо активную запись на курс (`is_enrolled()`); `find_courses` валидирует системный контекст (`context_system::instance()`) и скрывает курсы без `moodle/course:viewhiddencourses`. Гейт в `db/services.php` отклонил бы записанных на курс пользователей без привилегий, поэтому контроль доступа целиком сосредоточен в `execute()`.
 
 **Ключевые особенности реализации под Moodle 5.1:**
 1. **Работа с банком вопросов (`mod_qbank` и `CONTEXT_MODULE`):**
@@ -96,12 +98,13 @@
 | `questionids` | Response | `PARAM_INT[]` | ID импортированных (или найденных) вопросов |
 | `warnings` | Response | `external_warnings` | Список предупреждений |
 
-### Веб-сервисы чтения: `local_mcp_get_course_structure` / `local_mcp_get_module_content`
+### Веб-сервисы чтения: `local_mcp_find_courses` / `local_mcp_get_course_structure` / `local_mcp_get_module_content`
 
-Оба сервиса — тип `read`; capability на уровне функции не декларируется, доступ проверяется в `execute()` (`moodle/course:view` либо активная запись на курс). Ответ в виде JSON-структур (`TypedDict` на стороне Python: `CourseStructureResult`, `ModuleContentResult`).
+Все три сервиса — тип `read`; capability на уровне функции не декларируется, доступ проверяется в `execute()` (`moodle/course:view` либо активная запись на курс; `find_courses` валидирует системный контекст и прячет скрытые курсы без `moodle/course:viewhiddencourses`). Ответ в виде JSON-структур (`TypedDict` на стороне Python: `FindCoursesResult`, `CourseStructureResult`, `ModuleContentResult`).
 
 | Сервис | Запрос | Ответ (ключевые поля) |
 |---|---|---|
+| `local_mcp_find_courses` | `query: string`, `categoryid: int` (0 = все), `limit: int` (1..100, по умолчанию 20) | `success`, `courses[]`: `{id, shortname (raw), fullname (formatted), categoryid, categoryname, visible}` + `warnings[]`; `SITEID` исключён |
 | `local_mcp_get_course_structure` | `courseid: int` | `fullname/shortname/idnumber` + `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, visible, uservisible, supported, char_count_estimate}` + `warnings[]` |
 | `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content (text/markdown), format, truncated}` + `warnings[]`; сервер отдаёт полный очищенный текст выбранных модулей (`truncated=false` на PHP-стороне) — финальная обрезка батча по `max_chars` выполняется MCP-сервером |
 
@@ -144,5 +147,5 @@
 | Сервис | Capabilities (`db/services.php`) | Запрос | Ответ |
 |---|---|---|---|
 | `local_mcp_find_or_create_category` | `moodle/category:manage` | `name`, `parentname` (опц.; родитель ищется сравнением имён в PHP — кросс-БД, верхний уровень при пустом значении) | `success`, `categoryid`, `created`, `warnings[]` |
-| `local_mcp_ensure_course` | `moodle/course:create`, `moodle/course:update` (+ `moodle/course:changecategory` в `execute()` при переносе курса) | `shortname`, `fullname`, `categoryid`, `summary` (HTML), `visible` (только при создании) | `success`, `courseid`, `created`, `visible` (фактический флаг), `warnings[]` |
+| `local_mcp_ensure_course` | сервисная декларация пуста (`'capabilities' => ''`): `moodle/course:create` при создании, `moodle/course:update` при обновлении, `moodle/course:changecategory` при переносе — проверяются в `execute()` | `shortname`, `fullname`, `categoryid`, `summary` (HTML), `visible` (только при создании) | `success`, `courseid`, `created`, `visible` (фактический флаг), `warnings[]` |
 | `local_mcp_populate_course` | `moodle/course:manageactivities`, `mod/quiz:addinstance`, `moodle/question:useall` | `courseid`, `mode` (`replace` / `append`), `sections[]` -> `modules[]`: `modname` (`label`/`page`/`book`/`quiz`), `name`, `intro`, `content`, `visible`, `chapters[]` (book), `questionids[]` + `maxgrade` (quiz) | `success`, `courseid`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]`, `warnings[]` |
