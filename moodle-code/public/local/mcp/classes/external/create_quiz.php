@@ -301,6 +301,148 @@ class create_quiz extends external_api {
     }
 
     /**
+     * Update an existing Quiz activity in place, preserving its cmid and instance id.
+     *
+     * Module metadata (name/intro) is refreshed through update_moduleinfo(); question slots are
+     * rebuilt only when the quiz has no attempts yet, because remove_slot() refuses to delete a
+     * slot that already holds attempt data. Sumgrades are recomputed with the modern grade
+     * calculator and the activity grade item is synced afterwards.
+     *
+     * @param int $courseid Course ID owning the quiz module.
+     * @param int $cmid Existing course module id to update in place.
+     * @param string $name New quiz title.
+     * @param string $intro Optional description text.
+     * @param array<int,int> $questionids Question ids to attach after rebuilding the slots.
+     * @param float $maxgrade Maximum activity grade (kept for API symmetry; sumgrades are recomputed).
+     * @return array {success, quizid, cmid, warnings}
+     * @throws \required_capability_exception When the caller cannot edit activities or manage this quiz.
+     */
+    public static function update_quiz(int $courseid, int $cmid, string $name, string $intro = '',
+            array $questionids = [], float $maxgrade = 10.0): array {
+        global $DB;
+
+        // Authorisation first: the caller must be allowed to edit activities in this course.
+        try {
+            $context = \context_course::instance($courseid);
+        } catch (\Throwable $e) {
+            error_log('MCPCreateQuiz update context failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            return self::update_failure('populatequizupdatefailed', 'course',
+                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+        }
+        require_capability('moodle/course:manageactivities', $context);
+
+        $name = trim($name);
+        if ($name === '') {
+            return self::update_failure('populatequizupdatefailed', 'name',
+                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+        }
+
+        try {
+            $course = get_course($courseid);
+            $cm = get_coursemodule_from_id('quiz', $cmid, $courseid, false, MUST_EXIST);
+            $quiz = $DB->get_record('quiz', ['id' => (int) $cm->instance], '*', MUST_EXIST);
+        } catch (\Throwable $e) {
+            error_log('MCPCreateQuiz update lookup failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            return self::update_failure('populatequizupdatefailed', 'course',
+                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+        }
+
+        $warnings = [];
+
+        // mod/quiz:manage is declared for CONTEXT_MODULE only, so it must be checked at module level.
+        require_capability('mod/quiz:manage', \context_module::instance((int) $cm->id));
+
+        // Refresh the module metadata in place: cmid and instance stay untouched.
+        try {
+            $data = get_moduleinfo_data($cm, $course);
+            $data->name = $name;
+            $data->intro = $intro;
+            $data->introformat = FORMAT_HTML;
+            $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => 0];
+            // Keep the current visibility of the module.
+            $data->visible = (int) $cm->visible;
+
+            list($cm, $moduleinfo) = update_moduleinfo($cm, $data, $course);
+        } catch (\Throwable $e) {
+            error_log('MCPCreateQuiz update_moduleinfo failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            return self::update_failure('populatequizupdatefailed', $name,
+                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+        }
+
+        // Rebuild the question slots only when no attempt data would be destroyed.
+        try {
+            if (!quiz_has_attempts((int) $quiz->id)) {
+                $structure = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
+                $slotnumbers = array_column($structure->get_slots(), 'slot');
+                rsort($slotnumbers);
+                foreach ($slotnumbers as $sn) {
+                    $structure->remove_slot((int) $sn);
+                }
+
+                $quiz->cmid = (int) $cmid;
+                foreach (self::sanitize_question_ids($questionids) as $qid) {
+                    try {
+                        // Enforce per-question capability: only questions the user is allowed to use.
+                        question_require_capability_on($qid, 'use');
+                        quiz_add_quiz_question($qid, $quiz);
+                    } catch (\moodle_exception | \coding_exception $e) {
+                        error_log('MCPCreateQuiz update could not attach question ' . $qid . ': ' . $e->getMessage());
+                        $warnings[] = [
+                            'warningcode' => 'createquizerrorquestionadd',
+                            'item' => 'questionids[' . $qid . ']',
+                            'message' => get_string('createquizerror_questionadd', 'local_mcp'),
+                        ];
+                    }
+                }
+            } else {
+                // Attempts exist: slots cannot be rebuilt safely, only settings were updated.
+                $warnings[] = [
+                    'warningcode' => 'populatequizattempts',
+                    'item' => $name,
+                    'message' => get_string('populateerror_quizattempts', 'local_mcp'),
+                ];
+            }
+
+            // Recompute sumgrades with the modern API, then refresh the activity grade item to match.
+            \mod_quiz\quiz_settings::create((int) $quiz->id)->get_grade_calculator()->recompute_quiz_sumgrades();
+            $quiz = $DB->get_record('quiz', ['id' => (int) $quiz->id]);
+            if ($quiz !== false) {
+                // quiz_grade_item_update() reads the activity grade from the freshly loaded record.
+                $quiz->cmid = (int) $cmid;
+                quiz_grade_item_update($quiz);
+            }
+        } catch (\Throwable $e) {
+            error_log('MCPCreateQuiz update slot/grade failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            return self::update_failure('populatequizupdatefailed', $name,
+                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+        }
+
+        return [
+            'success' => true,
+            'quizid' => (int) $quiz->id,
+            'cmid' => (int) $cmid,
+            'warnings' => $warnings,
+        ];
+    }
+
+    /**
+     * Build a failed update result carrying a single warning.
+     *
+     * @param string $code Warning code, safe for client apps to match on.
+     * @param string $item Name of the item the warning relates to.
+     * @param string $message Human readable message explaining the warning.
+     * @return array Result payload with success=false and zeroed identifiers.
+     */
+    protected static function update_failure(string $code, string $item, string $message): array {
+        return [
+            'success' => false,
+            'quizid' => 0,
+            'cmid' => 0,
+            'warnings' => [['warningcode' => $code, 'item' => $item, 'message' => $message]],
+        ];
+    }
+
+    /**
      * Deduplicate and clean up the incoming question ids.
      *
      * @param mixed $questionids Raw parameter value from validate_parameters().
