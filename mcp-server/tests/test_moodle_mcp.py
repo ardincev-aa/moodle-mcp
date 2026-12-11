@@ -40,6 +40,7 @@ from moodle_mcp.server import (
     _resolve_course_id,
     build_or_update_course,
     find_courses,
+    get_course_materials,
     mcp,
 )
 from moodle_mcp.server import validate_quiz_xml as tool_validate_quiz_xml
@@ -667,6 +668,13 @@ def test_get_course_materials_invalid_max_chars() -> None:
     )
     assert result["success"] is False
     assert "max_chars" in result["error"].lower()
+
+
+def test_get_course_materials_docstring_mentions_quiz() -> None:
+    """Docstring публичного инструмента перечисляет quiz среди читаемых типов."""
+
+    doc = get_course_materials.__doc__ or ""
+    assert "quiz" in doc
 
 
 # === markdown_to_html (шаг 5) ===================================================

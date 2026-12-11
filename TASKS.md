@@ -56,7 +56,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** Тест контракта docstring `get_course_materials`.
+- [x] **Шаг 5:** Тест контракта docstring `get_course_materials`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (1434 строки; append-only)
   - **Точка правки:** добавление теста в секцию `# === get_course_materials` (~строка 560)
