@@ -6,7 +6,7 @@
 Декомпозиция на 6 атомарных шагов (3 × PHP, 3 × Python), каждый — строго один слой и 1–2 файла.
 Шаги 1–4 и 6 — `local`; шаг 5 — `[CLOUD]` (меняются сигнатуры публичных MCP-инструментов, файл `server.py` > 400 строк).
 
-- [ ] **Шаг 1:** PHP WS `local_mcp_find_courses` (новый read-класс) + строки локализации.
+- [x] **Шаг 1:** PHP WS `local_mcp_find_courses` (новый read-класс) + строки локализации.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_courses.php` (новый, ≤250 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (84 строки)
   - **Точка правки:** весь новый файл (класс `find_courses extends external_api`); в lang — добавить 1 строку перед `privacy:metadata` (строка 83)

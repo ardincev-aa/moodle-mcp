@@ -80,5 +80,8 @@ $string['populateerror_bookchapterssyncfailed'] = 'Book chapters could not be sy
 $string['populateerror_quizattempts'] = 'The quiz has existing attempts, so its question slots were not rebuilt; only the quiz settings were updated.';
 $string['populateerror_quizupdatefailed'] = 'The quiz could not be updated in place. Check the server logs for details.';
 
+// Course search web service error strings (find_courses). The lang key mirrors the alphanumeric warning code.
+$string['findcourseserror_db'] = 'A database error occurred while searching for courses. Check the server logs for details.';
+
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
 $string['populateerror_reorderfailed'] = 'Failed to reorder section modules.';
