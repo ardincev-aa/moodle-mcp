@@ -84,5 +84,10 @@ $string['populateerror_invalidmode'] = 'Unsupported population mode: only "repla
 // Course search web service error strings (find_courses). The lang key mirrors the alphanumeric warning code.
 $string['findcourseserror_db'] = 'A database error occurred while searching for courses. Check the server logs for details.';
 
+// Empty section deletion web service error strings (delete_empty_sections). The lang keys mirror the alphanumeric warning codes.
+$string['deletecourseinvalid'] = 'The specified course could not be found or is not accessible.';
+$string['deletedb'] = 'A database error occurred while reading the course sections. Check the server logs for details.';
+$string['deletesectionfailed'] = 'A course section could not be deleted and was skipped. Check the server logs for details.';
+
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
 $string['populateerror_reorderfailed'] = 'Failed to reorder section modules.';
