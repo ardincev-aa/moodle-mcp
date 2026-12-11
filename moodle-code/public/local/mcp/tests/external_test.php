@@ -1814,4 +1814,117 @@ XML;
             'Hidden courses must be skipped for users without moodle/course:viewhiddencourses.');
     }
 
+    /**
+     * Test that get_module_content reads a quiz: question slots are rendered as Markdown with
+     * titles, qtypes, marks and [✓]/[ ] answer markers in slot order.
+     */
+    public function test_get_module_content_quiz(): void {
+        global $DB, $CFG;
+
+        require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // Import two questions through the plugin's own XML importer: they get stable, known
+        // titles and answer texts that we can later look for in the quiz rendering.
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->get_sample_xml(), 'Quiz Content Category')
+        );
+        $this->assertTrue($importres['success']);
+        $questionids = array_map('intval', (array) $importres['questionids']);
+        $this->assertCount(2, $questionids);
+
+        // A quiz activity with two slots carrying the imported questions.
+        $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course]);
+        $quizid = (int) $quiz->id;
+        foreach ($questionids as $qid) {
+            $this->assertNotSame(false, quiz_add_quiz_question($qid, $quiz),
+                'Each imported question must be attachable to the quiz.');
+        }
+        $this->assertCount(2, $DB->get_records('quiz_slots', ['quizid' => $quizid]));
+
+        $result = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute($courseid, [(int) $quiz->cmid])
+        );
+        $this->assertTrue($result['success']);
+
+        $mod = $this->find_content_module($result, (int) $quiz->cmid);
+        $this->assertNotNull($mod, 'The quiz module must be reported in the batch result.');
+        $this->assertSame('markdown', $mod['format']);
+        $this->assertFalse((bool) $mod['truncated']);
+        $this->assertEmpty($mod['warnings'], 'Reading a quiz with viewreports must not warn.');
+
+        // Both questions rendered with their known titles; the heading numbering reflects the
+        // slot order, which follows the underlying question order rather than import order.
+        $content = (string) $mod['content'];
+        $this->assertStringContainsString('PHPUnit Question 1', $content);
+        $this->assertStringContainsString('PHPUnit Question 2', $content);
+
+        // qtype and two-decimal mark in the heading of each question; slot numbers 1..2 exist.
+        $this->assertMatchesRegularExpression('/###\s*1\.\s*\S[^#]*\s*\[multichoice\]\s*\(\s*[\d.]+\s*\)/',
+            $content, 'The first heading must carry the slot number, qtype and mark.');
+        $this->assertMatchesRegularExpression('/###\s*2\.\s*\S[^#]*\s*\[multichoice\]\s*\(\s*[\d.]+\s*\)/',
+            $content, 'The second heading must carry the slot number, qtype and mark.');
+
+        // Correct answers are marked [✓], wrong ones [ ] — with their (trimmed) fractions.
+        $this->assertStringContainsString('[✓]', $content);
+        $this->assertStringContainsString('[ ]', $content);
+        $this->assertStringContainsString('- [✓] 4 (1)', $content);
+        $this->assertStringContainsString('- [ ] 5 (0)', $content);
+    }
+
+    /**
+     * Test that a student without mod/quiz:viewreports or question:viewall|useall gets an
+     * accessdenied warning and empty content for a quiz module.
+     */
+    public function test_get_module_content_quiz_accessdenied_for_student(): void {
+        global $CFG;
+
+        require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute((int) $course->id, $this->get_sample_xml(), 'Quiz Access Category')
+        );
+        $this->assertTrue($importres['success']);
+        $questionids = array_map('intval', (array) $importres['questionids']);
+
+        $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course]);
+        foreach ($questionids as $qid) {
+            quiz_add_quiz_question($qid, $quiz);
+        }
+        $cmid = (int) $quiz->cmid;
+
+        // A plain student in the course: no viewreports, no question:viewall|useall.
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, (int) $course->id, 'student');
+        $this->setUser($student);
+
+        $result = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [$cmid])
+        );
+        // The batch itself succeeds; the module is reported with a warning.
+        $this->assertTrue($result['success']);
+
+        $mod = $this->find_content_module($result, $cmid);
+        $this->assertNotNull($mod, 'The quiz module must still be listed for a student.');
+        $this->assertSame('', (string) $mod['content'], 'No quiz content may leak to a student.');
+
+        $codes = array_column((array) $mod['warnings'], 'warningcode');
+        $this->assertContains('accessdenied', $codes,
+            'A student without review rights must get an accessdenied warning.');
+    }
+
 }
