@@ -168,7 +168,8 @@ class find_courses extends external_api {
         $courses = [];
         foreach ($records as $row) {
             // The site course is never reported: it has no meaningful shortname or category.
-            if ((int) $row->id === SITEID) {
+            // An explicit int cast of SITEID guards against string/loose comparison quirks.
+            if ((int) $row->id === (int) SITEID) {
                 continue;
             }
 

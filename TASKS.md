@@ -40,7 +40,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` && `docker compose exec -T -w /var/www/moodle moodle php admin/cli/purge_caches.php` && `docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/cli/init.php`
 
-- [ ] **Шаг 3:** PHPUnit-тест `find_courses`.
+- [x] **Шаг 3:** PHPUnit-тест `find_courses`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (1618 строк; append-only, под `/split-file` не подпадает)
   - **Точка правки:** добавить `use local_mcp\external\find_courses;` (после строки 28) и `#[CoversClass(find_courses::class)]` (после строки 44); новые тест-методы перед финальной `}` (строка 1617)

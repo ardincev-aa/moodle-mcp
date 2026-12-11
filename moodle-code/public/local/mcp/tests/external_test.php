@@ -21,6 +21,7 @@ use core_external\tests\externallib_testcase;
 use local_mcp\content_helper;
 use local_mcp\external\create_quiz;
 use local_mcp\external\ensure_course;
+use local_mcp\external\find_courses;
 use local_mcp\external\find_or_create_category;
 use local_mcp\external\get_course_structure;
 use local_mcp\external\get_module_content;
@@ -42,6 +43,7 @@ defined('MOODLE_INTERNAL') || die();
 #[\PHPUnit\Framework\Attributes\CoversClass(find_or_create_category::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(ensure_course::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(populate_course::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(find_courses::class)]
 final class external_test extends externallib_testcase {
 
     /**
@@ -1613,6 +1615,203 @@ XML;
             'FIFO matching must reuse the second existing module for the second schema entry.');
         $this->assertSame(2, (int) $DB->count_records('course_modules',
             ['course' => $courseid, 'section' => $sectionid]));
+    }
+
+    /**
+     * find_courses::execute() must filter courses by shortname and formatted full name
+     * case-insensitively, and an empty query must return all non-site courses.
+     */
+    public function test_find_courses_filters_by_shortname_and_fullname(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $alpha = $generator->create_course([
+            'shortname' => 'FCAlphaCourse',
+            'fullname' => 'Find Alpha Course',
+        ]);
+        $beta = $generator->create_course([
+            'shortname' => 'FCBetaCourse',
+            'fullname' => 'Zeta Notes',
+        ]);
+
+        // An uppercase query must match lowercase shortnames: matching is case-insensitive.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FCALPHA')
+        );
+        $this->assertTrue($result['success']);
+        $ids = array_column($result['courses'], 'id');
+        $this->assertContains((int) $alpha->id, $ids);
+        $this->assertNotContains((int) $beta->id, $ids);
+
+        // A query matching only the formatted full name must match too.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('notes')
+        );
+        $this->assertTrue($result['success']);
+        $ids = array_column($result['courses'], 'id');
+        $this->assertContains((int) $beta->id, $ids);
+        $this->assertNotContains((int) $alpha->id, $ids);
+
+        // An empty query returns every non-site course with the full field set.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertEmpty($result['warnings'], 'Successful searches must not emit warnings.');
+        foreach ($result['warnings'] as $warning) {
+            $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', (string) $warning['warningcode']);
+        }
+        $ids = array_column($result['courses'], 'id');
+        $this->assertContains((int) $alpha->id, $ids);
+        $this->assertContains((int) $beta->id, $ids);
+        $this->assertNotContains(SITEID, $ids);
+        foreach ($result['courses'] as $course) {
+            $this->assertSame(
+                ['id', 'shortname', 'fullname', 'categoryid', 'categoryname', 'visible'],
+                array_keys($course)
+            );
+            $this->assertTrue(is_string($course['shortname']));
+            $this->assertTrue(is_bool($course['visible']));
+        }
+
+        // The raw (unformatted) shortname must be returned verbatim.
+        foreach ($result['courses'] as $course) {
+            if ((int) $course['id'] === (int) $alpha->id) {
+                $this->assertSame('FCAlphaCourse', $course['shortname']);
+            }
+        }
+    }
+
+    /**
+     * find_courses::execute() must clamp the requested limit into the 1..100 range.
+     */
+    public function test_find_courses_clamps_limit(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $DB;
+
+        // Count all non-site courses currently in the database (includes any default
+        // course PHPUnit may have created) so the expectation is deterministic.
+        $expected = (int) $DB->count_records('course') - 1;
+
+        for ($i = 1; $i <= 5; $i++) {
+            $this->getDataGenerator()->create_course([
+                'shortname' => 'FCLimit' . $i,
+                'fullname' => 'Limit Test Course ' . $i,
+            ]);
+            $expected++; // Account for the course just created.
+        }
+
+        // A limit of 0 must be clamped up to the lower bound of 1: at least two courses exist, so a returned count of exactly 1 proves the clamp.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('', 0, 0)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(1, $result['courses'], 'A limit of 0 must be clamped to the minimum of 1.');
+
+        // A limit above the maximum is clamped down; every non-site course still fits under 100.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('', 0, 999)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(min(100, $expected), $result['courses'], 'A limit of 999 must be clamped to the maximum and return every non-site course.');
+    }
+
+    /**
+     * find_courses::execute() must restrict results to one category when a positive
+     * categoryid is given and report the raw category name for each match.
+     */
+    public function test_find_courses_category_filter_and_categoryname(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $category1 = $generator->create_category(['name' => 'FC First Category']);
+        $category2 = $generator->create_category(['name' => 'FC Second Category']);
+        $infirst = $generator->create_course([
+            'shortname' => 'FCCatOne',
+            'fullname' => 'Course In First Category',
+            'category' => (int) $category1->id,
+        ]);
+        $insecond = $generator->create_course([
+            'shortname' => 'FCCatTwo',
+            'fullname' => 'Course In Second Category',
+            'category' => (int) $category2->id,
+        ]);
+
+        // Restricting to the first category must return only its courses.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('', (int) $category1->id)
+        );
+        $this->assertTrue($result['success']);
+        $ids = array_column($result['courses'], 'id');
+        $this->assertContains((int) $infirst->id, $ids);
+        $this->assertNotContains((int) $insecond->id, $ids);
+
+        // Every entry must carry the filtered category id and its raw name.
+        foreach ($result['courses'] as $course) {
+            $this->assertSame((int) $category1->id, (int) $course['categoryid']);
+        }
+        $matching = [];
+        foreach ($result['courses'] as $course) {
+            if ((int) $course['id'] === (int) $infirst->id) {
+                $matching[] = $course;
+            }
+        }
+        $this->assertCount(1, $matching);
+        $this->assertSame('FC First Category', $matching[0]['categoryname']);
+    }
+
+    /**
+     * find_courses::execute() must skip hidden courses for callers without
+     * moodle/course:viewhiddencourses while returning them in full to administrators.
+     */
+    public function test_find_courses_hides_hidden_from_student(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $visible = $generator->create_course([
+            'shortname' => 'FCVisibleHidden',
+            'fullname' => 'Visible Course For Hiding Test',
+        ]);
+        $hidden = $generator->create_course([
+            'shortname' => 'FCHiddenSecret',
+            'fullname' => 'Hidden Course For Hiding Test',
+            'visible' => 0,
+        ]);
+
+        // Administrators hold the capability and must receive hidden courses in full.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('')
+        );
+        $this->assertTrue($result['success']);
+        $hiddenentry = null;
+        foreach ($result['courses'] as $course) {
+            if ((int) $course['id'] === (int) $hidden->id) {
+                $hiddenentry = $course;
+            }
+        }
+        $this->assertNotNull($hiddenentry, 'Administrators must see hidden courses.');
+        $this->assertFalse((bool) $hiddenentry['visible']);
+
+        // A plain user without the capability must not receive hidden courses at all.
+        $user = $generator->create_user();
+        $this->setUser($user);
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FC')
+        );
+        $this->assertTrue($result['success']);
+        $ids = array_column($result['courses'], 'id');
+        $this->assertContains((int) $visible->id, $ids);
+        $this->assertNotContains((int) $hidden->id, $ids,
+            'Hidden courses must be skipped for users without moodle/course:viewhiddencourses.');
     }
 
 }
