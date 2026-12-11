@@ -1255,5 +1255,307 @@ XML;
             'A denied category change must not move the course.');
     }
 
+    /**
+     * Replace mode must update an existing module carrying the same (modname, name) in place,
+     * preserving its cmid and reporting action='updated' with the reused module id.
+     */
+    public function test_populate_course_replace_preserves_cmid_same_name(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        // course_modules.section stores the course_sections.id, not the section number.
+        $sectionid = (int) $DB->get_field('course_sections', 'id',
+            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+
+        // First run has nothing to match, so the book is created from scratch.
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'book',
+                    'name' => 'Инструкция',
+                    'intro' => '<p>Intro v1</p>',
+                    'chapters' => [['title' => 'Ch1', 'content' => '<p>old</p>']],
+                ]],
+            ]])
+        );
+        $this->assertTrue($created['success']);
+        $this->assertSame(1, (int) $created['modulescreated']);
+        $this->assertSame(0, (int) $created['modulesupdated']);
+        $this->assertSame('created', $created['modules'][0]['action']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $this->assertGreaterThan(0, $cmid, 'A created module must report a positive cmid.');
+
+        // The very same module id is visible through the structure service.
+        $structure = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid)
+        );
+        $found = $this->find_structured_module($structure, $cmid);
+        $this->assertNotNull($found, 'The created book must be listed in the course structure.');
+        $this->assertSame('book', $found['modname']);
+
+        // Second run with the same name must reuse the existing module instead of recreating it.
+        $updated = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'book',
+                    'name' => 'Инструкция',
+                    'intro' => '<p>Intro v2</p>',
+                    'chapters' => [['title' => 'Ch1', 'content' => '<p>new</p>']],
+                ]],
+            ]])
+        );
+        $this->assertTrue($updated['success']);
+        $this->assertSame(1, (int) $updated['modulesupdated']);
+        $this->assertSame(0, (int) $updated['modulescreated'],
+            'An update in place must not create a second module.');
+        $this->assertSame(0, (int) $updated['modulesdeleted'],
+            'The matched module must not be deleted before the update.');
+        $this->assertSame('updated', $updated['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $updated['modules'][0]['cmid'],
+            'Replace mode must report the preserved course module id.');
+
+        // The cmid is alive and the section still holds exactly one module.
+        $this->assertSame(1, (int) $DB->count_records('course_modules', ['id' => $cmid]),
+            'The course module row must survive the replace run.');
+        $this->assertSame(1, (int) $DB->count_records('course_modules',
+            ['course' => $courseid, 'section' => $sectionid]));
+
+        // Book chapters were re-synchronised in place (one chapter, fresh content).
+        $bookid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $chapters = $DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC');
+        $this->assertCount(1, $chapters, 'Chapter synchronisation must leave exactly the requested chapter.');
+        $chapter = reset($chapters);
+        $this->assertStringContainsString('new', (string) $chapter->content,
+            'Chapter content must be replaced by the schema content.');
+    }
+
+    /**
+     * Replace mode must create a brand new module (with a new cmid) when the requested name does
+     * not match any existing module, deleting the stale one.
+     */
+    public function test_populate_course_replace_creates_new_for_different_name(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $sectionid = (int) $DB->get_field('course_sections', 'id',
+            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [['modname' => 'page', 'name' => 'Page A', 'content' => '<p>Body A</p>']],
+            ]])
+        );
+        $this->assertTrue($first['success']);
+        $this->assertSame('created', $first['modules'][0]['action']);
+        $oldcmid = (int) $first['modules'][0]['cmid'];
+        $this->assertGreaterThan(0, $oldcmid);
+
+        // A different name cannot be matched, so the module is recreated from scratch.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [['modname' => 'page', 'name' => 'Page B', 'content' => '<p>Body B</p>']],
+            ]])
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(0, (int) $second['modulesupdated'],
+            'A module carrying another name must not be treated as an update.');
+        $this->assertSame(1, (int) $second['modulescreated']);
+        $this->assertSame('created', $second['modules'][0]['action']);
+
+        $newcmid = (int) $second['modules'][0]['cmid'];
+        $this->assertNotSame($oldcmid, $newcmid, 'A recreated module must get a new course module id.');
+        $this->assertSame(0, (int) $DB->count_records('course_modules', ['id' => $oldcmid]),
+            'The module with the previous name must be deleted in replace mode.');
+        $this->assertSame(1, (int) $DB->count_records('course_modules',
+            ['course' => $courseid, 'section' => $sectionid]));
+    }
+
+    /**
+     * Replace mode must delete modules that are absent from the schema while keeping the matched
+     * module in place, and report the removed count.
+     */
+    public function test_populate_course_replace_deletes_removed_modules(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $sectionid = (int) $DB->get_field('course_sections', 'id',
+            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+
+        $two = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [
+                    ['modname' => 'page', 'name' => 'Keep Me', 'content' => '<p>Keep</p>'],
+                    ['modname' => 'page', 'name' => 'Remove Me', 'content' => '<p>Remove</p>'],
+                ],
+            ]])
+        );
+        $this->assertTrue($two['success']);
+        $this->assertSame(2, (int) $two['modulescreated']);
+        $this->assertSame(2, (int) $DB->count_records('course_modules',
+            ['course' => $courseid, 'section' => $sectionid]));
+
+        // Only "Keep Me" is requested now: it must be updated and the other page deleted.
+        $one = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [['modname' => 'page', 'name' => 'Keep Me', 'content' => '<p>Keep v2</p>']],
+            ]])
+        );
+        $this->assertTrue($one['success']);
+        $this->assertSame(1, (int) $one['modulesupdated']);
+        $this->assertSame(0, (int) $one['modulescreated']);
+        $this->assertGreaterThanOrEqual(1, (int) $one['modulesdeleted'],
+            'A module missing from the schema must be deleted in replace mode.');
+        $this->assertCount(1, $one['modules']);
+        $this->assertSame('updated', $one['modules'][0]['action']);
+
+        // Exactly the surviving module remains in the section, and it is the matched "Keep Me" page
+        // (the module name lives in the instance table, not in course_modules).
+        $this->assertSame(1, (int) $DB->count_records('course_modules',
+            ['course' => $courseid, 'section' => $sectionid]));
+        $survivingcm = $DB->get_record('course_modules',
+            ['course' => $courseid, 'section' => $sectionid], '*', MUST_EXIST);
+        $this->assertSame((int) $one['modules'][0]['cmid'], (int) $survivingcm->id,
+            'The matched module must keep its course module id.');
+        $this->assertSame('Keep Me', (string) $DB->get_field('page', 'name',
+            ['id' => (int) $survivingcm->instance], MUST_EXIST));
+    }
+
+    /**
+     * A quiz repopulated with the same name and the same questions must be updated in place:
+     * the cmid and instance are preserved and the question slots are not duplicated.
+     */
+    public function test_populate_course_quiz_update_preserves_cmid(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // Import two questions so the quiz can actually carry slots.
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->get_sample_xml(), 'Quiz Update Category')
+        );
+        $this->assertTrue($importres['success']);
+        $questionids = array_map('intval', (array) $importres['questionids']);
+        $this->assertCount(2, $questionids);
+
+        // First run creates the quiz activity together with its slots.
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Тест на месте',
+                    'intro' => '<p>v1</p>',
+                    'questionids' => $questionids,
+                    'maxgrade' => 10.0,
+                ]],
+            ]])
+        );
+        $this->assertTrue($first['success']);
+        $this->assertSame(1, (int) $first['modulescreated']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]));
+
+        // Second run with the same name must update the quiz, not recreate it.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Тест на месте',
+                    'intro' => '<p>v2</p>',
+                    'questionids' => $questionids,
+                    'maxgrade' => 10.0,
+                ]],
+            ]])
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(1, (int) $second['modulesupdated']);
+        $this->assertSame(0, (int) $second['modulescreated']);
+        $this->assertSame('updated', $second['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
+            'The quiz course module id must be preserved by an in-place update.');
+
+        // Same instance record and exactly the same number of slots (no duplicates).
+        $this->assertSame($quizid, (int) $DB->get_field('course_modules', 'instance',
+            ['id' => $cmid], MUST_EXIST));
+        $this->assertSame(1, (int) $DB->count_records('quiz', ['id' => $quizid]));
+        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'Updating a quiz in place must not duplicate its question slots.');
+    }
+
+    /**
+     * The per-module report and the warning codes must stay PARAM_ALPHANUM friendly: the action
+     * field only ever carries 'created' or 'updated' and no warning code contains underscores.
+     */
+    public function test_populate_course_new_warning_codes_alphanumeric(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $schema = [[
+            'sectionnum' => 0,
+            'modules' => [['modname' => 'page', 'name' => 'Action Page', 'content' => '<p>Body</p>']],
+        ]];
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $schema)
+        );
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $schema)
+        );
+
+        $this->assertSame('created', $first['modules'][0]['action']);
+        $this->assertSame('updated', $second['modules'][0]['action']);
+
+        foreach ([$first, $second] as $result) {
+            $this->assertTrue($result['success']);
+            foreach ($result['warnings'] as $warning) {
+                $code = (string) ($warning['warningcode'] ?? '');
+                $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $code,
+                    'Every warning code must satisfy the PARAM_ALPHANUM pattern without underscores.');
+            }
+            foreach ($result['modules'] as $module) {
+                $action = (string) ($module['action'] ?? '');
+                $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $action,
+                    'The module action must satisfy the PARAM_ALPHA pattern.');
+                $this->assertContains($action, ['created', 'updated']);
+                $this->assertGreaterThan(0, (int) $module['cmid'],
+                    'Every reported module must carry a positive cmid.');
+            }
+        }
+    }
 
 }

@@ -694,9 +694,16 @@ class populate_course extends external_api {
             return false;
         }
 
+        // get_cm() hands back a read-only cm_info wrapper, while update_moduleinfo() writes the
+        // raw course_modules row and reads $cm->modname; get_coursemodule_from_id() returns exactly
+        // that shape (plain record + modname).
+        $cm = get_coursemodule_from_id('', (int) $cm->id, 0, false, MUST_EXIST);
+
         try {
-            // get_moduleinfo_data() builds the full moduleinfo from the existing cm and course.
-            $data = get_moduleinfo_data($cm, $course);
+            // get_moduleinfo_data() returns array($cm, $context, $module, $data, $cw): unpack the
+            // tuple so $data is the moduleinfo object (not the list itself). The third element is
+            // the module DB record, so it must not shadow the schema $module array.
+            list($cm, $context, $modulerecord, $data, $cw) = get_moduleinfo_data($cm, $course);
             $data->name = $name;
             $data->intro = $intro;
             $data->introformat = FORMAT_HTML;
@@ -708,6 +715,19 @@ class populate_course extends external_api {
                 $data->intro = $content !== '' ? $content : ($intro !== '' ? $intro : $name);
                 $data->introeditor = ['text' => $data->intro, 'format' => FORMAT_HTML, 'itemid' => 0];
             } else if ($modtype === 'page') {
+                // page_update_instance() rebuilds the serialised display options from these form
+                // fields, so restore them from the stored displayoptions array instead of dropping them.
+                $displayoptions = [];
+                if (!empty($data->displayoptions)) {
+                    $storedoptions = unserialize((string) $data->displayoptions, ['allowed_classes' => false]);
+                    if (is_array($storedoptions)) {
+                        $displayoptions = $storedoptions;
+                    }
+                }
+                $data->printintro = (int) ($displayoptions['printintro'] ?? 0);
+                $data->printlastmodified = (int) ($displayoptions['printlastmodified'] ?? 1);
+                $data->popupwidth = (int) ($displayoptions['popupwidth'] ?? 620);
+                $data->popupheight = (int) ($displayoptions['popupheight'] ?? 450);
                 // page_update_instance() reads the content from this field.
                 $data->page = ['text' => ($content !== '' ? $content : $name), 'format' => FORMAT_HTML, 'itemid' => 0];
             }

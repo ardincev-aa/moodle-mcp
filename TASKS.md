@@ -101,7 +101,7 @@
       - `$string['populateerror_quizupdatefailed'] = 'The quiz could not be updated in place. Check the server logs for details.';` (код `populatequizupdatefailed`)
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive && docker compose exec -T -w /var/www/moodle moodle php admin/cli/purge_caches.php`
 
-- [ ] **Шаг 5:** PHPUnit-тесты на сохранение cmid и поле `action`.
+- [x] **Шаг 5:** PHPUnit-тесты на сохранение cmid и поле `action`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php`
   - **Контракт:** добавить в класс `external_test` (паттерн — как в существующих тестах `populate_course`, через `external_api::clean_returnvalue(populate_course::execute_returns(), ...)`):

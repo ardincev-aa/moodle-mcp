@@ -354,11 +354,15 @@ class create_quiz extends external_api {
 
         // Refresh the module metadata in place: cmid and instance stay untouched.
         try {
-            $data = get_moduleinfo_data($cm, $course);
+            // get_moduleinfo_data() returns array($cm, $context, $module, $data, $cw).
+            list($cm, $context, $module, $data, $cw) = get_moduleinfo_data($cm, $course);
             $data->name = $name;
             $data->intro = $intro;
             $data->introformat = FORMAT_HTML;
             $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => 0];
+            // quiz_process_options() reads the form field name "quizpassword" and writes it back to
+            // the "password" column, so map the stored column into the expected form key.
+            $data->quizpassword = (string) ($data->password ?? '');
             // Keep the current visibility of the module.
             $data->visible = (int) $cm->visible;
 
@@ -376,7 +380,11 @@ class create_quiz extends external_api {
                 $slotnumbers = array_column($structure->get_slots(), 'slot');
                 rsort($slotnumbers);
                 foreach ($slotnumbers as $sn) {
-                    $structure->remove_slot((int) $sn);
+                    // remove_slot() mutates the in-memory structure (it shifts the remaining slots and
+                    // drops question metadata), so take a fresh snapshot for every removal instead of
+                    // reusing one and hitting stale question keys.
+                    $snapshot = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
+                    $snapshot->remove_slot((int) $sn);
                 }
 
                 $quiz->cmid = (int) $cmid;
