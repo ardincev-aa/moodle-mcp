@@ -73,7 +73,7 @@
   - **Зависимости:** нет (клиент независим; WS `local_mcp_find_courses` нужен для интеграционного прогона — шаги 1–2)
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** Инструмент `find_courses` + `_resolve_course_id` + подключение `course_id: int | str` в `list_course_materials`/`get_course_materials`.
+- [x] **Шаг 5:** Инструмент `find_courses` + `_resolve_course_id` + подключение `course_id: int | str` в `list_course_materials`/`get_course_materials`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (958 строк)
   - **Точка правки:** `_resolve_course_id()` — новый хелпер (после `_failure()`, строка 278); `_find_courses_impl()` — новый (после `_list_course_materials_impl`, строка 469); инструмент `find_courses` (после `get_course_materials`, строка 823); изменение сигнатур `list_course_materials` (строки 796–805) и `get_course_materials` (строки 808–823) + их impl (строки 437–469 и 472–539)
@@ -89,6 +89,7 @@
     - Сигнатуры инструментов меняются: `list_course_materials(course_id: int | str)` и `get_course_materials(course_id: int | str, cmids, max_chars=...)`; impl-функции: `_list_course_materials_impl(settings, course_id: int | str, ...)` и `_get_course_materials_impl(settings, course_id: int | str, ...)` — внутри `with build_client(...) as client: resolved = _resolve_course_id(client, course_id); data = client.get_course_structure(resolved)` (аналогично `get_module_content`); ошибка резолва (`MoodleApiError`) → `ToolFailure`
     - Импорт: `FindCoursesResult` добавить в `from moodle_mcp.moodle_client import (...)`
     - ⚠️ После этого шага `pytest` даёт ровно 2 ожидаемых падения (`test_server_registers_seven_tools` — инструментов стало 8; `test_list_course_materials_invalid_courseid` — `"abc"` теперь трактуется как shortname) — закрываются шагом 6
+  - **Отклонение от контракта (зафиксировано шагом 5):** публичное имя параметра инструментов осталось `courseid` (а не `course_id`) — переименование сломало бы существующих MCP-клиентов и тесты `test_*_courseid` из шага 6; расширен только тип: `courseid: int | str`. Константа лимита резолва — `COURSE_ID_LOOKUP_LIMIT = 50`.
   - **Зависимости:** шаг 4 (клиент `find_courses`), шаги 1–2 (WS на сервере для интеграционного прогона)
   - **Проверка:** `cd mcp-server && uv run ruff check .` → OK; `uv run pytest` → 2 ожидаемых падения (см. выше), исправляются шагом 6
 

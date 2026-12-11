@@ -37,10 +37,12 @@ from moodle_mcp.course_schema import (
 from moodle_mcp.moodle_client import (
     CourseStructureResult,
     CreateQuizResult,
+    FindCoursesResult,
     ImportResult,
     ModuleAction,
     ModuleContent,
     MoodleApiError,
+    MoodleClient,
     Settings,
     build_client,
 )
@@ -68,6 +70,9 @@ TRUNCATION_MARKER = (
     " Оставшиеся cm_ids: {cmids} — запросите их отдельным батчем"
     " через get_course_materials(courseid, cmids=[...]).]"
 )
+
+# Сколько курсов запрашивать при резолве courseid по shortname (запас на одноимённые курсы).
+COURSE_ID_LOOKUP_LIMIT = 50
 
 
 class ToolFailure(TypedDict):
@@ -278,6 +283,40 @@ def _failure(message: str) -> ToolFailure:
     return {"success": False, "error": message}
 
 
+def _resolve_course_id(client: MoodleClient, course_id: int | str) -> int:
+    """Приводит идентификатор курса к int: числовой id либо shortname через ``find_courses``.
+
+    @param client открытый клиент Moodle (WS ``local_mcp_find_courses`` уже зарегистрирован);
+    @param course_id id курса числом/числовой строкой либо shortname курса;
+    @return id курса в Moodle;
+    @raises MoodleApiError если shortname пуст, не найден или неоднозначен.
+    """
+    if isinstance(course_id, int) and not isinstance(course_id, bool):
+        return course_id
+
+    raw = str(course_id).strip()
+    if not raw:
+        raise MoodleApiError("courseid не может быть пустым")
+    if raw.isdigit():
+        return int(raw)
+
+    # Один запрос: WS фильтрует по подстроке, точное совпадение проверяем здесь —
+    # иначе 'math' совпадёт с 'math-advanced' и резолв станет неоднозначным.
+    found = client.find_courses(query=raw, limit=COURSE_ID_LOOKUP_LIMIT)
+    matches = [
+        entry
+        for entry in found.get("courses", [])
+        if str(entry.get("shortname", "")).strip().lower() == raw.lower()
+    ]
+    if not matches:
+        raise MoodleApiError(f"Курс с shortname '{raw}' не найден")
+    if len(matches) > 1:
+        raise MoodleApiError(
+            f"Найдено {len(matches)} курсов с shortname '{raw}', уточните идентификатор"
+        )
+    return int(matches[0]["id"])
+
+
 def _generate_quiz_xml_impl(
     settings: Settings,
     topic: str,
@@ -435,20 +474,15 @@ def _build_materials_text(
 
 
 def _list_course_materials_impl(
-    settings: Settings, courseid: int, *, moodle_transport: httpx.BaseTransport | None = None
+    settings: Settings, courseid: int | str, *, moodle_transport: httpx.BaseTransport | None = None
 ) -> CourseStructureResult | ToolFailure:
     """Читает структуру курса (реализация инструмента; тестируется через MockTransport).
 
     @param settings конфигурация приложения;
-    @param courseid id курса Moodle;
+    @param courseid id курса Moodle либо его shortname (резолвится через find_courses);
     @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
     @return CourseStructureResult либо ToolFailure с описанием ошибки.
     """
-    try:
-        courseid = int(courseid)
-    except (TypeError, ValueError):
-        return _failure("courseid должен быть целым числом")
-
     try:
         settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
     except MoodleApiError as exc:
@@ -457,7 +491,8 @@ def _list_course_materials_impl(
     try:
         # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
         with build_client(settings, transport=moodle_transport) as client:
-            data = client.get_course_structure(courseid)
+            resolved = _resolve_course_id(client, courseid)
+            data = client.get_course_structure(resolved)
     except MoodleApiError as exc:
         result: ToolFailure = {"success": False, "error": str(exc)}
         if exc.errorcode:
@@ -469,9 +504,55 @@ def _list_course_materials_impl(
     return data
 
 
+def _find_courses_impl(
+    settings: Settings,
+    query: str = "",
+    category_id: int = 0,
+    limit: int = 20,
+    *,
+    moodle_transport: httpx.BaseTransport | None = None,
+) -> FindCoursesResult | ToolFailure:
+    """Ищет курсы Moodle по подстроке shortname/fullname (реализация инструмента).
+
+    @param settings конфигурация приложения;
+    @param query подстрока без учёта регистра; пустая строка — все курсы, кроме курса сайта;
+    @param category_id id категории для фильтрации; 0 — без фильтра;
+    @param limit максимум записей в выдаче (1..100);
+    @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
+    @return FindCoursesResult либо ToolFailure с описанием ошибки.
+    """
+    try:
+        limit = int(limit)
+        category_id = int(category_id)
+    except (TypeError, ValueError):
+        return _failure("limit и category_id должны быть целыми числами")
+    if limit < 1 or limit > 100:
+        return _failure("limit должен быть в диапазоне 1..100")
+    if category_id < 0:
+        return _failure("category_id не может быть отрицательным")
+
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    try:
+        with build_client(settings, transport=moodle_transport) as client:
+            data = client.find_courses(query, category_id, limit)
+    except MoodleApiError as exc:
+        result: ToolFailure = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            result["errorcode"] = exc.errorcode
+        return result
+
+    # client.find_courses бросает исключение при success=false, поэтому здесь success=True.
+    data["success"] = True
+    return data
+
+
 def _get_course_materials_impl(
     settings: Settings,
-    courseid: int,
+    courseid: int | str,
     cmids: list[int],
     max_chars: int = DEFAULT_MAX_CHARS,
     *,
@@ -480,17 +561,12 @@ def _get_course_materials_impl(
     """Читает материалы курса и обрезает их по лимиту max_chars (реализация инструмента).
 
     @param settings конфигурация приложения;
-    @param courseid id курса Moodle;
+    @param courseid id курса Moodle либо его shortname (резолвится через find_courses);
     @param cmids список id модулей курса для чтения;
     @param max_chars суммарный лимит символов текста materials (> 0);
     @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
     @return CourseMaterialsResult либо {"success": False, "error", "errorcode"?}.
     """
-    try:
-        courseid = int(courseid)
-    except (TypeError, ValueError):
-        return _failure("courseid должен быть целым числом")
-
     # Нормализуем cmids до списка целых чисел: LLM/клиент могли прислать строки.
     normalized_cmids: list[int] = []
     for raw in cmids or []:
@@ -513,7 +589,8 @@ def _get_course_materials_impl(
 
     try:
         with build_client(settings, transport=moodle_transport) as client:
-            data = client.get_module_content(courseid, normalized_cmids)
+            resolved = _resolve_course_id(client, courseid)
+            data = client.get_module_content(resolved, normalized_cmids)
     except MoodleApiError as exc:
         result: ToolFailure = {"success": False, "error": str(exc)}
         if exc.errorcode:
@@ -528,7 +605,7 @@ def _get_course_materials_impl(
 
     return {
         "success": True,
-        "courseid": courseid,
+        "courseid": resolved,
         "materials": materials,
         "total_chars": total_chars,
         "returned_chars": len(materials),
@@ -794,10 +871,10 @@ def validate_quiz_xml(xmlcontent: str) -> dict[str, object]:
 
 
 @mcp.tool()
-def list_course_materials(courseid: int) -> CourseStructureResult | ToolFailure:
+def list_course_materials(courseid: int | str) -> CourseStructureResult | ToolFailure:
     """Возвращает структуру курса Moodle: секции и модули без контента.
 
-    @param courseid id курса Moodle;
+    @param courseid id курса Moodle либо его shortname (например ``my-course-2024``);
     @return CourseStructureResult с деревом sections[].modules[] (поддерживаемые
         модули помечены supported=true, объём контента — char_count_estimate) либо
         ToolFailure при ошибке.
@@ -807,11 +884,11 @@ def list_course_materials(courseid: int) -> CourseStructureResult | ToolFailure:
 
 @mcp.tool()
 def get_course_materials(
-    courseid: int, cmids: list[int], max_chars: int = DEFAULT_MAX_CHARS
+    courseid: int | str, cmids: list[int], max_chars: int = DEFAULT_MAX_CHARS
 ) -> CourseMaterialsResult | ToolFailure:
     """Читает очищенные материалы указанных модулей курса (page, book, label, resource).
 
-    @param courseid id курса Moodle;
+    @param courseid id курса Moodle либо его shortname (например ``my-course-2024``);
     @param cmids список id модулей для чтения;
     @param max_chars суммарный лимит символов materials (> 0); при превышении текст
         обрезается с маркером [TRUNCATED: ...], пропущенные cm_ids возвращаются в omitted_cmids;
@@ -821,6 +898,21 @@ def get_course_materials(
     return _get_course_materials_impl(
         Settings(), courseid, cmids, max_chars
     )
+
+
+@mcp.tool()
+def find_courses(
+    query: str = "", category_id: int = 0, limit: int = 20
+) -> FindCoursesResult | ToolFailure:
+    """Ищет курсы Moodle по подстроке shortname/fullname.
+
+    @param query подстрока без учёта регистра; пустая строка — все курсы, кроме курса сайта;
+    @param category_id id категории Moodle для фильтрации; 0 — без фильтра;
+    @param limit максимум записей в выдаче (1..100);
+    @return FindCoursesResult со списком courses (id, shortname, fullname, categoryid,
+        categoryname, visible) либо ToolFailure при ошибке.
+    """
+    return _find_courses_impl(Settings(), query, category_id, limit)
 
 
 @mcp.tool()
