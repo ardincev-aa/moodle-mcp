@@ -307,7 +307,7 @@ class get_module_content extends external_api {
             }
         }
         if ($file === null) {
-            return ['', 'text', self::resource_warning_mapping('cmnotfound')]; // No attachment at all.
+            return ['', 'text', self::resource_warning_mapping('filemissing')]; // No attachment at all.
         }
 
         if (!content_helper::is_supported_file((string) $file->get_filename())) {

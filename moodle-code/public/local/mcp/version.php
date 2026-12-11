@@ -7,7 +7,7 @@
 // (at your option) any later version.
 
 $plugin->component = 'local_mcp';
-$plugin->version   = 2026121100;        // YYYYMMDDXX: replace-mode in-place module update (cmid preserved), modulesupdated/modules[] report.
-$plugin->requires  = 2025041400;        // Moodle 5.0+ (branch point of MOODLE_500_STABLE).
+$plugin->version   = 2026121101;        // YYYYMMDDXX: requires bump to 5.1 + resource warning fix.
+$plugin->requires  = 2025100600;        // Moodle 5.1+ (branch point of MOODLE_501_STABLE).
 $plugin->maturity  = MATURITY_ALPHA;    // Alpha stage plugin.
-$plugin->release   = '0.3.0';           // Human friendly version name.
+$plugin->release   = '0.3.1';           // Human friendly version name.
