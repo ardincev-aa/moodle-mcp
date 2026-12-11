@@ -251,20 +251,7 @@ class populate_course extends external_api {
                 }
 
                 // Build a FIFO map keyed by "modname|name" so duplicate names are matched in order.
-                foreach ((array) $sectioncminfo as $cmid) {
-                    try {
-                        $existingcm = $freshmodinfo->get_cm((int) $cmid);
-                    } catch (\moodle_exception $e) {
-                        error_log('MCPPopulateCourse cm lookup failure (cmid ' . $cmid . '): ' . $e->getMessage());
-                        continue;
-                    }
-                    if ($existingcm === null) {
-                        continue;
-                    }
-                    $key = mb_strtolower(trim($existingcm->modname)) . '|' . trim((string) $existingcm->name);
-                    // Store the complete cm_info from get_cm(): update_module() needs the full record.
-                    $existingcmlist[$key][] = $existingcm;
-                }
+                $existingcmlist = self::index_existing_modules($freshmodinfo, (array) $sectioncminfo);
             }
 
             // Create or update the requested modules in schema order.
@@ -393,6 +380,35 @@ class populate_course extends external_api {
         return ['success' => true, 'courseid' => (int) $courseid, 'sectionsprocessed' => $sectionsprocessed,
             'modulescreated' => $modulescreated, 'modulesupdated' => $modulesupdated,
             'modulesdeleted' => $modulesdeleted, 'modules' => $modulereport, 'warnings' => $warnings];
+    }
+
+    /**
+     * Build a FIFO index of the existing modules of one section, keyed by "modname|name".
+     *
+     * Duplicate names are matched in sequence order: the first schema module carrying a name
+     * takes the first existing module with that name, the second takes the second, and so on.
+     * The complete cm_info from get_cm() is stored because update_module() needs the full record.
+     *
+     * @param object $modinfo Fast modinfo snapshot of the course.
+     * @param array $sectioncminfo Module ids of the section in sequence order.
+     * @return array Map "lowercase modname|name" => list of cm_info records.
+     */
+    protected static function index_existing_modules(object $modinfo, array $sectioncminfo): array {
+        $existingcmlist = [];
+        foreach ((array) $sectioncminfo as $cmid) {
+            try {
+                $existingcm = $modinfo->get_cm((int) $cmid);
+            } catch (\moodle_exception $e) {
+                error_log('MCPPopulateCourse cm lookup failure (cmid ' . $cmid . '): ' . $e->getMessage());
+                continue;
+            }
+            if ($existingcm === null) {
+                continue;
+            }
+            $key = mb_strtolower(trim($existingcm->modname)) . '|' . trim((string) $existingcm->name);
+            $existingcmlist[$key][] = $existingcm;
+        }
+        return $existingcmlist;
     }
 
     /**

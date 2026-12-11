@@ -1558,4 +1558,61 @@ XML;
         }
     }
 
+    /**
+     * Replace mode must match duplicate (modname, name) pairs in a deterministic FIFO order:
+     * the first schema module takes the first existing module with that name, the second the second.
+     */
+    public function test_populate_course_replace_duplicate_names_fifo(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $sectionid = (int) $DB->get_field('course_sections', 'id',
+            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+
+        $schema = [[
+            'sectionnum' => 0,
+            'modules' => [
+                ['modname' => 'page', 'name' => 'Дубликат', 'content' => '<p>A1</p>'],
+                ['modname' => 'page', 'name' => 'Дубликат', 'content' => '<p>A2</p>'],
+            ],
+        ]];
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $schema)
+        );
+        $this->assertTrue($first['success']);
+        $this->assertSame(2, (int) $first['modulescreated']);
+        $this->assertSame('created', $first['modules'][0]['action']);
+        $this->assertSame('created', $first['modules'][1]['action']);
+        $firstcmid = (int) $first['modules'][0]['cmid'];
+        $secondcmid = (int) $first['modules'][1]['cmid'];
+        $this->assertGreaterThan(0, $firstcmid);
+        $this->assertGreaterThan(0, $secondcmid);
+        $this->assertNotSame($firstcmid, $secondcmid);
+
+        // Second run must reuse both modules in sequence order without creating or deleting anything.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $schema)
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(2, (int) $second['modulesupdated'],
+            'Both duplicate-named modules must be matched and updated in place.');
+        $this->assertSame(0, (int) $second['modulescreated']);
+        $this->assertSame(0, (int) $second['modulesdeleted']);
+        $this->assertSame('updated', $second['modules'][0]['action']);
+        $this->assertSame('updated', $second['modules'][1]['action']);
+        // FIFO: the first schema module reuses the first existing cm, the second reuses the second.
+        $this->assertSame($firstcmid, (int) $second['modules'][0]['cmid'],
+            'FIFO matching must reuse the first existing module for the first schema entry.');
+        $this->assertSame($secondcmid, (int) $second['modules'][1]['cmid'],
+            'FIFO matching must reuse the second existing module for the second schema entry.');
+        $this->assertSame(2, (int) $DB->count_records('course_modules',
+            ['course' => $courseid, 'section' => $sectionid]));
+    }
+
 }
