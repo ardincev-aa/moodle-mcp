@@ -175,68 +175,22 @@ class populate_course extends external_api {
             $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
 
             $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
-            $section = self::resolve_section($sectionnum, $name, $allsections);
-            if ($section === false && $sectionnum >= 0) {
-                // An explicit section number that does not exist: report it instead of guessing.
-                $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
-                    'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
+            $sectionresult = self::resolve_and_prepare_section($sectionnum, $name, $summary, $visible, $index,
+                $courseid, $course, $allsections, $warnings);
+            if ($sectionresult['failure'] !== null) {
+                return $sectionresult['failure'];
+            }
+            if ($sectionresult['section'] === null) {
+                // Missing explicit section number: the warning was already collected by the helper.
                 continue;
             }
-            $issectionnew = false;
-            if ($section === false) {
-                // Unresolved section (sectionnum -1 without a name match): create a new one at the end.
-                try {
-                    // course_create_section() returns the new course_sections record, not just its id.
-                    $newsection = course_create_section($courseid);
-                } catch (\moodle_exception $e) {
-                    error_log('MCPPopulateCourse section creation failure (course ' . $courseid . '): ' . $e->getMessage());
-                    return self::failure('populatedb', 'sections[' . $index . ']', get_string('populateerror_db', 'local_mcp'));
-                }
-                if (empty($newsection->id) || empty($newsection->section)) {
-                    error_log('MCPPopulateCourse section creation returned an incomplete record (course ' . $courseid . ')');
-                    return self::failure('populatedb', 'sections[' . $index . ']', get_string('populateerror_db', 'local_mcp'));
-                }
-                $section = clone $newsection;
-                $issectionnew = true;
-            }
-
-            // Write the section metadata only when it actually differs from the request.
-            if ($issectionnew || ($name !== '' && trim((string) $section->name) !== $name)
-                    || (int) $section->visible !== $visible) {
-                $sectiondata = (object) [
-                    'summaryformat' => FORMAT_HTML,
-                    'visible' => $issectionnew ? 1 : $visible,
-                ];
-                if ($name !== '') {
-                    $sectiondata->name = $name;
-                }
-                if ($summary !== '') {
-                    $sectiondata->summary = $summary;
-                }
-                try {
-                    course_update_section($course, $section, $sectiondata);
-                } catch (\moodle_exception $e) {
-                    error_log('MCPPopulateCourse section update failure (course ' . $courseid . '): ' . $e->getMessage());
-                    return self::failure('populatedb', 'sections[' . $index . ']', get_string('populateerror_db', 'local_mcp'));
-                }
-            }
-
-            // Refresh the section list so later entries resolve the section we have just touched.
-            try {
-                $allsections = self::load_sections($courseid);
-            } catch (\dml_exception $e) {
-                error_log('MCPPopulateCourse sections reload DB failure: ' . $e->getMessage());
-                return self::failure('populatedb', 'sections[' . $index . ']', get_string('populateerror_db', 'local_mcp'));
-            }
+            $section = $sectionresult['section'];
 
             // Replace mode: match existing modules by (modname, name) and update them in place.
             $existingcmlist = [];
             // Final cmid per schema module in this section, used to reorder the sequence afterwards.
             // Reset on every section so one section never reorders another.
             $orderedcmids = [];
-            // Existing modules that survived a failed delete; appended to the sequence so they
-            // are not orphaned (still in course_modules, but invisible on the course page).
-            $faileddeletecmids = [];
             // Fresh modinfo snapshot of this section; only built in replace mode.
             $freshmodinfo = null;
             if ($mode === 'replace') {
@@ -256,100 +210,17 @@ class populate_course extends external_api {
 
             // Create or update the requested modules in schema order.
             foreach ($modules as $mindex => $module) {
-                try {
-                    if (!is_array($module)) {
-                        $module = [];
-                    }
-                    $modname = mb_strtolower(trim((string) ($module['modname'] ?? '')));
-                    $modulename = trim((string) ($module['name'] ?? ''));
-
-                    // Replace mode: consume the first unused existing module with the same (modname, name).
-                    $matchedcm = null;
-                    if ($mode === 'replace') {
-                        $key = mb_strtolower($modname) . '|' . trim((string) ($module['name'] ?? ''));
-                        if (!empty($existingcmlist[$key])) {
-                            // Deterministic positional FIFO: the first schema module with a name takes
-                            // the first existing module carrying that name, the second takes the second.
-                            $matchedcm = array_shift($existingcmlist[$key]);
-                        }
-                    }
-
-                    if ($matchedcm !== null) {
-                        // Update the existing module in place instead of deleting and recreating it.
-                        try {
-                            $updated = self::update_module($course, (object) $section, $matchedcm,
-                                ['modname' => $modname, 'name' => $modulename] + $module, $warnings);
-                        } catch (\Throwable $e) {
-                            error_log('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
-                                ']: ' . $e->getMessage());
-                            return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
-                                get_string('populateerror_db', 'local_mcp'));
-                        }
-                        if (is_array($updated) && !empty($updated['cmid'])) {
-                            $modulesupdated++;
-                            // The preserved cmid is reported by update_module() itself.
-                            $orderedcmids[] = (int) $updated['cmid'];
-                            $modulereport[] = ['modname' => $modname, 'name' => $modulename,
-                                'action' => 'updated', 'cmid' => (int) $updated['cmid']];
-                        } else {
-                            // Update failed: keep the untouched module in the section sequence so the
-                            // reorder step below does not silently drop it from the course page.
-                            $orderedcmids[] = (int) $matchedcm->id;
-                        }
-                    } else {
-                        try {
-                            $created = self::create_module($course, (object) $section, $module, $warnings);
-                        } catch (\Throwable $e) {
-                            error_log('MCPPopulateCourse module handling failure in sections[' . $index . '][' . $mindex .
-                                ']: ' . $e->getMessage());
-                            return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
-                                get_string('populateerror_db', 'local_mcp'));
-                        }
-                        if (is_array($created) && !empty($created['cmid'])) {
-                            $modulescreated++;
-                            // create_module() reports the course module id of the new activity.
-                            $orderedcmids[] = (int) $created['cmid'];
-                            $modulereport[] = ['modname' => $modname, 'name' => $modulename,
-                                'action' => 'created', 'cmid' => (int) $created['cmid']];
-                        }
-                    }
-                } catch (\Throwable $e) {
-                    error_log('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
-                        ']: ' . $e->getMessage());
-                    return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
-                        get_string('populateerror_db', 'local_mcp'));
+                $failure = self::process_module($course, (object) $section, is_array($module) ? $module : [], $mode,
+                    $existingcmlist, $orderedcmids, $modulereport, $warnings, $modulescreated, $modulesupdated,
+                    $index, $mindex);
+                if ($failure !== null) {
+                    return $failure;
                 }
             }
 
             // Replace mode leftovers: delete existing modules that the schema did not match.
             if ($mode === 'replace') {
-                foreach ($existingcmlist as $leftovercms) {
-                    foreach ((array) $leftovercms as $leftovercm) {
-                        $cmidtodelete = (int) $leftovercm->id;
-                        try {
-                            course_delete_module($cmidtodelete);
-                            $modulesdeleted++;
-                        } catch (\moodle_exception $e) {
-                            error_log('MCPPopulateCourse module delete failure (cmid ' . $cmidtodelete . '): ' .
-                                $e->getMessage());
-                            // Remember the survivor: the reorder step below must keep it in the sequence.
-                            $faileddeletecmids[] = $cmidtodelete;
-                            $warnings[] = ['warningcode' => 'populatemoddeletefailed',
-                                'item' => 'cmid:' . $cmidtodelete,
-                                'message' => get_string('populateerror_moddeletefailed', 'local_mcp')];
-                        }
-                    }
-                }
-
-                // Modules that could not be deleted are still owned by this section: append them to
-                // the ordered list (keeping their relative order) so the sequence rewrite below does
-                // not detach them from the course page.
-                foreach ($faileddeletecmids as $failedcmid) {
-                    $failedcmid = (int) $failedcmid;
-                    if ($failedcmid > 0 && !in_array($failedcmid, $orderedcmids, true)) {
-                        $orderedcmids[] = $failedcmid;
-                    }
-                }
+                self::delete_leftover_modules($existingcmlist, $orderedcmids, $warnings, $modulesdeleted);
 
                 // Reorder the section so modules follow the schema order.
                 if (!empty($orderedcmids)) {
@@ -412,6 +283,139 @@ class populate_course extends external_api {
     }
 
     /**
+     * Delete the existing modules of a section that the schema did not match (replace mode).
+     *
+     * Modules whose delete fails are remembered and appended to the ordered sequence so the
+     * reorder step of the caller can keep them attached to the course page: they still exist in
+     * course_modules, so dropping them from the sequence would hide them from the course view.
+     *
+     * @param array $existingcmlist FIFO map of unused existing modules ("modname|name" => cm list).
+     * @param array &$orderedcmids Final cmid sequence of the section, extended with failed deletes.
+     * @param array &$warnings Warning list, appended on every failed delete.
+     * @param int &$modulesdeleted Deleted module counter, incremented on success.
+     */
+    protected static function delete_leftover_modules(array $existingcmlist, array &$orderedcmids,
+            array &$warnings, int &$modulesdeleted): void {
+        $faileddeletecmids = [];
+        foreach ($existingcmlist as $leftovercms) {
+            foreach ((array) $leftovercms as $leftovercm) {
+                $cmidtodelete = (int) $leftovercm->id;
+                try {
+                    course_delete_module($cmidtodelete);
+                    $modulesdeleted++;
+                } catch (\moodle_exception $e) {
+                    error_log('MCPPopulateCourse module delete failure (cmid ' . $cmidtodelete . '): ' .
+                        $e->getMessage());
+                    // Remember the survivor: the reorder step of the caller must keep it in the sequence.
+                    $faileddeletecmids[] = $cmidtodelete;
+                    $warnings[] = ['warningcode' => 'populatemoddeletefailed',
+                        'item' => 'cmid:' . $cmidtodelete,
+                        'message' => get_string('populateerror_moddeletefailed', 'local_mcp')];
+                }
+            }
+        }
+
+        // Modules that could not be deleted are still owned by this section: append them to the
+        // ordered list (keeping their relative order) so the sequence rewrite does not detach them
+        // from the course page.
+        foreach ($faileddeletecmids as $failedcmid) {
+            $failedcmid = (int) $failedcmid;
+            if ($failedcmid > 0 && !in_array($failedcmid, $orderedcmids, true)) {
+                $orderedcmids[] = $failedcmid;
+            }
+        }
+    }
+
+    /**
+     * Create or update one schema module of a section (replace mode updates matched modules in place).
+     *
+     * Replace mode consumes the first unused existing module with the same (modname, name) so
+     * duplicates keep their original order; every other module is created. Counters, the ordered
+     * cmid sequence and the per-module action report are updated through references so the caller
+     * stays a thin loop.
+     *
+     * @param object $course Course record.
+     * @param object $section Target section record.
+     * @param array $module Schema definition of the module.
+     * @param string $mode 'replace' or 'append'.
+     * @param array &$existingcmlist Unused existing modules, consumed on match.
+     * @param array &$orderedcmids Final cmid sequence of the section.
+     * @param array &$modulereport Per-module action report of the response.
+     * @param array &$warnings Warning list, appended by the called helpers.
+     * @param int &$modulescreated Created module counter.
+     * @param int &$modulesupdated Updated module counter.
+     * @param int $index Request section index, used in error items.
+     * @param int $mindex Module index inside the section, used in error items.
+     * @return array|null Failure payload for a short circuit, null when the module was handled.
+     */
+    protected static function process_module(object $course, object $section, array $module, string $mode,
+            array &$existingcmlist, array &$orderedcmids, array &$modulereport, array &$warnings,
+            int &$modulescreated, int &$modulesupdated, int $index, int $mindex): ?array {
+        try {
+            $modname = mb_strtolower(trim((string) ($module['modname'] ?? '')));
+            $modulename = trim((string) ($module['name'] ?? ''));
+
+            // Replace mode: consume the first unused existing module with the same (modname, name).
+            $matchedcm = null;
+            if ($mode === 'replace') {
+                $key = mb_strtolower($modname) . '|' . trim((string) ($module['name'] ?? ''));
+                if (!empty($existingcmlist[$key])) {
+                    // Deterministic positional FIFO: the first schema module with a name takes
+                    // the first existing module carrying that name, the second takes the second.
+                    $matchedcm = array_shift($existingcmlist[$key]);
+                }
+            }
+
+            if ($matchedcm !== null) {
+                // Update the existing module in place instead of deleting and recreating it.
+                try {
+                    $updated = self::update_module($course, $section, $matchedcm,
+                        ['modname' => $modname, 'name' => $modulename] + $module, $warnings);
+                } catch (\Throwable $e) {
+                    error_log('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
+                        ']: ' . $e->getMessage());
+                    return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
+                        get_string('populateerror_db', 'local_mcp'));
+                }
+                if (is_array($updated) && !empty($updated['cmid'])) {
+                    $modulesupdated++;
+                    // The preserved cmid is reported by update_module() itself.
+                    $orderedcmids[] = (int) $updated['cmid'];
+                    $modulereport[] = ['modname' => $modname, 'name' => $modulename,
+                        'action' => 'updated', 'cmid' => (int) $updated['cmid']];
+                } else {
+                    // Update failed: keep the untouched module in the section sequence so the
+                    // reorder step does not silently drop it from the course page.
+                    $orderedcmids[] = (int) $matchedcm->id;
+                }
+            } else {
+                try {
+                    $created = self::create_module($course, $section, $module, $warnings);
+                } catch (\Throwable $e) {
+                    error_log('MCPPopulateCourse module handling failure in sections[' . $index . '][' . $mindex .
+                        ']: ' . $e->getMessage());
+                    return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
+                        get_string('populateerror_db', 'local_mcp'));
+                }
+                if (is_array($created) && !empty($created['cmid'])) {
+                    $modulescreated++;
+                    // create_module() reports the course module id of the new activity.
+                    $orderedcmids[] = (int) $created['cmid'];
+                    $modulereport[] = ['modname' => $modname, 'name' => $modulename,
+                        'action' => 'created', 'cmid' => (int) $created['cmid']];
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
+                ']: ' . $e->getMessage());
+            return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
+                get_string('populateerror_db', 'local_mcp'));
+        }
+
+        return null;
+    }
+
+    /**
      * Load all course_sections records of a course, keyed by section id.
      *
      * @param int $courseid Course ID.
@@ -452,6 +456,89 @@ class populate_course extends external_api {
         }
 
         return false;
+    }
+
+    /**
+     * Resolve (or create) the target section and write the requested section metadata.
+     *
+     * Resolution tries the explicit section number first and the section name second; an
+     * unresolved name based request (sectionnum -1) creates a new section at the end of the course,
+     * while an unresolved explicit number is reported as a warning. The section list is reloaded
+     * through the reference so later entries of the same request resolve the touched section.
+     *
+     * @param int $sectionnum Requested section number (-1 = resolve by name or create new).
+     * @param string $name Section name from the request.
+     * @param string $summary Section summary (HTML) from the request.
+     * @param int $visible Requested visibility (0|1).
+     * @param int $index Request section index, used for warning items.
+     * @param int $courseid Course ID.
+     * @param object $course Course record, needed by course_update_section().
+     * @param array &$allsections Section records, reloaded on return.
+     * @param array &$warnings Warning list, appended when the section does not exist.
+     * @return array {section: ?object, failure: ?array} Section null + failure null means "skip".
+     */
+    protected static function resolve_and_prepare_section(int $sectionnum, string $name, string $summary, int $visible,
+            int $index, int $courseid, object $course, array &$allsections, array &$warnings): array {
+        $section = self::resolve_section($sectionnum, $name, $allsections);
+        if ($section === false && $sectionnum >= 0) {
+            // An explicit section number that does not exist: report it instead of guessing.
+            $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
+                'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
+            return ['section' => null, 'failure' => null];
+        }
+
+        $issectionnew = false;
+        if ($section === false) {
+            // Unresolved section (sectionnum -1 without a name match): create a new one at the end.
+            try {
+                // course_create_section() returns the new course_sections record, not just its id.
+                $newsection = course_create_section($courseid);
+            } catch (\moodle_exception $e) {
+                error_log('MCPPopulateCourse section creation failure (course ' . $courseid . '): ' . $e->getMessage());
+                return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
+                    get_string('populateerror_db', 'local_mcp'))];
+            }
+            if (empty($newsection->id) || empty($newsection->section)) {
+                error_log('MCPPopulateCourse section creation returned an incomplete record (course ' . $courseid . ')');
+                return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
+                    get_string('populateerror_db', 'local_mcp'))];
+            }
+            $section = clone $newsection;
+            $issectionnew = true;
+        }
+
+        // Write the section metadata only when it actually differs from the request.
+        if ($issectionnew || ($name !== '' && trim((string) $section->name) !== $name)
+                || (int) $section->visible !== $visible) {
+            $sectiondata = (object) [
+                'summaryformat' => FORMAT_HTML,
+                'visible' => $issectionnew ? 1 : $visible,
+            ];
+            if ($name !== '') {
+                $sectiondata->name = $name;
+            }
+            if ($summary !== '') {
+                $sectiondata->summary = $summary;
+            }
+            try {
+                course_update_section($course, $section, $sectiondata);
+            } catch (\moodle_exception $e) {
+                error_log('MCPPopulateCourse section update failure (course ' . $courseid . '): ' . $e->getMessage());
+                return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
+                    get_string('populateerror_db', 'local_mcp'))];
+            }
+        }
+
+        // Refresh the section list so later entries resolve the section we have just touched.
+        try {
+            $allsections = self::load_sections($courseid);
+        } catch (\dml_exception $e) {
+            error_log('MCPPopulateCourse sections reload DB failure: ' . $e->getMessage());
+            return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
+                get_string('populateerror_db', 'local_mcp'))];
+        }
+
+        return ['section' => $section, 'failure' => null];
     }
 
     /**
@@ -497,24 +584,7 @@ class populate_course extends external_api {
             $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
             $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
 
-            try {
-                $result = \local_mcp\external\create_quiz::execute(
-                    (int) $course->id, $name, $intro, (int) $section->section, $questionids, (float) $maxgrade);
-            } catch (\Throwable $e) {
-                error_log('MCPPopulateCourse quiz delegation failure: ' . $e->getMessage());
-                $warnings[] = ['warningcode' => 'populatequizfailed', 'item' => $name,
-                    'message' => get_string('populateerror_quizcreationfailed', 'local_mcp')];
-                return false;
-            }
-
-            if (empty($result['success'])) {
-                error_log('MCPPopulateCourse quiz creation failed (' . $name . ')');
-                $warnings[] = ['warningcode' => 'populatequizfailed', 'item' => $name,
-                    'message' => get_string('populateerror_quizcreationfailed', 'local_mcp')];
-                return false;
-            }
-
-            return ['cmid' => (int) ($result['cmid'] ?? 0), 'instance' => (int) ($result['quizid'] ?? 0)];
+            return self::create_quiz_module($course, $section, $name, $intro, $questionids, $maxgrade, $warnings);
         }
 
         try {
@@ -535,6 +605,44 @@ class populate_course extends external_api {
         }
 
         return ['cmid' => (int) $cm->coursemodule, 'instance' => (int) $cm->instance];
+    }
+
+    /**
+     * Create a quiz activity in the given section.
+     *
+     * Creation is delegated to create_quiz::execute() so the quiz logic (instance, grade item and
+     * question slots) lives in a single place; a delegation failure is reported as a warning so the
+     * remaining modules of the request are still processed.
+     *
+     * @param object $course Course record.
+     * @param object $section Target section record.
+     * @param string $name Quiz name.
+     * @param string $intro Quiz intro (HTML).
+     * @param array $questionids Question ids to place into the quiz.
+     * @param float $maxgrade Maximum grade of the quiz.
+     * @param array &$warnings Warning list, appended on recoverable failures.
+     * @return array|false ['cmid' => int, 'instance' => int] on success, false on failure.
+     */
+    protected static function create_quiz_module(object $course, object $section, string $name, string $intro,
+            array $questionids, float $maxgrade, array &$warnings): array|false {
+        try {
+            $result = \local_mcp\external\create_quiz::execute(
+                (int) $course->id, $name, $intro, (int) $section->section, $questionids, (float) $maxgrade);
+        } catch (\Throwable $e) {
+            error_log('MCPPopulateCourse quiz delegation failure: ' . $e->getMessage());
+            $warnings[] = ['warningcode' => 'populatequizfailed', 'item' => $name,
+                'message' => get_string('populateerror_quizcreationfailed', 'local_mcp')];
+            return false;
+        }
+
+        if (empty($result['success'])) {
+            error_log('MCPPopulateCourse quiz creation failed (' . $name . ')');
+            $warnings[] = ['warningcode' => 'populatequizfailed', 'item' => $name,
+                'message' => get_string('populateerror_quizcreationfailed', 'local_mcp')];
+            return false;
+        }
+
+        return ['cmid' => (int) ($result['cmid'] ?? 0), 'instance' => (int) ($result['quizid'] ?? 0)];
     }
 
     /**
@@ -688,26 +796,7 @@ class populate_course extends external_api {
             $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
             $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
 
-            try {
-                $result = \local_mcp\external\create_quiz::update_quiz(
-                    (int) $course->id, (int) $cm->id, $name, $intro, $questionids, (float) $maxgrade);
-            } catch (\Throwable $e) {
-                error_log('MCPPopulateCourse quiz update delegation failure: ' . $e->getMessage());
-                $result = ['success' => false, 'warnings' => []];
-            }
-
-            if (!empty($result['success'])) {
-                // Surface per-question warnings collected during the slot rebuild.
-                foreach ((array) ($result['warnings'] ?? []) as $warning) {
-                    $warnings[] = $warning;
-                }
-                return ['action' => 'updated', 'cmid' => (int) $cm->id];
-            }
-
-            error_log('MCPPopulateCourse quiz update failed (cmid ' . (int) $cm->id . ')');
-            $warnings[] = ['warningcode' => 'populatequizupdatefailed', 'item' => $name,
-                'message' => get_string('populateerror_quizupdatefailed', 'local_mcp')];
-            return false;
+            return self::update_quiz_module($course, $cm, $name, $intro, $questionids, $maxgrade, $warnings);
         }
 
         // get_cm() hands back a read-only cm_info wrapper, while update_moduleinfo() writes the
@@ -763,6 +852,45 @@ class populate_course extends external_api {
         }
 
         return ['action' => 'updated', 'cmid' => (int) $cm->id];
+    }
+
+    /**
+     * Update the quiz instance behind an existing quiz course module.
+     *
+     * The whole slot/question rebuild is delegated to create_quiz::update_quiz() so the quiz logic
+     * lives in a single place; the cmid is preserved because only the activity content is rewritten.
+     *
+     * @param object $course Course record.
+     * @param object $cm Existing quiz course module record.
+     * @param string $name Quiz name.
+     * @param string $intro Quiz intro (HTML).
+     * @param array $questionids Question ids to place into the quiz.
+     * @param float $maxgrade Maximum grade of the quiz.
+     * @param array &$warnings Warning list, appended on recoverable failures.
+     * @return array|false ['action' => 'updated', 'cmid' => int] on success, false on failure.
+     */
+    protected static function update_quiz_module(object $course, object $cm, string $name, string $intro,
+            array $questionids, float $maxgrade, array &$warnings): array|false {
+        try {
+            $result = \local_mcp\external\create_quiz::update_quiz(
+                (int) $course->id, (int) $cm->id, $name, $intro, $questionids, (float) $maxgrade);
+        } catch (\Throwable $e) {
+            error_log('MCPPopulateCourse quiz update delegation failure: ' . $e->getMessage());
+            $result = ['success' => false, 'warnings' => []];
+        }
+
+        if (!empty($result['success'])) {
+            // Surface per-question warnings collected during the slot rebuild.
+            foreach ((array) ($result['warnings'] ?? []) as $warning) {
+                $warnings[] = $warning;
+            }
+            return ['action' => 'updated', 'cmid' => (int) $cm->id];
+        }
+
+        error_log('MCPPopulateCourse quiz update failed (cmid ' . (int) $cm->id . ')');
+        $warnings[] = ['warningcode' => 'populatequizupdatefailed', 'item' => $name,
+            'message' => get_string('populateerror_quizupdatefailed', 'local_mcp')];
+        return false;
     }
 
     /**

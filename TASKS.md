@@ -5,7 +5,7 @@
 вынеся самодостаточные блоки в `protected static` хелперы того же класса. Публичный WS-контракт
 (`execute`, `execute_parameters`, `execute_returns`) и поведение не меняются; после каждого шага PHPUnit зелёный.
 
-- [ ] **Шаг 1:** Вынести `index_existing_modules()` — построение FIFO-мапы существующих модулей (каркас хелпера + тест).
+- [x] **Шаг 1:** Вынести `index_existing_modules()` — построение FIFO-мапы существующих модулей (каркас хелпера + тест).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (847 строк), `moodle-code/public/local/mcp/tests/external_test.php`
   - **Точка правки:** `execute()`, строки 253–267 (цикл `foreach ($sectioncminfo as $cmid)`).
@@ -21,7 +21,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` и `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 2:** Вынести `delete_leftover_modules()` — удаление несоответствующих модулей + дописка failed-delete cmids.
+- [x] **Шаг 2:** Вынести `delete_leftover_modules()` — удаление несоответствующих модулей + дописка failed-delete cmids.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (847 строк)
   - **Точка правки:** `execute()`, строки 338–365.
@@ -34,7 +34,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` и `... vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 3:** Вынести `resolve_and_prepare_section()` — разрешение/создание секции, обновление метаданных, перезагрузка списка.
+- [x] **Шаг 3:** Вынести `resolve_and_prepare_section()` — разрешение/создание секции, обновление метаданных, перезагрузка списка.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (847 строк)
   - **Точка правки:** `execute()`, строки 178–230.
@@ -50,7 +50,7 @@
   - **Зависимости:** шаг 2
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` и `... vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 4:** Вынести `process_module()` — диспетчер create/update одного модуля схемы.
+- [x] **Шаг 4:** Вынести `process_module()` — диспетчер create/update одного модуля схемы.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (847 строк)
   - **Точка правки:** `execute()`, строки 270–335 (цикл `foreach ($modules …)`).
@@ -64,7 +64,7 @@
   - **Зависимости:** шаг 3
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` и `... vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 5:** Вынести `update_quiz_module()` — ветка quiz в `update_module()`.
+- [x] **Шаг 5:** Вынести `update_quiz_module()` — ветка quiz в `update_module()`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (847 строк)
   - **Точка правки:** `update_module()`, строки 670–695.
@@ -78,7 +78,7 @@
   - **Зависимости:** шаг 4
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` и `... vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 6:** Вынести `create_quiz_module()` — ветка quiz в `create_module()`.
+- [x] **Шаг 6:** Вынести `create_quiz_module()` — ветка quiz в `create_module()`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (847 строк)
   - **Точка правки:** `create_module()`, строки 479–502.
