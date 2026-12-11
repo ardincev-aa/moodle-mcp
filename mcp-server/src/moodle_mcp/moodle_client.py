@@ -24,6 +24,7 @@ WS_FUNCTION_GET_CONTENT = "local_mcp_get_module_content"
 WS_FUNCTION_FIND_CATEGORY = "local_mcp_find_or_create_category"
 WS_FUNCTION_ENSURE_COURSE = "local_mcp_ensure_course"
 WS_FUNCTION_POPULATE_COURSE = "local_mcp_populate_course"
+WS_FUNCTION_FIND_COURSES = "local_mcp_find_courses"
 
 # Путь к .env разрешается от файла модуля (mcp-server/.env), а не от текущей
 # рабочей директории — настройки находятся при запуске из любого места.
@@ -181,6 +182,25 @@ class EnsureCourseResult(TypedDict):
     courseid: int
     created: bool
     visible: int
+    warnings: NotRequired[list[object]]
+
+
+class CourseSearchEntry(TypedDict):
+    """Запись курса в выдаче поиска ``local_mcp_find_courses``."""
+
+    id: int
+    shortname: str
+    fullname: str
+    categoryid: int
+    categoryname: str
+    visible: bool
+
+
+class FindCoursesResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_find_courses`` (данные с success=true)."""
+
+    success: Literal[True]
+    courses: list[CourseSearchEntry]
     warnings: NotRequired[list[object]]
 
 
@@ -379,6 +399,38 @@ class MoodleClient:
                 WS_FUNCTION_GET_CONTENT,
                 payload,
                 failure_detail="Чтение материалов курса не выполнено",
+            ),
+        )
+
+    def find_courses(
+        self, query: str = "", category_id: int = 0, limit: int = 20
+    ) -> FindCoursesResult:
+        """Найти курсы по подстроке shortname/fullname.
+
+        Args:
+            query: фильтр по подстроке (без учёта регистра); пустая строка —
+                без фильтра (вернуть все курсы, кроме курса сайта).
+            category_id: ID категории для фильтрации; 0 — без фильтра.
+            limit: максимум записей в выдаче (на стороне WS ограничивается
+                диапазоном 1..100).
+
+        Returns:
+            Dict от WS: ``{success, courses, warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                поиск курсов завершился с ``success=false``.
+        """
+        payload = {"query": query, "categoryid": category_id, "limit": limit}
+        return cast(
+            FindCoursesResult,
+            self._post_ws(
+                WS_FUNCTION_FIND_COURSES,
+                payload,
+                failure_detail="Поиск курсов не выполнен",
             ),
         )
 

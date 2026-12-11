@@ -57,7 +57,7 @@
   - **Зависимости:** шаг 1, 2
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 4:** Клиентский метод `find_courses` в `moodle_client.py`.
+- [x] **Шаг 4:** Клиентский метод `find_courses` в `moodle_client.py`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (600 строк)
   - **Точка правки:** добавить `WS_FUNCTION_FIND_COURSES = "local_mcp_find_courses"` (после строки 26); `CourseSearchEntry`/`FindCoursesResult` TypedDict (после `EnsureCourseResult`, строки 177–184); метод `find_courses()` (после `get_module_content`, строка 384)
