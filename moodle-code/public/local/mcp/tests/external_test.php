@@ -2059,4 +2059,51 @@ XML;
         delete_empty_sections::execute((int) $course->id);
     }
 
+    /**
+     * Test that a hidden empty section is preserved while visible empty sections
+     * around it are still removed.
+     */
+    public function test_delete_empty_sections_keeps_hidden_empty_section(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course(['numsections' => 0]);
+        course_create_sections_if_missing($course, [1, 2, 3]);
+
+        // Hide section 2: a hidden placeholder must survive the cleanup untouched.
+        $hiddensection = $DB->get_record('course_sections',
+            ['course' => (int) $course->id, 'section' => 2], '*', MUST_EXIST);
+        $DB->update_record('course_sections', (object) [
+            'id' => (int) $hiddensection->id,
+            'visible' => 0,
+        ]);
+        rebuild_course_cache($course->id, true);
+
+        $result = external_api::clean_returnvalue(
+            delete_empty_sections::execute_returns(),
+            delete_empty_sections::execute((int) $course->id)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(2, $result['deletedcount']);
+        // Only the visible empty sections 3 and 1 are candidates; the hidden 2 is skipped.
+        $this->assertSame([3, 1], array_column($result['sections'], 'section'));
+        $this->assertEmpty($result['warnings']);
+
+        // General section plus the hidden one survive; section 2 was renumbered to 1.
+        $survivors = $DB->get_records('course_sections',
+            ['course' => (int) $course->id], 'section ASC');
+        $this->assertCount(2, $survivors);
+        $hiddensurvivor = null;
+        foreach ($survivors as $record) {
+            if ((int) $record->section > 0) {
+                $hiddensurvivor = $record;
+            }
+        }
+        $this->assertNotNull($hiddensurvivor, 'The hidden section must survive the cleanup.');
+        $this->assertSame(0, (int) $hiddensurvivor->visible,
+            'The surviving section must still be hidden.');
+    }
+
 }

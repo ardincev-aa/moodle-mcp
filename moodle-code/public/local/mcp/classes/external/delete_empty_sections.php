@@ -151,6 +151,11 @@ class delete_empty_sections extends external_api {
             if ($sectionnum <= 0) {
                 continue;
             }
+            // Hidden sections are never removed: a teacher may keep an inactive
+            // (empty) placeholder, including its custom name, hidden on purpose.
+            if (!$section->visible) {
+                continue;
+            }
             // Empty means: no course module in the section and no textual summary.
             if (!empty($sectionmodules[$sectionnum])) {
                 continue;
