@@ -8,7 +8,7 @@
 
 ## PHP
 
-- [ ] **Шаг 1:** Регистронезависимый поиск категории вопросов в `import_xml`.
+- [x] **Шаг 1:** Регистронезависимый поиск категории вопросов в `import_xml`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/import_xml.php` (606 строк)
   - **Точка правки:** `import_xml::find_existing_category_id()`, строки 517–553 (сравнение имени `top` на строке 540; `$DB->get_record` по имени на строках 546–550)

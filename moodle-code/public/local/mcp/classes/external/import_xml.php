@@ -537,13 +537,21 @@ class import_xml extends external_api {
         foreach ($cleaned as $catname) {
             if ($parent === null) {
                 $topcategory = question_get_top_category($contextid, false);
-                if (!$topcategory || (string) $topcategory->name !== $catname) {
+                if (!$topcategory || mb_strtolower(trim((string) $topcategory->name)) !== mb_strtolower(trim($catname))) {
                     return null;
                 }
                 $parent = (int) $topcategory->id;
                 continue;
             }
-            $existing = $DB->get_record('question_categories', ['name' => $catname, 'contextid' => $contextid, 'parent' => $parent]);
+            // Case-insensitive match: MySQL 8.4 (utf8mb4_unicode_ci) compares names without
+            // case, PostgreSQL 17 does not. Fetch candidates by numeric keys, compare in PHP.
+            $existing = null;
+            foreach ($DB->get_records('question_categories', ['contextid' => $contextid, 'parent' => $parent]) as $candidate) {
+                if (mb_strtolower(trim((string) $candidate->name)) === mb_strtolower(trim($catname))) {
+                    $existing = $candidate;
+                    break;
+                }
+            }
             if (!$existing) {
                 return null; // Path segment missing: the category will be created fresh at import time.
             }
