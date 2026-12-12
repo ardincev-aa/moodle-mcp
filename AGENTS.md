@@ -5,7 +5,7 @@
 - **Корневая директория веб-сервера Moodle:** `./moodle-code/public` (внутри контейнера `moodle` смонтировано в `/var/www/moodle`, веб-корень `/var/www/html` -> `/var/www/moodle/public`).
 - **Локальный PHP-плагин:** `./moodle-code/public/local/mcp`.
 - **Python MCP-сервер:** `./mcp-server` (стек: Python 3.11+, `mcp[cli]` ≥ 2.3 — класс `MCPServer` (в mcp 2.x `FastMCP` переименован), `httpx`).
-- **LLM:** Локальная модель через LM Studio (OpenAI-compatible API). Учитывай ограниченный контекст локальных моделей: читай файлы точечно, не загружай весь код ядра Moodle в контекст.
+- **LLM:** MCP-сервер — детерминированный адаптер и **не вызывает внешнюю LLM** (контент вопросов формирует агент-клиент). Локальная модель через LM Studio (OpenAI-compatible API) используется **только как IDE-агент разработчика** (Cline). Учитывай ограниченный контекст локальных моделей: читай файлы точечно, не загружай весь код ядра Moodle в контекст.
 
 ## Правила разработки PHP-плагина (Moodle 5.1+)
 - Все PHP-файлы плагина должны начинаться с `<?php` и содержать `defined('MOODLE_INTERNAL') || die();` (кроме точек входа и `version.php`).
@@ -13,9 +13,9 @@
 - Веб-сервисы описывай в `db/services.php`, реализацию классов External API размещай в `classes/external/`.
 - Для импорта вопросов используй встроенный класс `qformat_xml` (`question/format/xml/format.php`), не пиши прямой SQL в таблицы `mdl_question*`.
 - После изменения `db/services.php` или `version.php` необходимо повышать `$plugin->version` и запускать обновление БД Moodle:
-  `docker compose exec -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive`
+  `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive`
 - Для сброса кэшей Moodle используй:
-  `docker compose exec -w /var/www/moodle moodle php admin/cli/purge_caches.php`
+  `docker compose exec -T -w /var/www/moodle moodle php admin/cli/purge_caches.php`
 
 ## Правила разработки Python MCP-сервера
 - Используй класс `MCPServer` из официального SDK `mcp` (в mcp 2.x `FastMCP` переименован): точный путь импорта — `from mcp.server.mcpserver import MCPServer`. Серверная часть живёт в `src/moodle_mcp/server.py`.
@@ -33,10 +33,7 @@
 
 ## Работа с бэклогом и багами (GitHub Issues)
 
-> ⚠️ **Где трекер разрешён, а где нет** (см. `.clinerules/db-and-workflow.md` §12):
-> - **Кодовые воркфлоу** — `/next-task`, `/fix-bug`, `/review-diff`: вызовы `github-tracker`/`list_issues` (и любых других трекеров) **строго запрещены** для всех моделей.
-> - **Облачные сессии** — `/plan-tasks` и `/full-review`: работа с трекером **разрешена**, но только по целевому Issue `#N` (комментарий с планом/отчётом, лейбл `status:in-progress`, assignee) — без выкачивания всего бэклога.
-> - **Отдельные сессии управления бэклогом** (триаж, создание/закрытие задач) — как описано ниже.
+> ⚠️ **Трекер (`github-tracker`):** где разрешён и где запрещён — канонически в `.clinerules/db-and-workflow.md` §12 (кодовые воркфлоу — запрещено; облачные `/plan-tasks`/`/full-review` — только целевой Issue `#N`).
 
 - **Репозиторий:** `ardincev-aa/moodle-mcp` (не переспрашивай `owner` и `repo`).
 - **Инструменты MCP (`github-tracker`):** используй `list_issues`, `issue_write` (`method: "create"` или `"update"`) и `add_issue_comment`.

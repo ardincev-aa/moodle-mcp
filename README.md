@@ -21,13 +21,14 @@
 ## Архитектура
 Проект состоит из двух компонентов:
 1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`, `local_mcp_delete_empty_sections` и `local_mcp_upload_draft_file`.
-2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`).
+2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3`).
 
 Подробное описание внутренних механизмов и схемы взаимодействия см. в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Требования
 - **Moodle:** 5.1+ (протестировано на `5.1.10`, PostgreSQL 17, Docker)
 - **Python:** 3.11+ и менеджер пакетов [uv](https://astral.sh)
+- **Зависимости Python MCP-сервера:** `mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3` (см. `mcp-server/pyproject.toml`).
 - **pdftotext (`poppler-utils`):** для чтения `.pdf`-материалов курса. Устанавливается автоматически через кастомный `Dockerfile` в `moodle-code/` (сервис `moodle` собирается из него, а не берётся готовый образ).
 
 ## Быстрый старт

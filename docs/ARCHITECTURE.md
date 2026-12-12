@@ -59,7 +59,7 @@
 Плагин реализует веб-сервисы в сервисе `mcp`: запись — `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`, `local_mcp_delete_empty_sections`, `local_mcp_upload_draft_file`; чтение — `local_mcp_find_courses`, `local_mcp_get_course_structure` и `local_mcp_get_module_content` (тип `read`).
 
 **Разграничение прав (v0.3.1):**
-- Write-сервисы декларируют capabilities в `db/services.php` (`moodle/question:add`; `moodle/category:manage`; `moodle/course:manageactivities`+`mod/quiz:addinstance`+`moodle/question:useall`).
+- Write-сервисы декларируют capabilities в `db/services.php` (`moodle/question:add`; `moodle/category:manage`; `moodle/course:manageactivities`+`mod/quiz:addinstance`+`moodle/question:useall`), **кроме** `local_mcp_ensure_course`, `local_mcp_delete_empty_sections` и `local_mcp_upload_draft_file`, у которых сервисная декларация пуста (`'capabilities' => ''`), а права (`moodle/course:create`|`update`|`changecategory`, `moodle/course:update`, `moodle/user:manageownfiles`) проверяются внутри `execute()`.
 - `local_mcp_ensure_course` **намеренно не декларирует** capability на уровне функции (`'capabilities' => ''`): `external_api::validate_context()` требует **все** перечисленные capabilities на валидируемом контексте, поэтому список `create,update` заставлял бы проходить обе проверки в любой ветке. `execute()` сам вызывает `require_capability` под конкретную ветку: `moodle/course:create` при создании, `moodle/course:update` при обновлении, `moodle/course:changecategory` при фактическом переносе курса в другую категорию.
 - `local_mcp_populate_course` дополнительно проверяет `mod/<modname>:addinstance` в `create_module()` для каждого создаваемого модуля (`label`/`page`/`book`/`quiz`): `add_moduleinfo()` эту capability не проверяет, поэтому гейт дублируется по принципу defence in depth; `required_capability_exception` пробрасывается наружу, а не превращается в warning «DB error».
 - Read-сервисы **намеренно не декларируют** capability на уровне функции: `execute()` допускает либо `moodle/course:view`, либо активную запись на курс (`is_enrolled()`); `find_courses` валидирует системный контекст (`context_system::instance()`) и скрывает курсы без `moodle/course:viewhiddencourses`. Гейт в `db/services.php` отклонил бы записанных на курс пользователей без привилегий, поэтому контроль доступа целиком сосредоточен в `execute()`.
@@ -85,7 +85,7 @@
 - Поддерживаемые модули (MVP): `page`, `book`, `label`, `resource` (+ `course_sections.summary`). Форматы файлов `resource`: `.txt/.md/.html/.docx/.pdf`, лимит файла 15 МБ.
 - Секции, недоступные текущему пользователю (`section_info::uservisible` = false: скрытые, ограниченные по доступности, осиротевшие), отдаются без утечки данных: `name` и `summary` пустые, список `modules` пуст; сама запись секции сохраняется, чтобы клиент видел её номер и флаг `visible`. Преподаватели и менеджеры (`moodle/course:viewhiddensections`, `moodle/course:ignoreavailabilityrestrictions`) видят содержимое как обычно.
 - `get_module_content` применяет те же правила видимости, включая доступность секции (`cm_info::uservisible` не учитывает видимость секции): недоступный модуль возвращается с пустым `content`, пустым `name` (если недоступна вся секция) и warning-кодом `cmhidden`; коды PDF-предупреждений — `pdftotextmissing`, `pdftotextfailed`, `pdfempty`.
-- Только DML API (`get_fast_modinfo()`): никаких сырых SQL с `LIKE`/конкатенацией; сортировка секций и модулей выполняется в PHP по числовым ID, что совместимо и с PostgreSQL (dev), и с MySQL/MariaDB (prod).
+- Только DML API (`get_fast_modinfo()`): никаких сырых SQL с `LIKE`/конкатенацией; сортировка секций и модулей выполняется в PHP по числовым ID, что совместимо и с PostgreSQL (dev), и с MySQL 8 (prod).
 - Извлечение текста — `classes/content_helper.php`: файлы читаются через `stored_file::copy_content_to_temp()` во временный файл (без прямых обращений к хранилищу), для HTML-контента (`page`, `label`, главы книги, секции) — `content_helper::html_to_clean_text()` поверх ядрового `html_to_text()`; `.docx` разбирается через `ZipArchive` + `DOMDocument` без внешних зависимостей, `.pdf` — внешним бинарным `pdftotext` (пакет `poppler-utils`, лимит 15 МБ).
 
 ## 3. Схема данных веб-сервиса `local_mcp_import_xml`
@@ -112,7 +112,7 @@
 | `local_mcp_get_course_structure` | `courseid: int` | `fullname/shortname/idnumber` + `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, visible, uservisible, supported, char_count_estimate}` + `warnings[]` |
 | `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content (text/markdown), format, truncated}` + `warnings[]`; сервер отдаёт полный очищенный текст выбранных модулей (`truncated=false` на PHP-стороне) — финальная обрезка батча по `max_chars` выполняется MCP-сервером |
 
-**Кросс-БД правила чтения (PostgreSQL dev -> MySQL/MariaDB prod):**
+**Кросс-БД правила чтения (PostgreSQL dev -> MySQL 8 prod):**
 - Никаких сырых SQL-запросов; только Moodle DML API (`get_fast_modinfo()`, `$DB->get_records()`).
 - Выбор записей по числовым ID и сборка/сортировка дерева секций и модулей в PHP — обходятся диалектные различия `LIKE`, конкатенации строк и сравнения TEXT-полей.
 

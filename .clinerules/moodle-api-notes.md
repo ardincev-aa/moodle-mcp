@@ -106,3 +106,14 @@
 - `strip_tags()` склеивает слова, если разделителем был тег (`Термин<br>определение` → `Терминопределение`): заменять теги на пробел, затем `html_entity_decode(ENT_QUOTES | ENT_HTML5)`, NBSP/ZWSP → пробел и `preg_replace('/\s+/u', ' ', …)`.
 - В Moodle 4.0+ поля `question.category` нет: категория — `question_bank_entries.questioncategoryid`, связь через `question_versions.questionbankentryid`. После прямого `set_field('question', 'name', …)` в PHPUnit обязателен `\question_bank::notify_question_edited($qid)`, иначе `load_question()` вернёт закэшированное старое имя.
 
+## Дедупликация импорта вопросов (`local_mcp_import_xml`)
+- `load_existing_question_names()` возвращает map `normalisedname => questionid` (`ORDER BY q.id DESC` — берётся новейший дубль). При полностью дублирующем импорте `$reuseids` собирает ID пропущенных дублей и **мержится в `questionids`** и в полном, и в частичном сценарии — иначе `populate_course` строил quiz с 0 слотами и `sumgrades=0`.
+
+## Локале-зависимый `gradepass` перед `update_moduleinfo()` (PHP)
+- `get_moduleinfo_data()` (`course/modlib.php`) кладёт `gradepass` в `$data` через `format_float()` — на русской локали это `"0,00"`. `edit_module_post_actions()` сравнивает `"0,00" != 0` (PHP 8: нечисловая строка) и пишет строку обратно в `grade_items.gradepass` → PostgreSQL `invalid input syntax for type numeric: "0,00"`.
+- Фикс: перед `update_moduleinfo()` снимать локале-зависимые поля `gradepass` и `gradepass_<itemname>` (суффикс ПОСЛЕ имени, `component_gradeitems::get_field_name_for_itemnumber`, `grade/classes/component_gradeitems.php:134-149`).
+
+## REST-сериализация `PARAM_BOOL` из Python-клиента
+- `lib/external/classes/external_api.php:325-333` для `PARAM_BOOL` принимает только `bool`/`0`/`1`/`'0'`/`'1'`; `lib/classes/param.php:618-621` сравнивает `$param != $cleaned`, а `httpx` кодирует Python-`bool` как `'true'/'false'` (`primitive_value_to_str`) → `invalid_parameter_exception`.
+- Решение в клиенте: `moodle_client.py` `normalize_ws_bool()` рекурсивно преобразует `bool` → `1`/`0` и применяется в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `local_mcp_delete_empty_sections`).
+

@@ -19,7 +19,7 @@
    - Наличие `privacy/provider.php` (GDPR) и корректность `version.php` / `db/services.php`.
 2. **MCP-сервер & Типизация (Python 3.11+):**
    - Соответствие спецификации `mcp >= 2.3` (`MCPServer`), строгая типизация (отсутствие сырого `Any`).
-   - Обработка таймаутов, сетевых ошибок `httpx` (LM Studio и Moodle REST API) и некорректного XML.
+   - Обработка таймаутов, сетевых ошибок `httpx` (Moodle REST API) и некорректного XML.
    - Актуальность зависимостей в `pyproject.toml`.
 3. **Покрытие тестами (Обязательный прогон):**
    - Запусти `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php` и `cd mcp-server && uv run pytest`.
