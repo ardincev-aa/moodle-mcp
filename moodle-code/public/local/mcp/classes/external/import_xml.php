@@ -77,7 +77,8 @@ class import_xml extends external_api {
      * @param int $courseid Course ID.
      * @param string $xmlcontent Raw Moodle XML content to import.
      * @param string $categoryname Optional target category name inside the bank.
-     * @return array {success, imported, skipped, categoryid, questionids, warnings}
+     * @return array {success, imported, skipped, categoryid, questionids, warnings} questionids holds
+     *         freshly imported ids plus the ids of the questions reused from the category (duplicates).
      */
     public static function execute(int $courseid, string $xmlcontent, string $categoryname = ''): array {
         global $DB;
@@ -229,11 +230,12 @@ class import_xml extends external_api {
             // category they would be imported into. Only existing categories are considered - a fresh
             // path cannot hold duplicates yet, and unresolvable file-defined paths skip dedup safely.
             $contextid = (int) $context->id;
-            $existingnamesbycatid = [];   // catid => [normalisedname, ...] loaded from the DB
+            $existingnamesbycatid = [];   // catid => [normalisedname => questionid] loaded from the DB
             $seenbeforebycatid = [];      // catid => [normalisedname, ...] already accepted in this file
             $duplicateskipped = 0;
             $skippedsample = [];
             $targetresolvedids = [];
+            $reuseids = [];               // questionid => true for skipped duplicates callers can still attach
 
             $nodecandidates = iterator_to_array($root->childNodes, false);
             foreach ($nodecandidates as $node) {
@@ -270,7 +272,12 @@ class import_xml extends external_api {
                     $existingnamesbycatid[$catid] = self::load_existing_question_names($catid);
                     $seenbeforebycatid[$catid] = [];
                 }
-                if (in_array($normalized, $existingnamesbycatid[$catid], true) || isset($seenbeforebycatid[$catid][$normalized])) {
+                if (isset($existingnamesbycatid[$catid][$normalized]) || isset($seenbeforebycatid[$catid][$normalized])) {
+                    // The stored question is a valid target for a quiz slot even though the file
+                    // node is dropped, otherwise re-importing the same file recreates an empty quiz.
+                    if (isset($existingnamesbycatid[$catid][$normalized])) {
+                        $reuseids[$existingnamesbycatid[$catid][$normalized]] = true;
+                    }
                     // Drop the node so qformat never sees it; duplicates inside one request count once.
                     $root->removeChild($node);
                     $duplicateskipped++;
@@ -299,14 +306,14 @@ class import_xml extends external_api {
 
             if (self::first_question_node($root) === null) {
                 if ($duplicateskipped > 0) {
-                    // Everything was a duplicate (e.g. the same file imported twice): success without writes.
+                    // Everything was a duplicate (e.g. the same file imported twice): success without writes,
+                    // but the existing questions are still reported so callers can attach them to a quiz.
                     return [
                         'success' => true,
                         'imported' => 0,
                         'skipped' => $duplicateskipped,
                         'categoryid' => count($targetresolvedids) > 0 ? (int) array_key_first($targetresolvedids) : (int) $category->id,
-                        // No new question was created or matched for reuse: report no ids.
-                        'questionids' => [],
+                        'questionids' => array_map('intval', array_keys($reuseids)),
                         'warnings' => $warnings,
                     ];
                 }
@@ -382,8 +389,12 @@ class import_xml extends external_api {
                 'imported' => count($qformat->questionids),
                 'skipped' => $duplicateskipped,
                 'categoryid' => (int) $qformat->category->id,
-                // Return the actual question ids so callers (e.g. create_quiz) can attach them to an activity.
-                'questionids' => array_values(array_map('intval', $qformat->questionids)),
+                // Return the actual question ids so callers (e.g. create_quiz) can attach them to an
+                // activity: freshly imported questions first, then the reused duplicates of this file.
+                'questionids' => array_values(array_unique(array_merge(
+                    array_map('intval', $qformat->questionids),
+                    array_map('intval', array_keys($reuseids))
+                ))),
                 'warnings' => $warnings,
             ];
         } finally {
@@ -542,19 +553,20 @@ class import_xml extends external_api {
     }
 
     /**
-     * Load normalised names of every question currently stored in a category.
+     * Load every question currently stored in a category keyed by its normalised name.
      *
      * @param int $catid Category id within the bank context.
-     * @return list<string> Normalised duplicate keys ('' entries simply never match real names).
+     * @return array<string, int> Normalised duplicate key => question id (newest version wins).
      */
     protected static function load_existing_question_names(int $catid): array {
         global $DB;
 
-        $sql = 'SELECT q.name
+        $sql = 'SELECT q.id, q.name
                   FROM {question_bank_entries} be
                   JOIN {question_versions} v ON v.questionbankentryid = be.id AND v.status IN (?, ?)
                   JOIN {question} q ON q.id = v.questionid
-                 WHERE be.questioncategoryid = ?';
+                 WHERE be.questioncategoryid = ?
+              ORDER BY q.id DESC';
         // Count ready and hidden questions alike: importing a "duplicate" name against a hidden
         // question would still collide once that question becomes visible again.
         $rows = $DB->get_records_sql($sql, [
@@ -565,7 +577,11 @@ class import_xml extends external_api {
 
         $names = [];
         foreach ($rows as $row) {
-            $names[] = self::normalize_name((string) $row->name);
+            $normalized = self::normalize_name((string) $row->name);
+            if ($normalized === '' || isset($names[$normalized])) {
+                continue; // Keep the newest question id for a duplicated name.
+            }
+            $names[$normalized] = (int) $row->id;
         }
         return $names;
     }

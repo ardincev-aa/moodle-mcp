@@ -365,12 +365,21 @@ class create_quiz extends external_api {
             $data->quizpassword = (string) ($data->password ?? '');
             // Keep the current visibility of the module.
             $data->visible = (int) $cm->visible;
+            // get_moduleinfo_data() renders grade_item.gradepass with format_float(), which is
+            // locale aware ("0,00" on a Russian site). update_moduleinfo() then writes that string
+            // straight back into the numeric column and PostgreSQL rejects the comma with a
+            // dml_write_exception. Drop the field: this operation never changes gradepass.
+            self::strip_localised_grade_fields($data);
 
             list($cm, $moduleinfo) = update_moduleinfo($cm, $data, $course);
         } catch (\Throwable $e) {
-            error_log('MCPCreateQuiz update_moduleinfo failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            // dml_exception::$debuginfo holds the raw driver error: without it a dml_write_exception
+            // is indistinguishable from a capability or validation failure in the logs.
+            $detail = self::describe_db_error($e);
+            error_log('MCPCreateQuiz update_moduleinfo failure: ' . get_class($e) . ': "'
+                . $e->getMessage() . '"' . $detail);
             return self::update_failure('populatequizupdatefailed', $name,
-                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+                get_string('populateerror_quizupdatefailed', 'local_mcp') . $detail);
         }
 
         // Rebuild the question slots only when no attempt data would be destroyed.
@@ -448,6 +457,38 @@ class create_quiz extends external_api {
             'cmid' => 0,
             'warnings' => [['warningcode' => $code, 'item' => $item, 'message' => $message]],
         ];
+    }
+
+    /**
+     * Remove locale formatted grade fields that get_moduleinfo_data() adds to the module data.
+     *
+     * @param object $data Module data built for update_moduleinfo().
+     * @return void
+     */
+    protected static function strip_localised_grade_fields(object $data): void {
+        foreach (array_keys(get_object_vars($data)) as $field) {
+            if (preg_match('/gradepass(?:_|$)/', (string) $field)) {
+                unset($data->$field);
+            }
+        }
+    }
+
+    /**
+     * Render the driver level detail of a database exception for logs and warnings.
+     *
+     * @param \Throwable $exception Caught exception.
+     * @return string Empty string for non-database failures, otherwise " | <driver detail>".
+     */
+    protected static function describe_db_error(\Throwable $exception): string {
+        if (!$exception instanceof \dml_exception) {
+            return '';
+        }
+        $info = trim((string) ($exception->debuginfo ?? ''));
+        if ($info === '') {
+            $info = trim((string) ($exception->error ?? ''));
+        }
+        $info = \core_text::substr(preg_replace('/\s+/u', ' ', $info), 0, 300);
+        return $info === '' ? '' : ' | ' . $info;
     }
 
     /**

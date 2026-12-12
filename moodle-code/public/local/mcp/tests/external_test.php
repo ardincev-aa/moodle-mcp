@@ -105,7 +105,13 @@ XML;
         $this->assertTrue($dupres['success']);
         $this->assertSame(0, $dupres['imported']);
         $this->assertSame(2, $dupres['skipped']);
-        $this->assertEmpty($dupres['questionids']);
+        // Issue #12: skipped duplicates must still be reported so a recreated quiz keeps its questions.
+        $firstids = array_map('intval', (array) $importres['questionids']);
+        $dupids = array_map('intval', (array) $dupres['questionids']);
+        sort($firstids);
+        sort($dupids);
+        $this->assertSame($firstids, $dupids,
+            'A fully duplicated import must return the ids of the already stored questions.');
 
         // 3. Create a quiz activity and attach the imported questions.
         $quizres = create_quiz::execute(
@@ -2688,6 +2694,93 @@ XML;
             'The rebuilt quiz must carry exactly the requested question slots.');
     }
 
+    /**
+     * Issue #12: re-running a build whose inline questions already exist must not leave the quiz
+     * without slots and with sumgrades = 0 (the duplicate dedup path used to report no ids).
+     */
+    public function test_populate_course_quiz_update_after_duplicate_import_keeps_questions(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
 
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $xml = $this->get_sample_xml();
+        $sections = static function (array $ids): array {
+            return [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Тест идемпотентного билда',
+                    'intro' => '<p>v1</p>',
+                    'questionids' => $ids,
+                    'maxgrade' => 10.0,
+                ]],
+            ]];
+        };
+
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $xml, 'Idempotent Quiz Category')
+        );
+        $firstids = array_map('intval', (array) $importres['questionids']);
+        $this->assertCount(2, $firstids);
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections($firstids))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+
+        // Second build: every question of the XML already exists in the category.
+        $dupres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $xml, 'Idempotent Quiz Category')
+        );
+        $dupids = array_map('intval', (array) $dupres['questionids']);
+        $this->assertSame(0, (int) $dupres['imported']);
+
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections($dupids))
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(1, (int) $second['modulesupdated']);
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
+            'The quiz must be updated in place instead of being recreated.');
+
+        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'A duplicate-only rebuild must keep both question slots.');
+        $sumgrades = (float) $DB->get_field('quiz', 'sumgrades', ['id' => $quizid], MUST_EXIST);
+        $this->assertGreaterThan(0.0, $sumgrades,
+            'The updated quiz must keep a positive sumgrades value.');
+    }
+
+    /**
+     * Issue #12: get_moduleinfo_data() formats gradepass with the current locale ("0,00" on a
+     * Russian site) and update_moduleinfo() writes it back into a numeric column. The locale
+     * dependent grade fields must be dropped before the in-place update.
+     */
+    public function test_create_quiz_strips_locale_formatted_grade_fields(): void {
+        $data = (object) [
+            'gradepass' => '0,00',
+            'gradepass_attempts' => '5,00',
+            'grademax' => '10',
+            'name' => 'Тест',
+        ];
+
+        $method = new \ReflectionMethod(create_quiz::class, 'strip_localised_grade_fields');
+        $method->setAccessible(true);
+        $method->invoke(null, $data);
+
+        $this->assertFalse(property_exists($data, 'gradepass'),
+            'The locale formatted gradepass must not reach the grade_items update.');
+        $this->assertFalse(property_exists($data, 'gradepass_attempts'),
+            'Itemnumber suffixed gradepass fields must be dropped as well.');
+        $this->assertTrue(property_exists($data, 'grademax'));
+        $this->assertTrue(property_exists($data, 'name'));
+    }
 
 }
