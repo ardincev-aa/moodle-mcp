@@ -162,7 +162,14 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
 - Закрыто: коммит `0625c8d` (ветка `main`, ещё не запушена); Issue #12 и #13 закрыты со статусом Done, закрывающие комментарии опубликованы.
 
 
+## Issue #12 (reopened) — dml_write_exception при replace-обновлении quiz (fix-bug, завершено)
+- [x] **PHP:** `create_quiz::strip_localised_grade_fields()` — перед `update_moduleinfo()` выкидывает `gradepass`/`gradepass_<itemname>`; `describe_db_error()` добавляет `dml_exception::$debuginfo` в лог и warning `populatequizupdatefailed`.
+- [x] **PHP:** `import_xml::load_existing_question_names()` теперь возвращает `[normalisedname => questionid]`, а ветка dedup отдаёт id уже существующих вопросов в `questionids` (в обоих сценариях: полный дубль и частичный).
+- [x] **Тесты:** `test_populate_course_quiz_update_after_duplicate_import_keeps_questions`, `test_create_quiz_strips_locale_formatted_grade_fields`; обновлён `test_import_and_create_quiz_end_to_end`.
+- Проверки: PHPUnit `OK (58 tests, 424 assertions)`; `php -l` OK; живая проверка через MCP — повторный билд даёт `action: updated`, тест сохраняет 2 слота.
+
 ## Issue #15/#16 (выполнено вне плана Issue #5)
+
 - [x] PHP `local_mcp_get_module_content`: сохраняются пробелы в `question.name` и заголовках глав (`clean_inline_text()` вместо `strip_tags()`); вопросы `truefalse` отдают варианты с `[✓]`/`[ ]`.
 - [x] MCP `get_course_materials`: `cmid`, которых нет в курсе, не попадают в `materials`/`modules`; их предупреждения (`cmnotfound`) поднимаются в `warnings`, ответ остаётся `success=true` даже при полном промахе.
 - [x] Тесты: `external_test.php::test_get_module_content_quiz_truefalse_and_name_spaces`; `test_moodle_mcp.py::test_get_course_materials_all_cmids_missing`, `test_get_course_materials_partially_missing_cmids`.
