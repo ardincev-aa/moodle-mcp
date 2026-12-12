@@ -1884,6 +1884,89 @@ XML;
     }
 
     /**
+     * Test that get_module_content keeps the words of a question name apart and renders the
+     * answer options of a truefalse question.
+     *
+     * Names may carry inline markup (legacy XML exports, third-party importers): stripping the
+     * tags must not glue the words together. qtype_truefalse keeps its options outside the
+     * generic answers list, so its True/False options must still be listed with exactly one [✓].
+     */
+    public function test_get_module_content_quiz_truefalse_and_name_spaces(): void {
+        global $DB, $CFG;
+
+        require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // One imported multichoice question; its stored name is then overwritten with inline
+        // markup, which is the legacy shape that used to lose the word separator.
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->get_sample_xml(), 'Quiz Spaces Category')
+        );
+        $this->assertTrue($importres['success']);
+        $questionids = array_map('intval', (array) $importres['questionids']);
+        $this->assertCount(2, $questionids);
+
+        $mcquestionid = $questionids[0];
+        $DB->set_field('question', 'name', 'Мультивыбор<br>со словами', ['id' => $mcquestionid]);
+        \question_bank::notify_question_edited($mcquestionid);
+        // In Moodle 4.0+ the category lives on question_bank_entries, not on question.
+        $entryid = $DB->get_field('question_versions', 'questionbankentryid',
+            ['questionid' => $mcquestionid], MUST_EXIST);
+        $category = $DB->get_field('question_bank_entries', 'questioncategoryid',
+            ['id' => $entryid], MUST_EXIST);
+
+        // A truefalse question in the same category: the generator keeps the name as given, so
+        // the markup reaches the database and the rendering has to cope with it.
+        $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
+        $tfquestion = $generator->create_question('truefalse', 'true', [
+            'name' => 'Утверждение<br>с пробелами',
+            'category' => $category,
+        ]);
+        $tfquestionid = (int) $tfquestion->id;
+
+        $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course]);
+        foreach ([$mcquestionid, $tfquestionid] as $qid) {
+            $this->assertNotSame(false, quiz_add_quiz_question($qid, $quiz),
+                'Both questions must be attachable to the quiz.');
+        }
+
+        $result = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute($courseid, [(int) $quiz->cmid])
+        );
+        $mod = $this->find_content_module($result, (int) $quiz->cmid);
+        $this->assertNotNull($mod, 'The quiz module must be reported in the batch result.');
+        $content = (string) $mod['content'];
+
+        // 1. Words stay apart in both names and the glued legacy variants are gone.
+        $this->assertStringContainsString('Мультивыбор со словами', $content);
+        $this->assertStringNotContainsString('Мультивыборсо', $content);
+        $this->assertStringContainsString('Утверждение с пробелами', $content);
+        $this->assertStringNotContainsString('Утверждениес', $content);
+
+        // 2. The truefalse question is its own block with both options listed.
+        $tfblock = '';
+        foreach (preg_split('/^### /m', $content) as $block) {
+            if (str_contains($block, '[truefalse]')) {
+                $tfblock = $block;
+            }
+        }
+        $this->assertNotSame('', $tfblock, 'The truefalse question must be rendered as its own block.');
+        $this->assertSame(1, substr_count($tfblock, '[✓]'),
+            'Exactly one truefalse option must be marked as correct.');
+        $this->assertStringContainsString(
+            '- [✓] ' . get_string('true', 'qtype_truefalse') . ' (1)', $tfblock);
+        $this->assertStringContainsString(
+            '- [ ] ' . get_string('false', 'qtype_truefalse') . ' (0)', $tfblock);
+    }
+
+    /**
      * Test that a student without mod/quiz:viewreports or question:viewall|useall gets an
      * accessdenied warning and empty content for a quiz module.
      */

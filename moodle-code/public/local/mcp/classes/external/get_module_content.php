@@ -385,7 +385,7 @@ class get_module_content extends external_api {
                 continue;
             }
             $headinglevel = !empty($chapter->subchapter) ? '###' : '##';
-            $title = trim(strip_tags((string) $chapter->title));
+            $title = self::clean_inline_text((string) $chapter->title);
             if ($title !== '') {
                 $blocks[] = $headinglevel . ' ' . $title;
             }
@@ -461,7 +461,7 @@ class get_module_content extends external_api {
             $qtype = 'unknown';
         }
 
-        $title = trim(strip_tags((string) $question->name));
+        $title = self::clean_inline_text((string) $question->name);
         $heading = '### ' . $number . '.';
         if ($title !== '') {
             $heading .= ' ' . $title;
@@ -475,14 +475,20 @@ class get_module_content extends external_api {
             $lines[] = $text;
         }
 
-        $answers = $question->options->answers ?? null;
-        if (!is_array($answers)) {
-            // question_definition exposes loaded answers via its $answers property.
-            $answers = $question->answers ?? null;
+        if ($qtype === 'truefalse') {
+            // qtype_truefalse keeps its options outside $question->answers: the definition only
+            // carries trueanswerid/falseanswerid, so the two rows are read by id.
+            $answers = self::truefalse_answers($question);
+        } else {
+            $answers = $question->options->answers ?? null;
+            if (!is_array($answers)) {
+                // question_definition exposes loaded answers via its $answers property.
+                $answers = $question->answers ?? null;
+            }
         }
         if (is_array($answers) && !empty($answers)) {
             foreach ($answers as $answer) {
-                $answertext = content_helper::html_to_clean_text((string) ($answer->answer ?? ''));
+                $answertext = self::clean_inline_text((string) ($answer->answer ?? ''));
                 if ($answertext === '') {
                     continue;
                 }
@@ -494,6 +500,73 @@ class get_module_content extends external_api {
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Load the two answer options of a truefalse question.
+     *
+     * qtype_truefalse stores its options in the question_truefalse table and only exposes the
+     * answer ids (trueanswerid/falseanswerid) plus the rightanswer flag on the definition, so
+     * the generic $question->answers branch finds nothing. The option rows are read through the
+     * DML API (no raw SQL) and the fractions are derived from rightanswer, which keeps the
+     * marker correct even for legacy rows whose stored fraction was never refreshed.
+     *
+     * @param \question_definition|\stdClass $question Loaded truefalse question definition.
+     * @return array Answer rows (stdClass with answer/fraction), the true option first.
+     */
+    protected static function truefalse_answers($question): array {
+        global $DB;
+
+        $trueid = (int) ($question->trueanswerid ?? 0);
+        $falseid = (int) ($question->falseanswerid ?? 0);
+        if ($trueid <= 0 || $falseid <= 0) {
+            return [];
+        }
+
+        try {
+            $records = $DB->get_records_list('question_answers', 'id', [$trueid, $falseid]);
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        $rightanswer = !empty($question->rightanswer);
+        $answers = [];
+        foreach ([[$trueid, $rightanswer], [$falseid, !$rightanswer]] as [$answerid, $iscorrect]) {
+            if (!isset($records[$answerid])) {
+                continue;
+            }
+            $answer = $records[$answerid];
+            $answer->fraction = $iscorrect ? 1.0 : 0.0;
+            $answers[] = $answer;
+        }
+
+        return $answers;
+    }
+
+    /**
+     * Flatten a snippet of inline HTML into a single line of plain text.
+     *
+     * strip_tags() alone glues words together when the markup itself was the word separator
+     * (for example a question name saved as 'Термин<br>определение'): the tag is dropped with no
+     * replacement. Here every tag becomes a space, entities are decoded and runs of whitespace
+     * (including non-breaking spaces) collapse to one space, so names and answer options keep
+     * their words apart while staying on a single Markdown line.
+     *
+     * @param string $html Text that may contain inline HTML.
+     * @return string Single-line plain text without leading/trailing whitespace.
+     */
+    protected static function clean_inline_text(string $html): string {
+        if ($html === '') {
+            return '';
+        }
+
+        $text = preg_replace('~<[^>]*>~u', ' ', $html);
+        $text = html_entity_decode((string) $text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // \s does not match NBSP or the zero-width space in PCRE, so they are normalised first.
+        $text = str_replace(["\xC2\xA0", "\xE2\x80\x8B"], ' ', $text);
+        $text = preg_replace('~\s+~u', ' ', $text);
+
+        return trim((string) $text);
     }
 
     /**
