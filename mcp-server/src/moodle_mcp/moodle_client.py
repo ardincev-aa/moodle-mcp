@@ -42,6 +42,25 @@ TIMEOUT_UPLOAD = 120.0
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
+def normalize_ws_bool(value: object) -> object:
+    """Привести ``bool`` к ``1``/``0`` рекурсивно (вложенные dict/list/tuple).
+
+    httpx кодирует ``True``/``False`` в form-data как ``'true'``/``'false'``.
+    Ядро Moodle (``core_external\\external_api::validate_parameters()``) для
+    ``PARAM_BOOL`` принимает только ``bool``/``0``/``1``/``'0'``/``'1'``, а на
+    строке ``'false'`` уходит в ``validate_param()`` и бросает
+    ``invalid_parameter_exception`` (``invalidparameter``). Остальные типы
+    возвращаются без изменений.
+    """
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, dict):
+        return {key: normalize_ws_bool(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [normalize_ws_bool(item) for item in value]
+    return value
+
+
 class MoodleApiError(Exception):
     """Базовая ошибка взаимодействия с Moodle API."""
 
@@ -711,7 +730,9 @@ class MoodleClient:
 
         Args:
             wsfunction: имя WS-функции (для ``wsfunction`` и сообщений об ошибках).
-            payload: параметры запроса без ``wstoken``/``moodlewsrestformat``.
+            payload: параметры запроса без ``wstoken``/``moodlewsrestformat``;
+                значения ``bool`` рекурсивно приводятся к ``1``/``0``
+                (Moodle ``PARAM_BOOL`` не принимает ``'true'``/``'false'``).
             failure_detail: префикс сообщения при ответе ``success=false``.
             timeout: необязательный таймаут запроса в секундах; если задан,
                 переопределяет значение по умолчанию на уровне клиента.
@@ -723,12 +744,15 @@ class MoodleClient:
         settings.validate_config()
 
         url = settings.moodle_url.rstrip("/") + "/webservice/rest/server.php"
-        request_data = {
+        request_data: dict[str, object] = {
             "wstoken": settings.moodle_token,
             "wsfunction": wsfunction,
             "moodlewsrestformat": "json",
-            **payload,
         }
+        # bool → 1/0: Moodle PARAM_BOOL отклоняет строки 'true'/'false' от httpx.
+        request_data.update(
+            {key: normalize_ws_bool(value) for key, value in payload.items()}
+        )
 
         try:
             response = self._client.post(

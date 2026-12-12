@@ -30,6 +30,7 @@ from moodle_mcp.moodle_client import (
     MoodleClient,
     MoodleConfigError,
     Settings,
+    normalize_ws_bool,
 )
 from moodle_mcp.quiz_builder import MAX_QUESTIONS_PER_REQUEST, QuizQuestionSpec
 from moodle_mcp.server import (
@@ -1587,8 +1588,8 @@ def test_cleanup_empty_sections_success() -> None:
         assert request.url.path == "/webservice/rest/server.php"
         assert form["wsfunction"] == "local_mcp_delete_empty_sections"
         assert form["courseid"] == "15"
-        # Moodle PARAM_BOOL принимает "0"/"false" — сверяем регистронезависимо.
-        assert form["dryrun"].lower() in {"false", "0"}
+        # Moodle PARAM_BOOL принимает только 0/1 (не 'true'/'false' от httpx).
+        assert form["dryrun"] == "0"
         return httpx.Response(200, json={
             "success": True, "courseid": 15, "deletedcount": 2,
             "sections": [{"section": 3, "name": "Секция 3"}, {"section": 1, "name": ""}],
@@ -1696,7 +1697,7 @@ def test_build_or_update_course_remove_empty_sections() -> None:
             })
         if function == "local_mcp_delete_empty_sections":
             assert form["courseid"] == "15"
-            assert form["dryrun"].lower() in {"false", "0"}
+            assert form["dryrun"] == "0"
             return httpx.Response(200, json={
                 "success": True, "courseid": 15, "deletedcount": 2,
                 "sections": [
@@ -1947,4 +1948,75 @@ def test_build_or_update_course_resource_uploads_file(tmp_path: Path) -> None:
     populate_idx = functions.index("local_mcp_populate_course")
     assert upload_idx < populate_idx
     assert captured["sections[0][modules][0][draftitemid]"] == "42"
+
+
+# === Issue #14: сериализация bool в form-data Moodle REST WS ======================
+
+
+def test_normalize_ws_bool_converts_nested_values() -> None:
+    """bool → 1/0 рекурсивно; вложенные dict/list/tuple обходятся, прочее не трогаем."""
+    source = {
+        "flag": True,
+        "off": False,
+        "nested": {"dryrun": True, "items": [False, 0, "text", None]},
+        "tuple": (True, "1"),
+        "number": 1,
+        "text": "false",
+    }
+    assert normalize_ws_bool(source) == {
+        "flag": 1,
+        "off": 0,
+        "nested": {"dryrun": 1, "items": [0, 0, "text", None]},
+        "tuple": [1, "1"],
+        "number": 1,
+        "text": "false",
+    }
+    assert normalize_ws_bool(True) == 1
+    assert normalize_ws_bool(False) == 0
+    assert normalize_ws_bool("true") == "true"
+    assert normalize_ws_bool(None) is None
+
+
+@pytest.mark.parametrize(("dry_run", "expected"), [(True, "1"), (False, "0")])
+def test_delete_empty_sections_bool_form_values(dry_run: bool, expected: str) -> None:
+    """dry_run уходит в Moodle как '1'/'0' (PARAM_BOOL), а не 'true'/'false'."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(200, json={
+            "success": True, "courseid": 15, "deletedcount": 0,
+            "sections": [], "warnings": [],
+        })
+
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.delete_empty_sections(15, dry_run=dry_run)
+
+    assert result["success"] is True
+    assert captured["wsfunction"] == "local_mcp_delete_empty_sections"
+    assert captured["courseid"] == "15"
+    assert captured["dryrun"] == expected
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_cleanup_empty_sections_dry_run_form_value(dry_run: bool) -> None:
+    """Инструмент cleanup_empty_sections шлёт dryrun=1/0 для dry_run True/False."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(200, json={
+            "success": True, "courseid": 15, "deletedcount": 0,
+            "sections": [], "warnings": [],
+        })
+
+    result = _delete_empty_sections_impl(
+        make_settings(), 15, dry_run, moodle_transport=httpx.MockTransport(handler),
+    )
+
+    assert result["success"] is True
+    assert captured["dryrun"] == ("1" if dry_run else "0")
+
 
