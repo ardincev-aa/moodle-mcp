@@ -225,6 +225,9 @@ class populate_course extends external_api {
 
                 // Build a FIFO map keyed by "modname|name" so duplicate names are matched in order.
                 $existingcmlist = self::index_existing_modules($freshmodinfo, (array) $sectioncminfo);
+                // Keep the unmanaged modules (qbank, forum, ...) in the section sequence: the reorder
+                // step rewrites the whole sequence, so they must be seeded before schema modules.
+                $orderedcmids = self::preserved_module_cmids($freshmodinfo, (array) $sectioncminfo);
             }
 
             // Create or update the requested modules in schema order.
@@ -295,10 +298,45 @@ class populate_course extends external_api {
             if ($existingcm === null) {
                 continue;
             }
+            // System / unmanaged modules (qbank, forum, ...) are not part of the schema: they are
+            // skipped here, so they are never matched, never returned as leftovers and never deleted.
+            if (!in_array(mb_strtolower(trim((string) $existingcm->modname)), self::SUPPORTED_MODS, true)) {
+                continue;
+            }
             $key = mb_strtolower(trim($existingcm->modname)) . '|' . mb_strtolower(trim((string) $existingcm->name));
             $existingcmlist[$key][] = $existingcm;
         }
         return $existingcmlist;
+    }
+
+    /**
+     * Collect the cmids of the modules of one section that the plugin does not manage.
+     *
+     * Modules outside SUPPORTED_MODS (qbank, forum, ...) belong to the course itself: replace mode
+     * must keep them attached to the section, so their cmids are seeded into the ordered sequence
+     * before the schema modules are processed.
+     *
+     * @param object $modinfo Fast modinfo snapshot of the course.
+     * @param array $sectioncminfo Module ids of the section in sequence order.
+     * @return array<int,int> cmids of the unmanaged modules, in section order.
+     */
+    protected static function preserved_module_cmids(object $modinfo, array $sectioncminfo): array {
+        $preservedcmids = [];
+        foreach ((array) $sectioncminfo as $cmid) {
+            try {
+                $existingcm = $modinfo->get_cm((int) $cmid);
+            } catch (\moodle_exception $e) {
+                error_log('MCPPopulateCourse cm lookup failure (cmid ' . $cmid . '): ' . $e->getMessage());
+                continue;
+            }
+            if ($existingcm === null) {
+                continue;
+            }
+            if (!in_array(mb_strtolower(trim((string) $existingcm->modname)), self::SUPPORTED_MODS, true)) {
+                $preservedcmids[] = (int) $existingcm->id;
+            }
+        }
+        return $preservedcmids;
     }
 
     /**
@@ -459,26 +497,29 @@ class populate_course extends external_api {
     /**
      * Resolve the target section record for a requested section definition.
      *
-     * Tries an exact section number first; falls back to matching on name within the course.
-     * When neither strategy finds a usable section, the caller decides what to do: sectionnum -1
-     * triggers creation of a new section via course_create_section(), any other value is reported
-     * as a warning because the requested section simply does not exist.
+     * Tries a case-insensitive name match first; falls back to the exact section number.
+     * The name wins because the core renumbers the remaining sections after
+     * course_delete_section(), so a numeric match would hijack an unrelated section and rename it
+     * to an already taken name (duplicate heading). When neither strategy finds a usable section,
+     * the caller decides what to do: sectionnum -1 triggers creation of a new section via
+     * course_create_section(), any other value is reported as a warning because the requested
+     * section simply does not exist.
      */
     protected static function resolve_section(int $sectionnum, string $name, array $allsections): object|false {
-        // 1) Exact numeric match (most explicit).
-        if ($sectionnum >= 0) {
+        // 1) Name match (case-insensitive trim): stable across section renumbering.
+        if ($name !== '') {
+            $needle = mb_strtolower(trim($name));
             foreach ($allsections as $s) {
-                if ((int) $s->section === $sectionnum) {
+                if (mb_strtolower(trim((string) $s->name)) === $needle) {
                     return clone $s;
                 }
             }
         }
 
-        // 2) Fallback: name match (case-insensitive trim). Works for append mode where the caller knows the heading.
-        if ($name !== '') {
-            $needle = mb_strtolower(trim($name));
+        // 2) Fallback: exact numeric match (explicit section number).
+        if ($sectionnum >= 0) {
             foreach ($allsections as $s) {
-                if (mb_strtolower(trim((string) $s->name)) === $needle) {
+                if ((int) $s->section === $sectionnum) {
                     return clone $s;
                 }
             }
@@ -558,8 +599,9 @@ class populate_course extends external_api {
             $issectionnew = true;
         }
 
-        // Write the section metadata only when it actually differs from the request.
-        if ($issectionnew || ($name !== '' && trim((string) $section->name) !== $name)
+        // Write the section metadata only when it actually differs from the request. The name check
+        // is case-insensitive to mirror resolve_section(): a case-only change must not rewrite the section.
+        if ($issectionnew || ($name !== '' && mb_strtolower(trim((string) $section->name)) !== mb_strtolower(trim($name)))
                 || (int) $section->visible !== $visible) {
             $sectiondata = (object) [
                 'summaryformat' => FORMAT_HTML,

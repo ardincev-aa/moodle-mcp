@@ -15,7 +15,7 @@
 
 ## PHP
 
-- [ ] **Шаг 1:** Не удалять системные/неуправляемые модули при `mode="replace"`.
+- [x] **Шаг 1:** Не удалять системные/неуправляемые модули при `mode="replace"`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1094 строки)
   - **Точка правки:** `index_existing_modules()`, строки 286–302 (guard после проверки `$existingcm === null`, строки 295–297); новый метод `preserved_module_cmids()` после строки 302; `execute()` replace-блок, строки 226–228 (засеять `$orderedcmids` сразу после `index_existing_modules()`).
@@ -36,7 +36,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php` до/после (список после = список до + `preserved_module_cmids`)
 
-- [ ] **Шаг 2:** Идемпотентное разрешение именованных секций (без дублей).
+- [x] **Шаг 2:** Идемпотентное разрешение именованных секций (без дублей).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1094 строки)
   - **Точка правки:** `resolve_section()`, строки 467–488 (имя первым); `resolve_and_prepare_section()`, строка 562 (регистронезависимый guard записи метаданных).
