@@ -23,6 +23,7 @@ from moodle_mcp.course_schema import (
     markdown_to_html,
 )
 from moodle_mcp.moodle_client import (
+    DeleteEmptySectionsResult,
     MoodleApiError,
     MoodleClient,
     MoodleConfigError,
@@ -32,6 +33,7 @@ from moodle_mcp.server import (
     MAX_QUESTIONS_PER_REQUEST,
     _build_or_update_course_impl,
     _create_quiz_impl,
+    _delete_empty_sections_impl,
     _find_courses_impl,
     _generate_quiz_xml_impl,
     _get_course_materials_impl,
@@ -39,6 +41,7 @@ from moodle_mcp.server import (
     _list_course_materials_impl,
     _resolve_course_id,
     build_or_update_course,
+    cleanup_empty_sections,
     find_courses,
     get_course_materials,
     mcp,
@@ -1440,4 +1443,167 @@ def test_get_course_materials_resolves_shortname() -> None:
     assert result["courseid"] == 4
     assert "Текст страницы." in result["materials"]
     assert functions == ["local_mcp_find_courses", "local_mcp_get_module_content"]
+
+
+# === cleanup_empty_sections (шаг 8) =============================================
+
+
+def test_cleanup_empty_sections_success() -> None:
+    """MockTransport: wsfunction local_mcp_delete_empty_sections + courseid/dryrun."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert request.url.path == "/webservice/rest/server.php"
+        assert form["wsfunction"] == "local_mcp_delete_empty_sections"
+        assert form["courseid"] == "15"
+        # Moodle PARAM_BOOL принимает "0"/"false" — сверяем регистронезависимо.
+        assert form["dryrun"].lower() in {"false", "0"}
+        return httpx.Response(200, json={
+            "success": True, "courseid": 15, "deletedcount": 2,
+            "sections": [{"section": 3, "name": "Секция 3"}, {"section": 1, "name": ""}],
+            "warnings": [],
+        })
+
+    result: DeleteEmptySectionsResult = _delete_empty_sections_impl(
+        make_settings(), 15, False, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["courseid"] == 15
+    assert result["deletedcount"] == 2
+    assert [section["section"] for section in result["sections"]] == [3, 1]
+    assert result["sections"][1]["name"] == ""
+
+
+def test_cleanup_empty_sections_resolves_shortname() -> None:
+    """Shortname резолвится через find_courses до вызова WS удаления."""
+    functions: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        functions.append(form["wsfunction"])
+        if form["wsfunction"] == "local_mcp_find_courses":
+            assert form["query"] == "my-course"
+            return httpx.Response(200, json={
+                "success": True,
+                "courses": [{
+                    "id": 4, "shortname": "my-course", "fullname": "Мой курс",
+                    "categoryid": 1, "categoryname": "Категория", "visible": True,
+                }],
+                "warnings": [],
+            })
+        assert form["wsfunction"] == "local_mcp_delete_empty_sections"
+        assert form["courseid"] == "4"
+        return httpx.Response(200, json={
+            "success": True, "courseid": 4, "deletedcount": 1,
+            "sections": [{"section": 2, "name": "Секция 2"}],
+            "warnings": [],
+        })
+
+    result = _delete_empty_sections_impl(
+        make_settings(), "my-course", True, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["deletedcount"] == 1
+    assert functions == ["local_mcp_find_courses", "local_mcp_delete_empty_sections"]
+
+
+def test_cleanup_empty_sections_moodle_api_error() -> None:
+    """Ответ success=false от WS превращается в ToolFailure, а не в исключение."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "success": False,
+            "warnings": [{"warningcode": "deleteerrordb", "message": "DB error"}],
+        })
+
+    result = _delete_empty_sections_impl(
+        make_settings(), 15, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "Удаление пустых секций не выполнено" in result["error"]
+    # _post_ws бросает MoodleApiError без errorcode при success=false.
+    assert "errorcode" not in result
+
+
+def test_cleanup_empty_sections_tool_forwards_args(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Инструмент cleanup_empty_sections прокидывает course_id/dry_run в impl."""
+    captured: list[tuple[str, bool]] = []
+
+    def fake_impl(settings: Settings, course_id: int | str, dry_run: bool = False) -> dict:
+        captured.append((course_id, dry_run))
+        return {"success": True, "courseid": 15, "deletedcount": 0, "sections": [], "warnings": []}
+
+    monkeypatch.setattr("moodle_mcp.server._delete_empty_sections_impl", fake_impl)
+    result = cleanup_empty_sections("my-course", True)
+    assert result["success"] is True
+    assert captured == [("my-course", True)]
+
+
+def test_build_or_update_course_remove_empty_sections() -> None:
+    """remove_empty_sections=True добавляет delete_empty_sections после populate_course."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        calls.append(function)
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": True, "warnings": [],
+            })
+        if function == "local_mcp_populate_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "sectionsprocessed": 1,
+                "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+                "modules": [], "warnings": [],
+            })
+        if function == "local_mcp_delete_empty_sections":
+            assert form["courseid"] == "15"
+            assert form["dryrun"].lower() in {"false", "0"}
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "deletedcount": 2,
+                "sections": [
+                    {"section": 3, "name": "Секция 3"},
+                    {"section": 1, "name": ""},
+                ],
+                "warnings": [],
+            })
+        raise AssertionError(f"Неожиданный wsfunction: {function}")
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "remove_empty_sections": True,
+        "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert "local_mcp_populate_course" in calls
+    populate_idx = calls.index("local_mcp_populate_course")
+    assert calls.index("local_mcp_delete_empty_sections") == populate_idx + 1
+    # Счётчик удалённых секций — в сводке результата (только при включённом флаге).
+    assert result["sectionsdeleted"] == 2
+
+
+def test_course_schema_remove_empty_sections_default_false() -> None:
+    """Поле remove_empty_sections по умолчанию False; явный True валидируется."""
+    default_schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс", "sections": [{"sectionnum": 0}],
+    })
+    assert default_schema.remove_empty_sections is False
+
+    explicit_schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс", "remove_empty_sections": True,
+        "sections": [{"sectionnum": 0}],
+    })
+    assert explicit_schema.remove_empty_sections is True
 

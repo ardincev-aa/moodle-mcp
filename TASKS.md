@@ -111,7 +111,7 @@
   - **Зависимости:** шаги 4, 5
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 8:** Тесты Python.
+- [x] **Шаг 8:** Тесты Python.
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (1442 строки; append-only)
   - **Точка правки:** импорт `_delete_empty_sections_impl`/`cleanup_empty_sections`/`DeleteEmptySectionsResult`; тесты в новых секциях в конце файла.
