@@ -24,7 +24,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/import_xml.php` до/после (список после = список до)
 
-- [ ] **Шаг 2:** Регистронезависимый поиск категорий курсов в `find_or_create_category`.
+- [x] **Шаг 2:** Регистронезависимый поиск категорий курсов в `find_or_create_category`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_or_create_category.php` (203 строки)
   - **Точка правки:** `find_or_create_category::execute()`, строки 113 и 137

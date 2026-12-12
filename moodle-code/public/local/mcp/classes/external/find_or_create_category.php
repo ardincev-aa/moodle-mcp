@@ -110,7 +110,7 @@ class find_or_create_category extends external_api {
             $parentcat = null;
             if ($parentname !== '') {
                 foreach ($allcategories as $row) {
-                    if ((string) $row->name === $parentname) {
+                    if (mb_strtolower(trim((string) $row->name)) === mb_strtolower(trim($parentname))) {
                         $parentcat = \core_course_category::get((int) $row->id, IGNORE_MISSING);
                         break;
                     }
@@ -134,7 +134,7 @@ class find_or_create_category extends external_api {
             // Resolve the target category by exact (name, parent) pair.
             $parentid = $parentcat !== null ? (int) $parentcat->id : 0;
             foreach ($allcategories as $row) {
-                if ((string) $row->name === $name && (int) $row->parent === $parentid) {
+                if (mb_strtolower(trim((string) $row->name)) === mb_strtolower(trim($name)) && (int) $row->parent === $parentid) {
                     return [
                         'success' => true,
                         'categoryid' => (int) $row->id,
