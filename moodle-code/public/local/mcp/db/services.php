@@ -119,6 +119,17 @@ $functions = [
         'capabilities'  => '',
         'ajax'          => false,
     ],
+    'local_mcp_upload_draft_file' => [
+        'classname'     => \local_mcp\external\upload_draft_file::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Upload a file into the current user draft area (filearea user/draft).',
+        'type'          => 'write',
+        // No service-level capability on purpose: validate_context(system) verifies the token,
+        // while execute() requires moodle/user:manageownfiles on the system context itself.
+        'capabilities'  => '',
+        'ajax'          => false,
+    ],
 ];
 
 $services = [
@@ -133,6 +144,7 @@ $services = [
             'local_mcp_ensure_course',
             'local_mcp_populate_course',
             'local_mcp_delete_empty_sections',
+            'local_mcp_upload_draft_file',
         ],
         'restrictedusers' => 0,
         'enabled'         => 1,

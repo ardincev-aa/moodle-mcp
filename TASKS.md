@@ -47,7 +47,7 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 2:** Регистрация WS `local_mcp_upload_draft_file` + bump версии.
+- [x] **Шаг 2:** Регистрация WS `local_mcp_upload_draft_file` + bump версии.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/db/services.php` (142 строки); `moodle-code/public/local/mcp/version.php` (13 строк)
   - **Точка правки:** `services.php` — запись `'local_mcp_upload_draft_file'` в `$functions` после `local_mcp_delete_empty_sections` (~строка 121) и в `$services['mcp']['functions']` (~строка 135); `version.php:10-13`.
