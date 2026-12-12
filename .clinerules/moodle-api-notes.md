@@ -100,3 +100,9 @@
 
 ## Чтение вопросов теста (`get_module_content`, `mod_quiz`)
 - `\question_bank::load_question()` возвращает НЕ сырой stdClass, а объект `question_definition` (`make_question()`): у него **нет** `options->answers` (опции загружаются лениво, `load_question_options()` в конструкторе не вызывается). Ответы лежат в публичном `$question->answers[]` (элементы `question_answer` с `->answer`, `->fraction`). Фолбэк в `format_question()`: если `$question->options->answers` не массив → `$question->answers ?? null`.
+
+## Чтение вариантов `truefalse` и разметки в текстах (`get_module_content`)
+- `qtype_truefalse` не кладёт варианты в `question_definition->answers`: на определении только `trueanswerid`, `falseanswerid`, `rightanswer`; строки читать `$DB->get_records_list('question_answers', 'id', [$trueanswerid, $falseanswerid])`, fraction ставить по `rightanswer` (1 → true = 100%, иначе false = 100%).
+- `strip_tags()` склеивает слова, если разделителем был тег (`Термин<br>определение` → `Терминопределение`): заменять теги на пробел, затем `html_entity_decode(ENT_QUOTES | ENT_HTML5)`, NBSP/ZWSP → пробел и `preg_replace('/\s+/u', ' ', …)`.
+- В Moodle 4.0+ поля `question.category` нет: категория — `question_bank_entries.questioncategoryid`, связь через `question_versions.questionbankentryid`. После прямого `set_field('question', 'name', …)` в PHPUnit обязателен `\question_bank::notify_question_edited($qid)`, иначе `load_question()` вернёт закэшированное старое имя.
+

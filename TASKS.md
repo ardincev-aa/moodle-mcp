@@ -161,3 +161,9 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
 - Проверки: PHPUnit `OK (55 tests, 399 assertions)`; `ruff` OK; `pytest` `97 passed`.
 - Закрыто: коммит `0625c8d` (ветка `main`, ещё не запушена); Issue #12 и #13 закрыты со статусом Done, закрывающие комментарии опубликованы.
 
+
+## Issue #15/#16 (выполнено вне плана Issue #5)
+- [x] PHP `local_mcp_get_module_content`: сохраняются пробелы в `question.name` и заголовках глав (`clean_inline_text()` вместо `strip_tags()`); вопросы `truefalse` отдают варианты с `[✓]`/`[ ]`.
+- [x] MCP `get_course_materials`: `cmid`, которых нет в курсе, не попадают в `materials`/`modules`; их предупреждения (`cmnotfound`) поднимаются в `warnings`, ответ остаётся `success=true` даже при полном промахе.
+- [x] Тесты: `external_test.php::test_get_module_content_quiz_truefalse_and_name_spaces`; `test_moodle_mcp.py::test_get_course_materials_all_cmids_missing`, `test_get_course_materials_partially_missing_cmids`.
+
