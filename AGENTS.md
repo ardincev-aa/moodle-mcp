@@ -29,10 +29,14 @@
 ## Управление задачами (Workflows)
 - В проекте подключены воркфлоу в `.clinerules/workflows/` (`plan-tasks.md`, `next-task.md`, `review-diff.md`, `full-review.md`, `fix-bug.md`).
 - При старте новой фичи разбивай её на атомарные шаги через `/plan-tasks.md` и выполняй последовательно через `/next-task.md`.
+- Связь плана с трекером: опциональное поле `**Issue:** #N` в заголовке `TASKS.md`; `/plan-tasks` публикует чек-лист шагов в Issue, `/full-review` — итоговый отчёт аудита (§12).
 
 ## Работа с бэклогом и багами (GitHub Issues)
 
-> ⚠️ Этот раздел — для **отдельных сессий управления бэклогом** (триаж, создание/закрытие задач). В кодовых воркфлоу `/next-task` и `/fix-bug` вызовы `github-tracker`/`list_issues` **запрещены** (см. `.clinerules/db-and-workflow.md` §12).
+> ⚠️ **Где трекер разрешён, а где нет** (см. `.clinerules/db-and-workflow.md` §12):
+> - **Кодовые воркфлоу** — `/next-task`, `/fix-bug`, `/review-diff`: вызовы `github-tracker`/`list_issues` (и любых других трекеров) **строго запрещены** для всех моделей.
+> - **Облачные сессии** — `/plan-tasks` и `/full-review`: работа с трекером **разрешена**, но только по целевому Issue `#N` (комментарий с планом/отчётом, лейбл `status:in-progress`, assignee) — без выкачивания всего бэклога.
+> - **Отдельные сессии управления бэклогом** (триаж, создание/закрытие задач) — как описано ниже.
 
 - **Репозиторий:** `ardincev-aa/moodle-mcp` (не переспрашивай `owner` и `repo`).
 - **Инструменты MCP (`github-tracker`):** используй `list_issues`, `issue_write` (`method: "create"` или `"update"`) и `add_issue_comment`.
@@ -44,8 +48,10 @@
 3. **Завершение и закрытие:** после исправления кода и успешного прогона тестов (`uv run pytest`, `ruff check`, PHPUnit при правках PHP) оставь итоговый комментарий через `add_issue_comment` (что изменено и статус тестов) и закрой задачу через `issue_write` (`method: "update"`, `state: "closed"`, убрав `status:in-progress`).
 4. **Создание задач при планировании:** перед созданием новой задачи проверь дубликаты через `list_issues`, затем создай через `issue_write` (`method: "create"`) с лейблами типа и приоритета.
 
+> Вызовы трекера из пунктов 2–4 допустимы только в облачных сессиях (`/plan-tasks`, `/full-review`) или в отдельной сессии работы с бэклогом. В `/next-task`, `/fix-bug` и `/review-diff` они запрещены (§12).
+
 ## Гибридный стек и маршрутизация моделей
 - **Локальные модели (`qwen4-35b-a3b@iq2_s` — основная, `gemma-4-26b-a4b-qat` — резервная):** выполняют атомарные шаги `local` (1–2 файла ≤ 250 строк, фрагмент ≤ 150 строк), `/review-diff` и простые багфиксы. Reasoning оставляется включённым — расход токенов на `<think>` покрывается **Max Output Tokens ≥ 16384**.
 - **Облачные модели (`deepseek-reasoner` / `deepseek-chat`):** выполняют планирование (`/plan-tasks`), декомпозицию крупных файлов (`/split-file`), полный аудит (`/full-review`) и шаги `[CLOUD]` (> 400 строк или структурная правка). Лимиты чтения локальных моделей к облаку не применяются (см. `.clinerules/db-and-workflow.md` §7).
-- **Окружение:** LM Studio Context = `65536` (Batch `512/512`, Context Checkpoints `0`, KV Cache `Q8_0`, Flash Attention `ON`); Cline Context Window = `60000`, `Max Output Tokens = 16384`, `Checkpoints = ON`; MCP `github-tracker` отключается на время кодовых воркфлоу (включается только в сессиях работы с бэклогом).
+- **Окружение:** LM Studio Context = `65536` (Batch `512/512`, Context Checkpoints `0`, KV Cache `Q8_0`, Flash Attention `ON`); Cline Context Window = `60000`, `Max Output Tokens = 16384`, `Checkpoints = ON`; MCP `github-tracker` отключается на время кодовых воркфлоу (включается только в облачных сессиях `/plan-tasks`, `/full-review` и в сессиях работы с бэклогом).
 - **Структурная целостность:** список методов до/после правки сверяй скриптом `.clinerules/tools/list_methods.py` (см. `.clinerules/db-and-workflow.md` §13).
