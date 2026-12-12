@@ -295,6 +295,20 @@ def _module_block(module: ModuleContent) -> str:
     )
 
 
+def _is_unresolved_module(module: ModuleContent) -> bool:
+    """Сообщает, что PHP не нашёл модуль в курсе и вернул заглушку вместо контента.
+
+    @param module модуль из ответа WS local_mcp_get_module_content;
+    @return True, если у модуля нет имени типа и есть warning с кодом 'cmnotfound'.
+    """
+    if module.get("modname"):
+        return False
+    return any(
+        (warning.get("warningcode") == "cmnotfound")
+        for warning in (module.get("warnings") or [])
+    )
+
+
 def _build_materials_text(
     modules: list[ModuleContent], max_chars: int
 ) -> tuple[str, bool, list[int]]:
@@ -425,7 +439,8 @@ def _get_course_materials_impl(
 
     @param settings конфигурация приложения;
     @param courseid id курса Moodle либо его shortname (резолвится через find_courses);
-    @param cmids список id модулей курса для чтения;
+    @param cmids список id модулей курса для чтения; модули, которых нет в курсе, в текст
+        не попадают, а их предупреждения поднимаются в общий список warnings;
     @param max_chars суммарный лимит символов текста materials (> 0);
     @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
     @return CourseMaterialsResult либо {"success": False, "error", "errorcode"?}.
@@ -460,11 +475,28 @@ def _get_course_materials_impl(
             result["errorcode"] = exc.errorcode
         return result
 
-    materials, truncated, omitted_cmids = _build_materials_text(data["modules"], max_chars)
+    # PHP отвечает заглушкой (modname='', warningcode='cmnotfound') на cmid, которого нет в
+    # курсе. Такие модули не дают контента: в materials они превратились бы в пустые блоки
+    # вида '## []  (cmid=...)' и выглядели бы как сбой чтения, поэтому в текст они не попадают,
+    # а их предупреждения поднимаются в общий список warnings. Если не найден ни один cmid,
+    # инструмент возвращает success=true с пустыми materials и предупреждениями.
+    resolved_modules: list[ModuleContent] = []
+    unresolved_modules: list[ModuleContent] = []
+    for module in data["modules"]:
+        if _is_unresolved_module(module):
+            unresolved_modules.append(module)
+        else:
+            resolved_modules.append(module)
+
+    materials, truncated, omitted_cmids = _build_materials_text(resolved_modules, max_chars)
 
     # total_chars — длина полного текста всех полученных модулей до обрезки. Считается
     # тем же хелпером, что и в _build_materials_text, поэтому двойного учёта '\n\n' нет.
-    total_chars = sum(len(_module_block(module)) for module in data["modules"])
+    total_chars = sum(len(_module_block(module)) for module in resolved_modules)
+
+    warnings = list(data.get("warnings") or [])
+    for module in unresolved_modules:
+        warnings.extend(module.get("warnings") or [])
 
     return {
         "success": True,
@@ -474,8 +506,8 @@ def _get_course_materials_impl(
         "returned_chars": len(materials),
         "truncated": truncated,
         "omitted_cmids": omitted_cmids,
-        "modules": data["modules"],
-        "warnings": data.get("warnings", []),  # type: ignore[typeddict-item]
+        "modules": resolved_modules,
+        "warnings": warnings,  # type: ignore[typeddict-item]
     }
 
 
@@ -925,7 +957,9 @@ def get_course_materials(
     """Читает очищенные материалы указанных модулей курса (page, book, label, resource, quiz).
 
     @param courseid id курса Moodle либо его shortname (например ``my-course-2024``);
-    @param cmids список id модулей для чтения;
+    @param cmids список id модулей для чтения; cmid, которых нет в курсе, в materials и
+        modules не попадают, а их предупреждения возвращаются в warnings (если не найден
+        ни один — materials пустой при success=true);
     @param max_chars суммарный лимит символов materials (> 0); при превышении текст
         обрезается с маркером [TRUNCATED: ...], пропущенные cm_ids возвращаются в omitted_cmids;
     @return CourseMaterialsResult (materials, total_chars, returned_chars, truncated,

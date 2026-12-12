@@ -804,6 +804,89 @@ def test_get_course_materials_invalid_max_chars() -> None:
     assert "max_chars" in result["error"].lower()
 
 
+def test_get_course_materials_all_cmids_missing() -> None:
+    """Все cm_ids отсутствуют в курсе: success=true, пустые materials и предупреждения.
+
+    PHP отвечает на неизвестный cmid заглушкой (modname='', warningcode='cmnotfound').
+    Такая заглушка не должна превращаться в пустой блок '## []  (cmid=...)' в materials.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 2,
+            "modules": [
+                {
+                    "cmid": 999999, "modname": "", "name": "",
+                    "content": "", "format": "text", "truncated": False,
+                    "warnings": [
+                        {
+                            "item": "999999",
+                            "warningcode": "cmnotfound",
+                            "message": "Course module was not found in this course.",
+                        },
+                    ],
+                },
+            ],
+            "warnings": [],
+        })
+
+    result = _get_course_materials_impl(
+        make_settings(), 2, [999999], moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["materials"] == ""
+    assert result["total_chars"] == 0
+    assert result["returned_chars"] == 0
+    assert result["truncated"] is False
+    assert result["omitted_cmids"] == []
+    assert result["modules"] == []
+    # Ненайденный cmid виден в предупреждениях, иначе потеря была бы молчаливой.
+    assert [w["warningcode"] for w in result["warnings"]] == ["cmnotfound"]
+    assert result["warnings"][0]["item"] == "999999"
+
+
+def test_get_course_materials_partially_missing_cmids() -> None:
+    """Найденный модуль попадает в materials, ненайденный — только в warnings."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 2,
+            "modules": [
+                {
+                    "cmid": 10, "modname": "page", "name": "P1",
+                    "content": "Текст страницы.", "format": "markdown",
+                    "truncated": False, "warnings": [],
+                },
+                {
+                    "cmid": 999999, "modname": "", "name": "",
+                    "content": "", "format": "text", "truncated": False,
+                    "warnings": [
+                        {
+                            "item": "999999",
+                            "warningcode": "cmnotfound",
+                            "message": "Course module was not found in this course.",
+                        },
+                    ],
+                },
+            ],
+            "warnings": [],
+        })
+
+    result = _get_course_materials_impl(
+        make_settings(), 2, [10, 999999], moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert [m["cmid"] for m in result["modules"]] == [10]
+    assert "Текст страницы." in result["materials"]
+    assert "999999" not in result["materials"]
+    block = "\n\n## [page] P1 (cmid=10)\n" + "Текст страницы."
+    assert result["total_chars"] == len(block)
+    assert result["total_chars"] == len(result["materials"])
+    assert [w["warningcode"] for w in result["warnings"]] == ["cmnotfound"]
+
+
 def test_get_course_materials_docstring_mentions_quiz() -> None:
     """Docstring публичного инструмента перечисляет quiz среди читаемых типов."""
 
