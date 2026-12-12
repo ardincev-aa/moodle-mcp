@@ -89,5 +89,11 @@ $string['deletecourseinvalid'] = 'The specified course could not be found or is 
 $string['deletedb'] = 'A database error occurred while reading the course sections. Check the server logs for details.';
 $string['deletesectionfailed'] = 'A course section could not be deleted and was skipped. Check the server logs for details.';
 
+// Draft file upload web service error strings (upload_draft_file). The lang keys mirror the warning codes reported by the service.
+$string['uploaderror_emptyname'] = 'The file name cannot be empty.';
+$string['uploaderror_invalidbase64'] = 'The provided file content is not valid base64-encoded data.';
+$string['uploaderror_filetoolarge'] = 'The provided file is too large (limit: 15 MB).';
+$string['uploaderror_draftsavefailed'] = 'The file could not be saved into the draft area. Check the server logs for details.';
+
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
 $string['populateerror_reorderfailed'] = 'Failed to reorder section modules.';

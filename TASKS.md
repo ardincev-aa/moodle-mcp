@@ -22,7 +22,7 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
 
 ## PHP
 
-- [ ] **Шаг 1:** Новый WS-класс `upload_draft_file` + lang-строки.
+- [x] **Шаг 1:** Новый WS-класс `upload_draft_file` + lang-строки.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/upload_draft_file.php` (новый, ~170 строк); `moodle-code/public/local/mcp/lang/en/local_mcp.php` (93 строки; +6 строк перед `privacy:metadata`)
   - **Точка правки:** новый файл целиком; lang — блок «Draft file upload web service error strings» перед `privacy:metadata` (конец файла).
@@ -34,12 +34,12 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
     - `execute_parameters()`: `filename` (PARAM_FILE), `contentbase64` (PARAM_RAW), `draftitemid` (PARAM_INT, VALUE_DEFAULT, 0).
     - `execute_returns()`: `success` (PARAM_BOOL), `draftitemid` (PARAM_INT), `filename` (PARAM_TEXT), `filesize` (PARAM_INT), `warnings` (external_warnings).
     - `execute(string $filename, string $contentbase64, int $draftitemid = 0): array`:
-      1) `validate_parameters`; `require_once($CFG->dirroot . '/lib/filelib.php')`; `self::validate_context(\context_system::instance())`; `require_capability('moodle/course:manageactivities', \context_system::instance())`.
+      1) `validate_parameters`; `require_once($CFG->dirroot . '/lib/filelib.php')`; `self::validate_context(\context_system::instance())`; `require_capability('moodle/user:manageownfiles', \context_system::instance())`.
       2) `trim($filename) === ''` → `failure` с кодом `uploademptyname`.
       3) `$decoded = base64_decode($contentbase64, true)`; `=== false` → `failure` с кодом `uploadinvalidbase64`.
       4) `strlen($decoded) > 15 * 1024 * 1024` → `failure` с кодом `uploadfiletoolarge`.
       5) `$draftitemid <= 0` → `$draftitemid = file_get_unused_draft_itemid()`.
-      6) `$fs = get_file_storage()`; `$contextid = \context_user::instance($USER->id)->id`; при перезаписи найти в `user`/`draft`/`$draftitemid` файл с тем же `filename` и `$file->delete()`.
+      6) `$fs = get_file_storage()`; `$contextid = \context_user::instance($USER->id)->id`; при перезаписи найти файл с тем же `filename` в `user`/`draft`/$draftitemid и `$file->delete()` (приватные файлы пользователя не трогаем — filearea `private`).
       7) `$fs->create_file_from_string(['contextid' => $contextid, 'component' => 'user', 'filearea' => 'draft', 'itemid' => $draftitemid, 'filepath' => '/', 'filename' => $filename], $decoded)` в try/catch `\Throwable` → `failure` с кодом `uploaddraftsavefailed`.
       8) вернуть `{success: true, draftitemid, filename, filesize: strlen($decoded), warnings: []}`.
     - warning-коды (alphanumeric): `uploademptyname`, `uploadinvalidbase64`, `uploadfiletoolarge`, `uploaddraftsavefailed`; lang-ключи `uploaderror_emptyname`, `uploaderror_invalidbase64`, `uploaderror_filetoolarge`, `uploaderror_draftsavefailed`.
