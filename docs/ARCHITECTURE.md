@@ -85,7 +85,7 @@
 - Поддерживаемые модули (MVP): `page`, `book`, `label`, `resource` (+ `course_sections.summary`). Форматы файлов `resource`: `.txt/.md/.html/.docx/.pdf`, лимит файла 15 МБ.
 - Секции, недоступные текущему пользователю (`section_info::uservisible` = false: скрытые, ограниченные по доступности, осиротевшие), отдаются без утечки данных: `name` и `summary` пустые, список `modules` пуст; сама запись секции сохраняется, чтобы клиент видел её номер и флаг `visible`. Преподаватели и менеджеры (`moodle/course:viewhiddensections`, `moodle/course:ignoreavailabilityrestrictions`) видят содержимое как обычно.
 - `get_module_content` применяет те же правила видимости, включая доступность секции (`cm_info::uservisible` не учитывает видимость секции): недоступный модуль возвращается с пустым `content`, пустым `name` (если недоступна вся секция) и warning-кодом `cmhidden`; коды PDF-предупреждений — `pdftotextmissing`, `pdftotextfailed`, `pdfempty`.
-- Только DML API (`get_fast_modinfo()`): никаких сырых SQL с `LIKE`/конкатенацией; сортировка секций и модулей выполняется в PHP по числовым ID, что совместимо и с PostgreSQL (dev), и с MySQL 8 (prod).
+- Только DML API (`get_fast_modinfo()`): никаких сырых SQL с `LIKE`/конкатенацией; сортировка секций и модулей выполняется в PHP по числовым ID, что совместимо и с PostgreSQL (dev), и с MySQL 8.4 (prod).
 - Извлечение текста — `classes/content_helper.php`: файлы читаются через `stored_file::copy_content_to_temp()` во временный файл (без прямых обращений к хранилищу), для HTML-контента (`page`, `label`, главы книги, секции) — `content_helper::html_to_clean_text()` поверх ядрового `html_to_text()`; `.docx` разбирается через `ZipArchive` + `DOMDocument` без внешних зависимостей, `.pdf` — внешним бинарным `pdftotext` (пакет `poppler-utils`, лимит 15 МБ).
 
 ## 3. Схема данных веб-сервиса `local_mcp_import_xml`
@@ -112,7 +112,7 @@
 | `local_mcp_get_course_structure` | `courseid: int` | `fullname/shortname/idnumber` + `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, visible, uservisible, supported, char_count_estimate}` + `warnings[]` |
 | `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content (text/markdown), format, truncated}` + `warnings[]`; сервер отдаёт полный очищенный текст выбранных модулей (`truncated=false` на PHP-стороне) — финальная обрезка батча по `max_chars` выполняется MCP-сервером |
 
-**Кросс-БД правила чтения (PostgreSQL dev -> MySQL 8 prod):**
+**Кросс-БД правила чтения (PostgreSQL dev -> MySQL 8.4 prod):**
 - Никаких сырых SQL-запросов; только Moodle DML API (`get_fast_modinfo()`, `$DB->get_records()`).
 - Выбор записей по числовым ID и сборка/сортировка дерева секций и модулей в PHP — обходятся диалектные различия `LIKE`, конкатенации строк и сравнения TEXT-полей.
 
