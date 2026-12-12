@@ -55,7 +55,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php` до/после (список после = список до)
 
-- [ ] **Шаг 3:** PHPUnit-тест сохранения системных модулей (`qbank`/`forum`) в секции 0.
+- [x] **Шаг 3:** PHPUnit-тест сохранения системных модулей (`qbank`/`forum`) в секции 0.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2786 строк; append-only)
   - **Точка правки:** новый метод `test_populate_course_replace_preserves_system_modules()` перед финальной `}` класса (~строка 2786).

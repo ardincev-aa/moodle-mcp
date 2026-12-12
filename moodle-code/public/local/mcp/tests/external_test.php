@@ -2783,4 +2783,51 @@ XML;
         $this->assertTrue(property_exists($data, 'name'));
     }
 
+    /**
+     * Issue #18: replace mode must not delete system/unmanaged modules (qbank, forum)
+     * that live outside SUPPORTED_MODS in the target section.
+     */
+    public function test_populate_course_replace_preserves_system_modules(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // PHPUnit courses have newsitems=0, so section 0 has no auto-created modules:
+        // create the system modules explicitly via the data generator and pin their cmids.
+        // The generator returns the module record with an extra ->cmid field (data_generator.php:522).
+        $forumcm = $this->getDataGenerator()->create_module('forum',
+            ['course' => $courseid, 'section' => 0]);
+        $qbankcm = $this->getDataGenerator()->create_module('qbank',
+            ['course' => $courseid, 'section' => 0]);
+        $forumcmid = (int) $forumcm->cmid;
+        $qbankcmid = (int) $qbankcm->cmid;
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [
+                    ['modname' => 'page', 'name' => 'Page', 'content' => '<p>x</p>', 'visible' => 1],
+                ],
+            ]])
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(0, (int) $result['modulesdeleted'],
+            'Replace mode must not delete system modules outside SUPPORTED_MODS.');
+
+        $this->assertTrue($DB->record_exists('course_modules', ['id' => $forumcmid]),
+            'The forum module must survive a replace run.');
+        $this->assertTrue($DB->record_exists('course_modules', ['id' => $qbankcmid]),
+            'The qbank module must survive a replace run.');
+
+        $section = $DB->get_record('course_sections', ['course' => $courseid, 'section' => 0], '*', MUST_EXIST);
+        $sequence = array_filter(array_map('intval', explode(',', (string) $section->sequence)));
+        $this->assertContains($forumcmid, $sequence,
+            'The preserved forum cmid must stay in the section sequence.');
+        $this->assertContains($qbankcmid, $sequence,
+            'The preserved qbank cmid must stay in the section sequence.');
+    }
 }
