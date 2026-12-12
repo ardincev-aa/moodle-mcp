@@ -7,7 +7,7 @@
 // (at your option) any later version.
 
 $plugin->component = 'local_mcp';
-$plugin->version   = 2026121106;        // YYYYMMDDXX: register local_mcp_upload_draft_file WS and mod_resource support.
+$plugin->version   = 2026121200;        // YYYYMMDDXX: v0.4.1 hotfix release (issues #12-#17).
 $plugin->requires  = 2025100600;        // Moodle 5.1+ (branch point of MOODLE_501_STABLE).
 $plugin->maturity  = MATURITY_ALPHA;    // Alpha stage plugin.
-$plugin->release   = '0.4.0';           // Human friendly version name.
+$plugin->release   = '0.4.1';           // Human friendly version name.

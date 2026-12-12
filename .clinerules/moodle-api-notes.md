@@ -5,10 +5,10 @@
   ```php
   defined('MOODLE_INTERNAL') || die();
   $plugin->component = 'local_mcp';
-  $plugin->version   = 2026121106;        // YYYYMMDDXX
+  $plugin->version   = 2026121200;        // YYYYMMDDXX
   $plugin->requires  = 2025100600;        // Moodle 5.1+ (MOODLE_501_STABLE)
   $plugin->maturity  = MATURITY_ALPHA;
-  $plugin->release   = '0.4.0';
+  $plugin->release   = '0.4.1';
   ```
 - `lang/en/local_mcp.php`:
   ```php

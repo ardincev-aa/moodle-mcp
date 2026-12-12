@@ -1,3 +1,3 @@
 """MCP server for Moodle quiz generation and import."""
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
