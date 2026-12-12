@@ -802,6 +802,7 @@ def _build_or_update_course_impl(
         with build_client(settings, transport=moodle_transport, timeout=120.0) as client:
             category = client.find_or_create_category(category_name)
             categoryid = int(category["categoryid"])
+            warnings.extend(category.get("warnings") or [])
 
             course = client.ensure_course(
                 shortname.strip(),
