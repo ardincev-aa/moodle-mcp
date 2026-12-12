@@ -39,11 +39,11 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/find_or_create_category.php` до/после (список после = список до)
 
-## Тесты (append-only в `external_test.php`, 2887 строк; `/split-file` не применяется)
+## Тесты (append-only в `external_test.php`, 2988 строк; `/split-file` не применяется)
 
 - [x] **Шаг 3:** PHPUnit — переиспользование категории вопросов при разном регистре.
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2887 строк)
+  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2988 строк)
   - **Точка правки:** новый метод `test_import_xml_category_reuse_case_insensitive()` перед финальной `}` класса.
   - **Строк изменяется:** ~45 (≤150)
   - **Модель:** local
@@ -56,9 +56,9 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 4:** PHPUnit — регистронезависимый `find_or_create_category` (без дубликата).
+- [x] **Шаг 4:** PHPUnit — регистронезависимый `find_or_create_category` (без дубликата).
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2887 строк)
+  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2988 строк)
   - **Точка правки:** новый метод `test_find_or_create_category_case_insensitive()` перед финальной `}` класса.
   - **Строк изменяется:** ~40 (≤150)
   - **Модель:** local

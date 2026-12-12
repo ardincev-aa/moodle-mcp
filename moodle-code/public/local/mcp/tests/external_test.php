@@ -2937,4 +2937,53 @@ XML;
         }
         $this->assertSame(1, $matches, 'Exactly one category must carry the name regardless of case.');
     }
+
+    /**
+     * Issue #20: a repeat find_or_create_category call whose name differs only
+     * in case must resolve the existing category instead of creating a duplicate,
+     * including when the parent is referenced by a case-variant name.
+     */
+    public function test_find_or_create_category_case_insensitive(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // 1. First call creates the category (created=true).
+        $first = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('E2E-Staging-MySQL84')
+        );
+        $this->assertTrue($first['success']);
+        $this->assertTrue((bool) $first['created'], 'First call must create the category.');
+        $categoryid = (int) $first['categoryid'];
+
+        // 2. Repeat call with the same name in a different case must find, not duplicate.
+        $second = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('e2e-staging-mysql84')
+        );
+        $this->assertTrue($second['success']);
+        $this->assertFalse((bool) $second['created'], 'A case-variant name must not recreate the category.');
+        $this->assertSame($categoryid, (int) $second['categoryid'],
+            'A case-variant category name must resolve to the existing category.');
+
+        // 3. A child resolves its parent by a case-variant name.
+        $child = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('Child Cat', 'e2e-staging-mysql84')
+        );
+        $this->assertTrue($child['success']);
+        $parentidofchild = (int) $DB->get_field('course_categories', 'parent', ['id' => (int) $child['categoryid']]);
+        $this->assertSame($categoryid, $parentidofchild,
+            'Child category must be stored under the parent resolved by a case-variant name.');
+
+        // 4. Exactly one top-level row carries the name, regardless of case.
+        $matches = 0;
+        foreach ($DB->get_records('course_categories', ['parent' => 0]) as $row) {
+            if (mb_strtolower(trim((string) $row->name)) === 'e2e-staging-mysql84') {
+                $matches++;
+            }
+        }
+        $this->assertSame(1, $matches, 'Exactly one top-level category must carry the name regardless of case.');
+    }
 }
