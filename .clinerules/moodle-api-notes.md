@@ -117,3 +117,10 @@
 - `lib/external/classes/external_api.php:325-333` для `PARAM_BOOL` принимает только `bool`/`0`/`1`/`'0'`/`'1'`; `lib/classes/param.php:618-621` сравнивает `$param != $cleaned`, а `httpx` кодирует Python-`bool` как `'true'/'false'` (`primitive_value_to_str`) → `invalid_parameter_exception`.
 - Решение в клиенте: `moodle_client.py` `normalize_ws_bool()` рекурсивно преобразует `bool` → `1`/`0` и применяется в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `local_mcp_delete_empty_sections`).
 
+
+## Регистронезависимое сравнение имён категорий (`course_categories` / `question_categories`)
+- MySQL 8.4 (`utf8mb4_unicode_ci`) сравнивает имена без учёта регистра, PostgreSQL 17 — с учётом; PHP-`===` регистрозависим всегда. Поэтому сравнение имён в PHP делать через `mb_strtolower(trim(...))` с обеих сторон (паритет PostgreSQL/MySQL).
+- `local_mcp_find_or_create_category::execute()`: поиск родителя и идемпотентный поиск цели — `mb_strtolower(trim((string) $row->name)) === mb_strtolower(trim($name))` вместо строгого `===` по `name`.
+- `local_mcp_import_xml::find_existing_category_id()`: категории-кандидаты выбирать по числовым `contextid` + `parent` (`$DB->get_records`), имя сегмента сравнивать в PHP через `mb_strtolower(trim(...))`; сравнение имени `top`-категории — тоже `mb_strtolower`.
+- Ядровый `qformat_default::create_category_path()` (`question/format.php:622-623`) ищет `$DB->get_record('question_categories', ['name' => $catname, ...])` — на PostgreSQL регистрозависимо. Регистронезависимая дедупликация плагина (`find_existing_category_id`) — первая линия защиты: при полном дубле `qformat` не запускается вовсе.
+

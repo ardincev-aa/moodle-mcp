@@ -1,93 +1,79 @@
-# Текущий план: replace-режим — сохранение системных модулей и идемпотентность секций
+# Текущий план: регистронезависимый поиск категорий (import_xml + find_or_create_category)
 
-**Issue:** #18
+**Issue:** #19 #20
 
-Задача (fix-bug): устранить два дефекта `local_mcp_populate_course` в `mode="replace"` на Moodle 5.1 + MySQL 8.4:
-1) удаление системных/неуправляемых модулей секции (`qbank`, `forum` и любых вне `SUPPORTED_MODS`);
-2) дубли именованных секций при повторном вызове (после перенумерации секций ядром).
-
-Ограничения: только Moodle DML API / `add_moduleinfo` / `update_moduleinfo` / `course_update_section` (без сырого SQL);
-`SUPPORTED_MODS` не расширяется; новых WS-полей и warning-кодов нет; `/split-file` не требуется — правки точечные (методы ≤150 строк).
-
-Декомпозиция на 4 атомарных шага, все — слой PHP.
-Шаги 1, 2 — `[CLOUD]`: правят `populate_course.php` (1094 строки) точечным `replace_in_file` по конкретным методам (§7–§8: облачная модель правит крупный файл напрямую).
-Шаги 3, 4 — `local`: append-only правки `external_test.php`.
+Два дефекта кросс-БД совместимости PostgreSQL (dev) -> MySQL 8.4 (prod, `utf8mb4_unicode_ci`):
+сравнение имён категорий с учётом регистра ведёт к созданию дубликатов и к пропуску
+дедупликации вопросов. Правки точечные (≤150 строк), `/split-file` не требуется.
 
 ## PHP
 
-- [x] **Шаг 1:** Не удалять системные/неуправляемые модули при `mode="replace"`.
+- [ ] **Шаг 1:** Регистронезависимый поиск категории вопросов в `import_xml`.
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1094 строки)
-  - **Точка правки:** `index_existing_modules()`, строки 286–302 (guard после проверки `$existingcm === null`, строки 295–297); новый метод `preserved_module_cmids()` после строки 302; `execute()` replace-блок, строки 226–228 (засеять `$orderedcmids` сразу после `index_existing_modules()`).
-  - **Строк изменяется:** ~30 (≤150)
-  - **Модель:** [CLOUD]
-  - **Риск:** medium
-  - **Контракт:**
-    - `SUPPORTED_MODS` (строка 50) не меняется.
-    - В `index_existing_modules()` перед построением ключа (строка 298) добавить:
-      `if (!in_array(mb_strtolower(trim((string) $existingcm->modname)), self::SUPPORTED_MODS, true)) { continue; }`
-      — модули вне белого списка не индексируются, не матчатся со схемой и потому не попадают в `delete_leftover_modules()`.
-    - Новый метод `protected static function preserved_module_cmids(object $modinfo, array $sectioncminfo): array`
-      — обходит `$sectioncminfo`, через `$modinfo->get_cm((int) $cmid)` (в try/catch `\moodle_exception`, skip при `null`) собирает `int[]` `cmid` модулей, чей `modname` НЕ входит в `SUPPORTED_MODS`.
-    - В `execute()` сразу после `$existingcmlist = self::index_existing_modules(...)` (строка 227) засеять:
-      `$orderedcmids = self::preserved_module_cmids($freshmodinfo, (array) $sectioncminfo);`
-      (переменная уже инициализирована `[]` на строке 212) — чтобы `reorder_section_modules()` (строка 247) сохранил их в `course_sections.sequence`.
-    - Системные модули сохраняются молча: без новых WS-полей и без warning-кодов. Порядок: сохранённые модули идут в начале `$orderedcmids`, управляемые из схемы добавляются после — они остаются в секции (порядок косметический).
-  - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php` до/после (список после = список до + `preserved_module_cmids`)
-
-- [x] **Шаг 2:** Идемпотентное разрешение именованных секций (без дублей).
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1094 строки)
-  - **Точка правки:** `resolve_section()`, строки 467–488 (имя первым); `resolve_and_prepare_section()`, строка 562 (регистронезависимый guard записи метаданных).
-  - **Строк изменяется:** ~20 (≤150)
-  - **Модель:** [CLOUD]
-  - **Риск:** medium
-  - **Контракт:**
-    - `resolve_section(int $sectionnum, string $name, array $allsections): object|false` — сигнатура неизменна.
-      При `$name !== ''` **сначала** регистронезависимый матч по имени (`mb_strtolower(trim(...)) === $needle`), затем фолбэк на числовой `sectionnum` (`$sectionnum >= 0`).
-      Причина: после `course_delete_section()` ядро перенумеровывает секции, numeric-ветка «первой» хватает чужую секцию и переименовывает её в уже занятое имя → дубль.
-    - Явное создание отсутствующей секции (строки 515–540) сохраняется: нет матча по имени + `$sectionnum >= 0` → numeric-фолбэк + `course_create_sections_if_missing($course, range(1, max(1, (int) $sectionnum)))` + повторный `resolve_section()`.
-    - Guard записи метаданных (строка 562): сравнение сделать регистронезависимым —
-      `mb_strtolower(trim((string) $section->name)) !== mb_strtolower(trim($name))`
-      (симметрично матчингу в `resolve_section()`), чтобы смена только регистра не вызывала лишний `course_update_section()`.
-    - Итог: именованная секция всегда обновляется на месте; дубли имён при повторном populate не создаются.
-  - **Зависимости:** нет
-  - **Проверка:** `php -l` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php` до/после (список после = список до)
-
-- [x] **Шаг 3:** PHPUnit-тест сохранения системных модулей (`qbank`/`forum`) в секции 0.
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2786 строк; append-only)
-  - **Точка правки:** новый метод `test_populate_course_replace_preserves_system_modules()` перед финальной `}` класса (~строка 2786).
-  - **Строк изменяется:** ~55 (≤150)
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/import_xml.php` (606 строк)
+  - **Точка правки:** `import_xml::find_existing_category_id()`, строки 517–553 (сравнение имени `top` на строке 540; `$DB->get_record` по имени на строках 546–550)
+  - **Строк изменяется:** ~15 (≤150)
   - **Модель:** local
   - **Риск:** medium
   - **Контракт:**
-    - `$course = $this->getDataGenerator()->create_course()` (в PHPUnit `newsitems=0`, авто-форума нет), затем явно создать системные модули в секции 0:
-      `create_module('forum', ['course' => $courseid, 'section' => 0])` и `create_module('qbank', ['course' => $courseid, 'section' => 0])`; зафиксировать их `cmid`.
-    - `populate_course::execute($courseid, 'replace', [[ 'sectionnum' => 0, 'modules' => [['modname' => 'page', 'name' => 'Page', 'content' => '<p>x</p>']] ]])`, обернуть `external_api::clean_returnvalue(populate_course::execute_returns(), ...)`.
-    - Assert: `success === true`; `$DB->record_exists('course_modules', ['id' => $forumcmid])` и то же для `$qbankcmid`; оба `cmid` присутствуют в `course_sections.sequence` секции 0; `modulesdeleted` не содержит системные модули (например, равно 0 при отсутствии управляемых лефтоверов).
-    - Fallback при проблеме `create_module('qbank', ...)`: `$this->getDataGenerator()->get_plugin_generator('mod_qbank')`.
-  - **Зависимости:** шаг 1
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
+    - Сигнатура неизменна: `protected static function find_existing_category_id(?string $catpath, int $contextid, int $defaultcatid): ?int`.
+    - Строка 540 → регистронезависимо: `if (!$topcategory || mb_strtolower(trim((string) $topcategory->name)) !== mb_strtolower(trim($catname))) {`
+    - Строки 546–550 → выборка по числовым ключам + сравнение в PHP: `$existing = null; foreach ($DB->get_records('question_categories', ['contextid' => $contextid, 'parent' => $parent]) as $candidate) { if (mb_strtolower(trim((string) $candidate->name)) === mb_strtolower(trim($catname))) { $existing = $candidate; break; } } if (!$existing) { return null; } $parent = (int) $existing->id;`
+    - `clean_param(trim(...), PARAM_TEXT)` и `array_unshift($cleaned, 'top')` не меняются (зеркалят `qformat_default::split_category_path()`).
+    - Без новых WS-полей/кодов; `normalize_name()` (имя вопроса) не трогаем — различается только регистр категории.
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/import_xml.php` до/после (список после = список до)
 
-- [x] **Шаг 4:** PHPUnit-тест идемпотентности именованных секций.
+- [ ] **Шаг 2:** Регистронезависимый поиск категорий курсов в `find_or_create_category`.
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2786 строк; append-only)
-  - **Точка правки:** новый метод `test_populate_course_named_sections_idempotent()` перед финальной `}` класса.
-  - **Строк изменяется:** ~45 (≤150)
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_or_create_category.php` (203 строки)
+  - **Точка правки:** `find_or_create_category::execute()`, строки 113 и 137
+  - **Строк изменяется:** ~2 (≤150)
   - **Модель:** local
   - **Риск:** low
   - **Контракт:**
-    - `create_course()`; первый `populate_course::execute($courseid, 'replace', [[ 'sectionnum' => -1, 'name' => 'Module One', 'modules' => [page] ]])`.
-    - Второй вызов с тем же именем в другом регистре: `'name' => 'module one'` (проверка регистронезависимого разрешения под `utf8mb4_unicode_ci`).
-    - Assert: `success === true` в обоих; число секций курса (`count_records('course_sections', ['course' => $courseid])`) не выросло между вызовами; ровно одна секция с именем «Module One» (регистронезависимо, `mb_strtolower`); модуль обновлён на месте (`action === 'updated'`, `cmid` не изменился, дубль секции не создан).
+    - Строка 113 (поиск родителя): `if (mb_strtolower(trim((string) $row->name)) === mb_strtolower(trim($parentname))) {`
+    - Строка 137 (идемпотентный поиск цели): `if (mb_strtolower(trim((string) $row->name)) === mb_strtolower(trim($name)) && (int) $row->parent === $parentid) {`
+    - `$name`/`$parentname` уже проходят `trim()` на строках 91–92; `mb_strtolower` накладывается поверх.
+    - Сигнатура `execute(string $name, string $parentname = ''): array` и warning-коды (`parentnotfound`, `categorycreatefailed` и др.) неизменны — все уже `PARAM_ALPHANUM`.
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/find_or_create_category.php` до/после (список после = список до)
+
+## Тесты (append-only в `external_test.php`, 2887 строк; `/split-file` не применяется)
+
+- [ ] **Шаг 3:** PHPUnit — переиспользование категории вопросов при разном регистре.
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2887 строк)
+  - **Точка правки:** новый метод `test_import_xml_category_reuse_case_insensitive()` перед финальной `}` класса.
+  - **Строк изменяется:** ~45 (≤150)
+  - **Модель:** local
+  - **Риск:** medium
+  - **Контракт:**
+    - `create_course()`; `get_sample_xml()` (2 multichoice).
+    - Первый вызов: `import_xml::execute($courseid, $xml, 'E2E MySQL Import Case')` через `external_api::clean_returnvalue(import_xml::execute_returns(), ...)` → assert `success===true`, `imported===2`, `skipped===0`, зафиксировать `categoryid` и `questionids`.
+    - Второй вызов с тем же именем в другом регистре `'e2e mysql import case'` → assert `success===true`, `imported===0`, `skipped===2`, `categoryid` совпадает с первым, `questionids` (отсортированные) совпадают с первыми.
+    - Без дубля категории: категорий с этим именем (регистронезависимо) в контексте банка ровно одна; `count_records('question_categories', ['contextid'=>$ctxid,'parent'=>$topid])` не выросла. Контекст: `question_bank_helper::get_default_open_instance_system_type($course, true)` → `context_module::instance($cm->id)`; `question_get_top_category($ctxid, true)->id`.
+  - **Зависимости:** шаг 1
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
+
+- [ ] **Шаг 4:** PHPUnit — регистронезависимый `find_or_create_category` (без дубликата).
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2887 строк)
+  - **Точка правки:** новый метод `test_find_or_create_category_case_insensitive()` перед финальной `}` класса.
+  - **Строк изменяется:** ~40 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:**
+    - Первый вызов `find_or_create_category::execute('E2E-Staging-MySQL84')` через `clean_returnvalue(...)` → assert `created===true`, зафиксировать `categoryid`.
+    - Второй вызов `'e2e-staging-mysql84'` → assert `success===true`, `created===false`, `categoryid` совпадает с первым.
+    - Родительский сценарий (опционально): `execute('Child Cat', 'e2e-staging-mysql84')` резолвит родителя, созданного как `E2E-Staging-MySQL84` (assert `parent` ребёнка == `categoryid`).
+    - Без дубля: `count_records('course_categories', ['parent' => 0])` по имени (регистронезависимо) == 1.
   - **Зависимости:** шаг 2
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
 ## Итоговая проверка задачи
 
 - `php -l` по всем файлам плагина.
-- PHPUnit `public/local/mcp/tests/external_test.php` — полный прогон зелёный и с новыми тестами.
-- Факты (системные модули не удаляются; имя секции матчится регистронезависимо и первым) промоутятся в `.clinerules/moodle-api-notes.md` (§15), затем `NOTES.md` сбрасывается к шаблону.
-- CHANGELOG.md — записи о сохранении системных модулей и идемпотентности секций в `mode="replace"`.
+- PHPUnit `public/local/mcp/tests/external_test.php` — полный прогон зелёный (существующие 60 тестов + 2 новых).
+- Факты о регистронезависимом сравнении имён категорий промоутятся в `.clinerules/moodle-api-notes.md` (уже добавлено), `NOTES.md` сброшен к актуальным диапазонам.
+- `CHANGELOG.md` — запись о регистронезависимом переиспользовании категорий (import + категории курсов).
