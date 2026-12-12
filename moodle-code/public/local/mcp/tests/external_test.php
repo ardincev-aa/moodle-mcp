@@ -28,6 +28,7 @@ use local_mcp\external\get_course_structure;
 use local_mcp\external\get_module_content;
 use local_mcp\external\import_xml;
 use local_mcp\external\populate_course;
+use local_mcp\external\upload_draft_file;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -46,6 +47,7 @@ defined('MOODLE_INTERNAL') || die();
 #[\PHPUnit\Framework\Attributes\CoversClass(populate_course::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(delete_empty_sections::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(find_courses::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(upload_draft_file::class)]
 final class external_test extends externallib_testcase {
 
     /**
@@ -2104,6 +2106,343 @@ XML;
         $this->assertNotNull($hiddensurvivor, 'The hidden section must survive the cleanup.');
         $this->assertSame(0, (int) $hiddensurvivor->visible,
             'The surviving section must still be hidden.');
+    }
+
+    // ---------------------------------------------------------------------
+    // upload_draft_file tests (Step 4).
+    // ---------------------------------------------------------------------
+
+    /**
+     * Test upload_draft_file stores a valid base64 payload in the user's draft area.
+     */
+    public function test_upload_draft_file_success(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $USER;
+
+        $content = 'Hello, draft file!';
+        $res = upload_draft_file::execute('test.txt', base64_encode($content), 0);
+        $res = external_api::clean_returnvalue(upload_draft_file::execute_returns(), $res);
+
+        $this->assertTrue($res['success']);
+        $this->assertGreaterThan(0, $res['draftitemid']);
+        $this->assertSame('test.txt', $res['filename']);
+        $this->assertSame(strlen($content), $res['filesize']);
+        $this->assertEmpty($res['warnings']);
+
+        // Verify the file actually exists in the draft area.
+        $fs = get_file_storage();
+        $files = $fs->get_area_files(
+            \context_user::instance($USER->id)->id,
+            'user',
+            'draft',
+            $res['draftitemid'],
+            'itemid, filepath, filename',
+            false
+        );
+        $this->assertCount(1, $files);
+        $firstfile = reset($files);
+        $this->assertSame('test.txt', $firstfile->get_filename());
+        $this->assertSame($content, $firstfile->get_content());
+    }
+
+    /**
+     * Test upload_draft_file rejects an empty filename with a structured warning.
+     */
+    public function test_upload_draft_file_empty_name(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $res = upload_draft_file::execute('   ', base64_encode('content'), 0);
+        $res = external_api::clean_returnvalue(upload_draft_file::execute_returns(), $res);
+
+        $this->assertFalse($res['success']);
+        $this->assertSame(0, $res['draftitemid']);
+        $this->assertSame('', $res['filename']);
+        $this->assertSame(0, $res['filesize']);
+        $this->assertNotEmpty($res['warnings']);
+        $this->assertSame('uploademptyname', $res['warnings'][0]['warningcode']);
+    }
+
+    /**
+     * Test upload_draft_file rejects invalid base64 content with a structured warning.
+     */
+    public function test_upload_draft_file_invalid_base64(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $res = upload_draft_file::execute('test.txt', 'not-valid-base64!!!', 0);
+        $res = external_api::clean_returnvalue(upload_draft_file::execute_returns(), $res);
+
+        $this->assertFalse($res['success']);
+        $this->assertSame(0, $res['draftitemid']);
+        $this->assertNotEmpty($res['warnings']);
+        $this->assertSame('uploadinvalidbase64', $res['warnings'][0]['warningcode']);
+    }
+
+    /**
+     * Test upload_draft_file rejects a file larger than 15 MB with a structured warning.
+     */
+    public function test_upload_draft_file_too_large(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // 15 MB + 1 byte exceeds MAX_FILESIZE (15 * 1024 * 1024).
+        $oversized = str_repeat('A', 15 * 1024 * 1024 + 1);
+        $res = upload_draft_file::execute('big.txt', base64_encode($oversized), 0);
+        $res = external_api::clean_returnvalue(upload_draft_file::execute_returns(), $res);
+
+        $this->assertFalse($res['success']);
+        $this->assertSame(0, $res['draftitemid']);
+        $this->assertNotEmpty($res['warnings']);
+        $this->assertSame('uploadfiletoolarge', $res['warnings'][0]['warningcode']);
+    }
+
+    /**
+     * Test upload_draft_file is idempotent: uploading the same filename twice
+     * leaves exactly one file in the draft area with the updated content.
+     */
+    public function test_upload_draft_file_overwrite(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $USER;
+
+        $draftitemid = file_get_unused_draft_itemid();
+
+        // First upload.
+        $res1 = upload_draft_file::execute('doc.txt', base64_encode('version 1'), $draftitemid);
+        $res1 = external_api::clean_returnvalue(upload_draft_file::execute_returns(), $res1);
+        $this->assertTrue($res1['success']);
+        $this->assertSame($draftitemid, $res1['draftitemid']);
+
+        // Second upload with the same filename but different content.
+        $res2 = upload_draft_file::execute('doc.txt', base64_encode('version 2'), $draftitemid);
+        $res2 = external_api::clean_returnvalue(upload_draft_file::execute_returns(), $res2);
+        $this->assertTrue($res2['success']);
+        $this->assertSame($draftitemid, $res2['draftitemid']);
+        $this->assertSame(strlen('version 2'), $res2['filesize']);
+
+        // Verify exactly one file remains in the draft area with the updated content.
+        $fs = get_file_storage();
+        $files = $fs->get_area_files(
+            \context_user::instance($USER->id)->id,
+            'user',
+            'draft',
+            $draftitemid,
+            'itemid, filepath, filename',
+            false
+        );
+        $this->assertCount(1, $files);
+        $firstfile = reset($files);
+        $this->assertSame('doc.txt', $firstfile->get_filename());
+        $this->assertSame('version 2', $firstfile->get_content());
+    }
+
+    // ---------------------------------------------------------------------
+    // populate_course resource tests (Step 4).
+    // ---------------------------------------------------------------------
+
+    /**
+     * Test populate_course creates a resource module with a draft file attached.
+     */
+    public function test_populate_course_resource_create(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $USER, $DB;
+
+        $course = $this->getDataGenerator()->create_course();
+
+        // Prepare a draft file for the resource.
+        $fs = get_file_storage();
+        $draftitemid = file_get_unused_draft_itemid();
+        $fs->create_file_from_string([
+            'contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => $draftitemid,
+            'filepath' => '/',
+            'filename' => 'resource.txt',
+        ], 'Resource file content');
+
+        $sections = [
+            [
+                'sectionnum' => 1,
+                'name' => 'Resources',
+                'modules' => [
+                    [
+                        'modname' => 'resource',
+                        'name' => 'My Resource',
+                        'intro' => '',
+                        'content' => '',
+                        'visible' => 1,
+                        'draftitemid' => $draftitemid,
+                        'display' => 0,
+                    ],
+                ],
+            ],
+        ];
+
+        $res = populate_course::execute((int) $course->id, 'replace', $sections);
+        $res = external_api::clean_returnvalue(populate_course::execute_returns(), $res);
+
+        $this->assertTrue($res['success']);
+        $this->assertSame(1, $res['modulescreated']);
+        $this->assertEmpty($res['warnings']);
+
+        // Verify the resource module exists and the file was moved from draft to mod_resource/content.
+        $cmid = $res['modules'][0]['cmid'];
+        $this->assertGreaterThan(0, $cmid);
+        $this->assertSame('created', $res['modules'][0]['action']);
+
+        // Get the resource instance id from course_modules.
+        $resourceid = $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $resource = $DB->get_record('resource', ['id' => $resourceid], '*', MUST_EXIST);
+        $this->assertSame('My Resource', $resource->name);
+
+        // Verify the file is in mod_resource/content, not in the draft area anymore.
+        $context = \context_module::instance($cmid);
+        $files = $fs->get_area_files($context->id, 'mod_resource', 'content', 0, 'sortorder', false);
+        $this->assertCount(1, $files);
+        $firstfile = reset($files);
+        $this->assertSame('resource.txt', $firstfile->get_filename());
+        $this->assertSame('Resource file content', $firstfile->get_content());
+    }
+
+    /**
+     * Test populate_course updates an existing resource module in replace mode:
+     * the cmid is preserved, the revision is incremented, and the file content is replaced.
+     */
+    public function test_populate_course_resource_replace(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $USER, $DB;
+
+        $course = $this->getDataGenerator()->create_course();
+
+        // Create an initial resource with a file.
+        $fs = get_file_storage();
+        $draftitemid1 = file_get_unused_draft_itemid();
+        $fs->create_file_from_string([
+            'contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => $draftitemid1,
+            'filepath' => '/',
+            'filename' => 'resource.txt',
+        ], 'Original content');
+
+        $sections1 = [
+            [
+                'sectionnum' => 1,
+                'name' => 'Resources',
+                'modules' => [
+                    [
+                        'modname' => 'resource',
+                        'name' => 'My Resource',
+                        'intro' => '',
+                        'content' => '',
+                        'visible' => 1,
+                        'draftitemid' => $draftitemid1,
+                        'display' => 0,
+                    ],
+                ],
+            ],
+        ];
+
+        $res1 = populate_course::execute((int) $course->id, 'replace', $sections1);
+        $res1 = external_api::clean_returnvalue(populate_course::execute_returns(), $res1);
+        $this->assertTrue($res1['success']);
+        $this->assertSame(1, $res1['modulescreated']);
+
+        $cmid = $res1['modules'][0]['cmid'];
+        // Get the resource instance id from course_modules.
+        $resourceid = $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $resource = $DB->get_record('resource', ['id' => $resourceid], '*', MUST_EXIST);
+        $originalrevision = (int) $resource->revision;
+
+        // Update the resource with new content.
+        $draftitemid2 = file_get_unused_draft_itemid();
+        $fs->create_file_from_string([
+            'contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => $draftitemid2,
+            'filepath' => '/',
+            'filename' => 'resource.txt',
+        ], 'Updated content');
+
+        $sections2 = [
+            [
+                'sectionnum' => 1,
+                'name' => 'Resources',
+                'modules' => [
+                    [
+                        'modname' => 'resource',
+                        'name' => 'My Resource',
+                        'intro' => '',
+                        'content' => '',
+                        'visible' => 1,
+                        'draftitemid' => $draftitemid2,
+                        'display' => 0,
+                    ],
+                ],
+            ],
+        ];
+
+        $res2 = populate_course::execute((int) $course->id, 'replace', $sections2);
+        $res2 = external_api::clean_returnvalue(populate_course::execute_returns(), $res2);
+        $this->assertTrue($res2['success']);
+        $this->assertSame(0, $res2['modulescreated']);
+        $this->assertSame(1, $res2['modulesupdated']);
+        $this->assertSame('updated', $res2['modules'][0]['action']);
+        $this->assertSame($cmid, $res2['modules'][0]['cmid']);
+
+        // Verify the revision was incremented and the file content was replaced.
+        $resource = $DB->get_record('resource', ['id' => $resourceid], '*', MUST_EXIST);
+        $this->assertGreaterThan($originalrevision, (int) $resource->revision);
+
+        $context = \context_module::instance($cmid);
+        $files = $fs->get_area_files($context->id, 'mod_resource', 'content', 0, 'sortorder', false);
+        $this->assertCount(1, $files);
+        $firstfile = reset($files);
+        $this->assertSame('resource.txt', $firstfile->get_filename());
+        $this->assertSame('Updated content', $firstfile->get_content());
+    }
+
+    /**
+     * Test populate_course rejects a user without moodle/course:manageactivities.
+     */
+    public function test_populate_course_resource_accessdenied(): void {
+        $this->resetAfterTest(true);
+
+        $course = $this->getDataGenerator()->create_course();
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        // Enrol the user so validate_context() passes; the test then exercises the
+        // require_capability('moodle/course:manageactivities') check inside execute().
+        $this->getDataGenerator()->enrol_user($user->id, $course->id, 'student');
+
+        $sections = [
+            [
+                'sectionnum' => 1,
+                'name' => 'Resources',
+                'modules' => [
+                    [
+                        'modname' => 'resource',
+                        'name' => 'Unauthorized Resource',
+                        'intro' => '',
+                        'content' => '',
+                        'visible' => 1,
+                        'draftitemid' => 0,
+                        'display' => 0,
+                    ],
+                ],
+            ],
+        ];
+
+        $this->expectException(\required_capability_exception::class);
+        populate_course::execute((int) $course->id, 'replace', $sections);
     }
 
 }

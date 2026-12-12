@@ -76,7 +76,7 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
   - **Зависимости:** шаг 2
   - **Проверка:** `php -l` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php` до/после (список после = список до: новые/удалённые методы отсутствуют)
 
-- [ ] **Шаг 4:** PHPUnit-тесты (`upload_draft_file` + `resource` в `populate_course`).
+- [x] **Шаг 4:** PHPUnit-тесты (`upload_draft_file` + `resource` в `populate_course`).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2109 строк; append-only)
   - **Точка правки:** импорт `upload_draft_file` (алфавитно после `populate_course`), `#[CoversClass(upload_draft_file::class)]` после `populate_course`, тест-методы в конец класса (перед финальной `}`).
