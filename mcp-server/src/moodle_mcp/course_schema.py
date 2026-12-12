@@ -61,6 +61,21 @@ class BookModule(BaseModel):
     chapters: list[BookChapterSchema] = []
 
 
+class ResourceModule(BaseModel):
+    """Файловый ресурс (resource) с путём к локальному файлу.
+
+    Файл загружается в draft-зону отдельным вызовом WS
+    ``local_mcp_upload_draft_file`` (Шаг 6/7); ``draftitemid`` подставляется
+    в payload на стороне сервера.
+    """
+
+    type: Literal["resource"] = "resource"
+    name: str = Field(min_length=1)
+    intro: str = ""
+    file_path: str
+    display: int = Field(default=0, ge=0, le=6)
+
+
 class QuizModule(BaseModel):
     """Тест (quiz) с вопросами из Bank или inline-Moodle XML."""
 
@@ -86,7 +101,7 @@ class QuizModule(BaseModel):
 
 
 CourseModule = Annotated[
-    Union[LabelModule, PageModule, BookModule, QuizModule],  # noqa: UP007 (3.11+: Union допустим)
+    Union[LabelModule, PageModule, BookModule, ResourceModule, QuizModule],  # noqa: UP007 (3.11+: Union допустим)
     Field(discriminator="type"),
 ]
 
@@ -168,6 +183,16 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "content": "",
                 "visible": section.visible,
                 "chapters": chapters,
+            })
+        elif isinstance(module, ResourceModule):
+            modules.append({
+                "modname": "resource",
+                "name": module.name,
+                "intro": markdown_to_html(module.intro),
+                "content": "",
+                "visible": section.visible,
+                "draftitemid": 0,
+                "display": int(module.display),
             })
         elif isinstance(module, QuizModule):
             modules.append({

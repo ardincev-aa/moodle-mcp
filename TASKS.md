@@ -98,7 +98,7 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
 
 ## Python
 
-- [ ] **Шаг 5:** `ResourceModule` в `course_schema.py`.
+- [x] **Шаг 5:** `ResourceModule` в `course_schema.py`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (197 строк)
   - **Точка правки:** новые модели после `BookModule` (строка 55); `CourseModule = Annotated[Union[...]]` (строки 88–91) — добавить `ResourceModule`; `section_to_payload()` (строка 128) — новая ветка `isinstance(module, ResourceModule)`.
