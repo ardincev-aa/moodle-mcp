@@ -78,7 +78,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** Клиент `delete_empty_sections()` в `moodle_client.py`.
+- [x] **Шаг 5:** Клиент `delete_empty_sections()` в `moodle_client.py`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (652 строки)
   - **Точка правки:** константа `WS_FUNCTION_DELETE_EMPTY_SECTIONS = "local_mcp_delete_empty_sections"` (после строки 26); TypedDict `DeleteEmptySectionsSection`/`DeleteEmptySectionsResult` (после `PopulateCourseResult`, ~228); метод `delete_empty_sections()` (после `populate_course`, ~578).
@@ -89,7 +89,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 6:** Инструмент `cleanup_empty_sections` в `server.py`.
+- [x] **Шаг 6:** Инструмент `cleanup_empty_sections` в `server.py`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1050 строк)
   - **Точка правки:** импорт `DeleteEmptySectionsResult`; `_delete_empty_sections_impl()` после `_create_quiz_impl` (~684); MCP-инструмент `cleanup_empty_sections` в блок инструментов (после `create_quiz`, ~976).
@@ -100,7 +100,7 @@
   - **Зависимости:** шаг 5
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 7:** Интеграция `remove_empty_sections` в `_build_or_update_course_impl`.
+- [x] **Шаг 7:** Интеграция `remove_empty_sections` в `_build_or_update_course_impl`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1050 строк)
   - **Точка правки:** `BuildCourseResult` (строки 109–121) — поле `sectionsdeleted: NotRequired[int]`; в `_build_or_update_course_impl` после `client.populate_course(...)` (~811) вызов `client.delete_empty_sections(courseid, dry_run=False)` при `schema.remove_empty_sections`; проброс в `summary`.

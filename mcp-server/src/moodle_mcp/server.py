@@ -37,6 +37,7 @@ from moodle_mcp.course_schema import (
 from moodle_mcp.moodle_client import (
     CourseStructureResult,
     CreateQuizResult,
+    DeleteEmptySectionsResult,
     FindCoursesResult,
     ImportResult,
     ModuleAction,
@@ -117,6 +118,8 @@ class BuildCourseResult(TypedDict):
     modulescreated: int
     modulesupdated: int
     modulesdeleted: int
+    # Заполняется только при schema.remove_empty_sections=True (сколько секций удалено).
+    sectionsdeleted: NotRequired[int]
     modules: NotRequired[list[ModuleAction]]
     warnings: NotRequired[list[object]]
 
@@ -683,6 +686,45 @@ def _create_quiz_impl(
     return data
 
 
+def _delete_empty_sections_impl(
+    settings: Settings,
+    course_id: int | str,
+    dry_run: bool = False,
+    *,
+    moodle_transport: httpx.BaseTransport | None = None,
+) -> DeleteEmptySectionsResult | ToolFailure:
+    """Удаляет пустые секции курса (реализация инструмента cleanup_empty_sections).
+
+    Пустая секция — без модулей и с пустым summary; секция 0 (General) не удаляется
+    никогда (гарантия на стороне WS ``local_mcp_delete_empty_sections``).
+
+    @param settings конфигурация приложения;
+    @param course_id id курса Moodle либо его shortname (резолвится через find_courses);
+    @param dry_run True — только найти пустые секции, ничего не удаляя;
+    @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
+    @return DeleteEmptySectionsResult либо {"success": False, "error", "errorcode"?}.
+    """
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    try:
+        # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
+        with build_client(settings, transport=moodle_transport) as client:
+            resolved = _resolve_course_id(client, course_id)
+            data = client.delete_empty_sections(resolved, dry_run=dry_run)
+    except MoodleApiError as exc:
+        result: ToolFailure = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            result["errorcode"] = exc.errorcode
+        return result
+
+    # client.delete_empty_sections бросает исключение при success=false.
+    data["success"] = True
+    return data
+
+
 def _build_or_update_course_impl(
     settings: Settings,
     shortname: str,
@@ -753,6 +795,7 @@ def _build_or_update_course_impl(
     modulescreated = 0
     modulesupdated = 0
     modulesdeleted = 0
+    sectionsdeleted = 0
 
     try:
         # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
@@ -808,6 +851,11 @@ def _build_or_update_course_impl(
             result_data: dict[str, object] = client.populate_course(
                 courseid, sections_payload, mode=mode
             )
+            # Флаг схемы: после наполнения убираем пустые секции, оставшиеся в курсе.
+            # Секция 0 (General) не удаляется никогда — гарантия на стороне WS.
+            if schema.remove_empty_sections:
+                cleanup_result = client.delete_empty_sections(courseid, dry_run=False)
+                sectionsdeleted = int(cleanup_result["deletedcount"])
         # populate_course бросает исключение при success=false — здесь success=True.
         sectionsprocessed = int(result_data["sectionsprocessed"])
         modulescreated = int(result_data["modulescreated"])
@@ -829,6 +877,9 @@ def _build_or_update_course_impl(
         "modulesupdated": modulesupdated,
         "modulesdeleted": modulesdeleted,
     }
+    # Счётчик появляется в ответе только при включённом флаге схемы.
+    if schema.remove_empty_sections:
+        summary["sectionsdeleted"] = sectionsdeleted
     # Отчёт по каждому модулю (action: created|updated + итоговый cmid) — если WS его вернул.
     result_modules = result_data.get("modules") or []
     if isinstance(result_modules, list):
@@ -975,6 +1026,20 @@ def create_quiz(
 
 
 @mcp.tool()
+def cleanup_empty_sections(
+    course_id: int | str, dry_run: bool = False
+) -> DeleteEmptySectionsResult | ToolFailure:
+    """Удаляет пустые секции курса Moodle (без модулей и с пустым summary), кроме секции 0.
+
+    @param course_id id курса Moodle либо его shortname (например ``my-course-2024``);
+    @param dry_run True — только найти пустые секции-кандидаты, ничего не удаляя;
+    @return DeleteEmptySectionsResult (deletedcount и sections[{section, name}])
+        либо ToolFailure при ошибке.
+    """
+    return _delete_empty_sections_impl(Settings(), course_id, dry_run)
+
+
+@mcp.tool()
 def build_or_update_course(
     shortname: str,
     fullname: str,
@@ -1012,6 +1077,8 @@ def build_or_update_course(
           ]
         }
         Подсказки: subchapter=1 — вложенная подглава, 0 — глава верхнего уровня;
+        флаг ``remove_empty_sections=true`` удаляет пустые секции курса после наполнения
+        (их число возвращается в ``sectionsdeleted``);
     @param mode replace — обновлять существующие модули целевых секций на месте,
         сохраняя их ``cmid`` и ``instance`` (матчинг по ``(modname, name)`` внутри секции);
         удаляются только модули, отсутствующие в схеме. Ответ содержит счётчик

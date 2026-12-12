@@ -25,6 +25,7 @@ WS_FUNCTION_FIND_CATEGORY = "local_mcp_find_or_create_category"
 WS_FUNCTION_ENSURE_COURSE = "local_mcp_ensure_course"
 WS_FUNCTION_POPULATE_COURSE = "local_mcp_populate_course"
 WS_FUNCTION_FIND_COURSES = "local_mcp_find_courses"
+WS_FUNCTION_DELETE_EMPTY_SECTIONS = "local_mcp_delete_empty_sections"
 
 # Путь к .env разрешается от файла модуля (mcp-server/.env), а не от текущей
 # рабочей директории — настройки находятся при запуске из любого места.
@@ -224,6 +225,23 @@ class PopulateCourseResult(TypedDict):
     modulesupdated: NotRequired[int]
     modulesdeleted: int
     modules: NotRequired[list[ModuleAction]]
+    warnings: NotRequired[list[object]]
+
+
+class DeleteEmptySectionsSection(TypedDict):
+    """Запись секции, обработанной WS ``local_mcp_delete_empty_sections``."""
+
+    section: int
+    name: str
+
+
+class DeleteEmptySectionsResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_delete_empty_sections`` (данные с success=true)."""
+
+    success: Literal[True]
+    courseid: int
+    deletedcount: int
+    sections: list[DeleteEmptySectionsSection]
     warnings: NotRequired[list[object]]
 
 
@@ -573,6 +591,40 @@ class MoodleClient:
                 payload,
                 failure_detail="Наполнение курса не выполнено",
                 timeout=120.0,
+            ),
+        )
+
+    def delete_empty_sections(
+        self, courseid: int, dry_run: bool = False
+    ) -> DeleteEmptySectionsResult:
+        """Удалить пустые секции курса (WS ``local_mcp_delete_empty_sections``).
+
+        Пустой секцией считается секция без модулей и без непустого summary;
+        секция 0 (General) никогда не удаляется. Обход идёт по убыванию
+        номера секции.
+
+        Args:
+            courseid: идентификатор курса.
+            dry_run: если True — ничего не удалять, только вернуть список
+                пустых секций-кандидатов.
+
+        Returns:
+            Dict от WS: ``{success, courseid, deletedcount,
+            sections[{section, name}], warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                удаление завершилось с ``success=false``.
+        """
+        return cast(
+            DeleteEmptySectionsResult,
+            self._post_ws(
+                WS_FUNCTION_DELETE_EMPTY_SECTIONS,
+                {"courseid": courseid, "dryrun": dry_run},
+                failure_detail="Удаление пустых секций не выполнено",
             ),
         )
 

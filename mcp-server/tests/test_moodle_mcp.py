@@ -1079,7 +1079,7 @@ def test_build_or_update_course_mixed_quiz_sources() -> None:
 
 # === Регистрация инструментов ==================================================
 
-def test_server_registers_eight_tools() -> None:
+def test_server_registers_nine_tools() -> None:
 
     result = asyncio.run(mcp.list_tools())
     # Разные версии SDK возвращают то list, то ListToolsResult — поддержим оба.
@@ -1087,6 +1087,7 @@ def test_server_registers_eight_tools() -> None:
     names = sorted(t.name for t in tools)
     assert names == [
         "build_or_update_course",
+        "cleanup_empty_sections",
         "create_quiz",
         "find_courses",
         "generate_quiz_xml",
