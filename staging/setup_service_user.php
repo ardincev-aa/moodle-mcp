@@ -29,6 +29,7 @@ if (!$user) {
 $sysctx = context_system::instance();
 $managerrole = $DB->get_record('role', ['shortname' => 'manager'], '*', MUST_EXIST);
 role_assign($managerrole->id, $user->id, $sysctx->id);
+assign_capability('webservice/rest:use', CAP_ALLOW, $managerrole->id, $sysctx->id, true);
 cli_writeln("Assigned 'manager' role to '{$username}'");
 
 // Авторизуем пользователя в сервисе 'mcp' и выпускаем постоянный REST-токен.
