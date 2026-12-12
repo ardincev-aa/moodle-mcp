@@ -58,7 +58,7 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
   - **Зависимости:** шаг 1
   - **Проверка:** `php -l` + `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` + `purge_caches.php` + `php public/admin/tool/phpunit/cli/init.php`
 
-- [ ] **Шаг 3:** Поддержка `type = "resource"` в `populate_course`.
+- [x] **Шаг 3:** Поддержка `type = "resource"` в `populate_course`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1015 строк); `moodle-code/public/local/mcp/lang/en/local_mcp.php` (1 строка — текст `populateerror_unsupportedmod`)
   - **Точка правки:** (1) константа `SUPPORTED_MODS` (строка 50); (2) `execute_parameters()` (строки 53–98) — `$modulestructure` после `maxgrade`; (3) `build_module_info()` (строки 655–706) — `case 'resource'`; (4) `create_module()` (строки 555–624) — после `build_module_info()`, перед `add_moduleinfo()`; (5) `update_module()` (строки 767–870) — после блока `page`, перед `update_moduleinfo()`.

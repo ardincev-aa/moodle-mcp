@@ -47,12 +47,12 @@ class populate_course extends external_api {
     /**
      * Module types this web service is able to create.
      */
-    protected const SUPPORTED_MODS = ['label', 'page', 'book', 'quiz'];
+    protected const SUPPORTED_MODS = ['label', 'page', 'book', 'quiz', 'resource'];
 
     /** @return external_function_parameters Function parameters definition. */
     public static function execute_parameters(): external_function_parameters {
         $modulestructure = new external_single_structure([
-            'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz'),
+            'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource'),
             'name' => new external_value(PARAM_TEXT, 'Activity name', VALUE_DEFAULT, ''),
             'intro' => new external_value(PARAM_RAW, 'Activity description text', VALUE_DEFAULT, ''),
             'content' => new external_value(PARAM_RAW, 'Activity HTML content (label/page body)', VALUE_DEFAULT, ''),
@@ -74,6 +74,14 @@ class populate_course extends external_api {
                 [],
             ),
             'maxgrade' => new external_value(PARAM_FLOAT, 'Maximum grade for the quiz activity', VALUE_DEFAULT, 10.0),
+            'draftitemid' => new external_value(PARAM_INT, 'Draft item id of an uploaded file (resource only)',
+                VALUE_DEFAULT, 0),
+            'display' => new external_value(
+                PARAM_INT,
+                'Display mode for resource: 0=auto, 1=embed, 2=frame, 3=new, 4=download, 5=open, 6=popup',
+                VALUE_DEFAULT,
+                0,
+            ),
         ], 'Activity module definition');
 
         $sectionstructure = new external_single_structure([
@@ -615,6 +623,13 @@ class populate_course extends external_api {
         try {
             $moduleinfo = self::build_module_info($modtype, (int) $course->id, (object) $section,
                 $name, $intro, $content, $visible);
+            if ($modtype === 'resource') {
+                // resource_add_instance() moves the files of draft area 'files' into mod_resource/content
+                // through resource_set_mainfile(); display (0..6) drives how the file is shown.
+                $moduleinfo->files = (int) ($module['draftitemid'] ?? 0);
+                $moduleinfo->display = max(0, min(6, (int) ($module['display'] ?? 0)));
+                $moduleinfo->showexpanded = 1;
+            }
             // add_moduleinfo() signature: ($moduleinfo, $course, $mform = null).
             $cm = add_moduleinfo($moduleinfo, $course);
         } catch (\Throwable $e) {
@@ -721,6 +736,15 @@ class populate_course extends external_api {
                 $moduleinfo->numbering = 0;
                 $moduleinfo->navstyle = 1;
                 $moduleinfo->customtitles = 0;
+                break;
+
+            case 'resource':
+                // resource_set_display_options() reads these fields unconditionally as soon as the
+                // display mode is POPUP, so pre-seed the form defaults here; the real draft item id
+                // and display mode are filled in by create_module() right before add_moduleinfo().
+                $moduleinfo->printintro = 0;
+                $moduleinfo->popupwidth = 620;
+                $moduleinfo->popupheight = 450;
                 break;
         }
 
@@ -860,6 +884,13 @@ class populate_course extends external_api {
                 $data->popupheight = (int) ($displayoptions['popupheight'] ?? 450);
                 // page_update_instance() reads the content from this field.
                 $data->page = ['text' => ($content !== '' ? $content : $name), 'format' => FORMAT_HTML, 'itemid' => 0];
+            } else if ($modtype === 'resource') {
+                // A draftitemid of 0 makes resource_set_mainfile() skip the file move, so the
+                // existing content survives; the cmid is preserved and the core increments revision.
+                $data->files = (int) ($module['draftitemid'] ?? 0);
+                $data->display = max(0, min(6, (int) ($module['display'] ?? 0)));
+                $data->popupwidth = 620;
+                $data->popupheight = 450;
             }
 
             list($cm2, $moduleinfo) = update_moduleinfo($cm, $data, $course);
