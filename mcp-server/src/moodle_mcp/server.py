@@ -824,11 +824,15 @@ def _build_or_update_course_impl(
             result_data: dict[str, object] = client.populate_course(
                 courseid, sections_payload, mode=mode
             )
+            # Пробрасываем warnings WS populate_course: без этого предупреждения Moodle
+            # (например, о неудачном обновлении quiz в режиме replace) терялись бы в ответе.
+            warnings.extend(result_data.get("warnings") or [])
             # Флаг схемы: после наполнения убираем пустые секции, оставшиеся в курсе.
             # Секция 0 (General) не удаляется никогда — гарантия на стороне WS.
             if schema.remove_empty_sections:
                 cleanup_result = client.delete_empty_sections(courseid, dry_run=False)
                 sectionsdeleted = int(cleanup_result["deletedcount"])
+                warnings.extend(cleanup_result.get("warnings") or [])
         # populate_course бросает исключение при success=false — здесь success=True.
         sectionsprocessed = int(result_data["sectionsprocessed"])
         modulescreated = int(result_data["modulescreated"])

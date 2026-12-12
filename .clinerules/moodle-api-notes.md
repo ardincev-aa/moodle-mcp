@@ -88,6 +88,11 @@
 - Пустые секции ищутся через `get_fast_modinfo()` → `get_section_info_all()`: видимая (`visible != 0`) секция с номером > 0 без `cm_info` — кандидат; сортировка по возрастанию номера. Секция 0 («Общее») и скрытые секции не удаляются.
 - Удаление — `course_delete_section($course, $sectionno, false)`: возврат `false` (секция уже удалена/не найдена) — не ошибка. warning-коды (alphanumeric): `deleteerrorcoursenotfound`, `deleteerrordb`, `deleteerroraccessdenied`.
 
+## Создание недостающих секций в `populate_course` (Issue #13)
+- `course_create_sections_if_missing($course, $numbers)` НЕ создаёт ровно запрошенные номера: `formatactions::section::create_from_object()` (`course/format/classes/local/sectionactions.php:41-74`) вставляет секцию в конец (`$lastsection + 1`) и только затем `move_section_to($position)`. На курсе с одной секцией 0 запрос `range(1,3)` даёт секции 1,2,3, а одиночный запрос `3` — только секцию 1.
+- Чтобы гарантировать точный номер, передавать весь диапазон `range(1, max(1, $sectionnum))`; после создания перечитывать `course_sections` через `$DB->get_records()` (кэш `get_fast_modinfo` не обновляет локальный массив).
+- Внешний `catch (\Throwable)` в `populate_course::process_module()` перехватывает `required_capability_exception` из вложенных try — ретрайз обязателен ПЕРЕД ним, иначе отказ по правам превращается в `populatedb`-failure.
+
 ## Фикстуры секций в PHPUnit (`course/lib.php`)
 - `course_create_sections_if_missing($course, $numbers)`: второй аргумент — **список** относительных номеров; скаляр `3` создаёт ТОЛЬКО секцию 3, а не 1–3. Для «секции 1–3» передавать `[1, 2, 3]`.
 - `course_delete_section()` **перенумеровывает** оставшиеся секции после удаления — не ассертить конкретный номер `section`; проверять `$cmid → $DB->get_record('course_modules', ['id' => $cmid])->section > 0`.

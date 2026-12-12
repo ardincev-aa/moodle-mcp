@@ -430,6 +430,10 @@ class populate_course extends external_api {
                         'action' => 'created', 'cmid' => (int) $created['cmid']];
                 }
             }
+        } catch (\required_capability_exception $e) {
+            // A capability rejection must abort the whole request (issue #12), not be downgraded to
+            // a "DB error" failure that silently loses the affected module.
+            throw $e;
         } catch (\Throwable $e) {
             error_log('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
                 ']: ' . $e->getMessage());
@@ -488,8 +492,10 @@ class populate_course extends external_api {
      *
      * Resolution tries the explicit section number first and the section name second; an
      * unresolved name based request (sectionnum -1) creates a new section at the end of the course,
-     * while an unresolved explicit number is reported as a warning. The section list is reloaded
-     * through the reference so later entries of the same request resolve the touched section.
+     * while an unresolved explicit number is created through the core course API (issue #13) and
+     * only reported as a warning when the number still cannot be resolved. The section list is
+     * reloaded through the reference so later entries of the same request resolve the touched
+     * section.
      *
      * @param int $sectionnum Requested section number (-1 = resolve by name or create new).
      * @param string $name Section name from the request.
@@ -499,20 +505,40 @@ class populate_course extends external_api {
      * @param int $courseid Course ID.
      * @param object $course Course record, needed by course_update_section().
      * @param array &$allsections Section records, reloaded on return.
-     * @param array &$warnings Warning list, appended when the section does not exist.
+     * @param array &$warnings Warning list, appended when the section cannot be created.
      * @return array {section: ?object, failure: ?array} Section null + failure null means "skip".
      */
     protected static function resolve_and_prepare_section(int $sectionnum, string $name, string $summary, int $visible,
             int $index, int $courseid, object $course, array &$allsections, array &$warnings): array {
         $section = self::resolve_section($sectionnum, $name, $allsections);
+        $issectionnew = false;
         if ($section === false && $sectionnum >= 0) {
-            // An explicit section number that does not exist: report it instead of guessing.
-            $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
-                'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
-            return ['section' => null, 'failure' => null];
+            // An explicit section number that does not exist yet (for example a course holding only
+            // the general section): create exactly that number through the core course API instead
+            // of silently skipping the whole entry.
+            try {
+                // Core appends a new section and only then moves it to the requested position, so a
+                // course holding fewer sections than requested would end up with a lower number.
+                // Ensuring every number up to the target exists pins the requested number itself.
+                course_create_sections_if_missing($course, range(1, max(1, (int) $sectionnum)));
+                $allsections = self::load_sections($courseid);
+            } catch (\moodle_exception $e) {
+                error_log('MCPPopulateCourse section creation failure (course ' . $courseid . ', section ' .
+                    $sectionnum . '): ' . $e->getMessage());
+                return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
+                    get_string('populateerror_db', 'local_mcp'))];
+            }
+            $section = self::resolve_section($sectionnum, $name, $allsections);
+            if ($section === false) {
+                // Creation did not produce the requested number: report it instead of guessing.
+                $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
+                    'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
+                return ['section' => null, 'failure' => null];
+            }
+            // The freshly created section is still empty: write the requested metadata below.
+            $issectionnew = true;
         }
 
-        $issectionnew = false;
         if ($section === false) {
             // Unresolved section (sectionnum -1 without a name match): create a new one at the end.
             try {
@@ -668,11 +694,19 @@ class populate_course extends external_api {
         try {
             $result = \local_mcp\external\create_quiz::execute(
                 (int) $course->id, $name, $intro, (int) $section->section, $questionids, (float) $maxgrade);
+        } catch (\required_capability_exception $e) {
+            // Do not swallow a capability rejection: it must abort the whole populate run.
+            throw $e;
         } catch (\Throwable $e) {
             error_log('MCPPopulateCourse quiz delegation failure: ' . $e->getMessage());
             $warnings[] = ['warningcode' => 'populatequizfailed', 'item' => $name,
                 'message' => get_string('populateerror_quizcreationfailed', 'local_mcp')];
             return false;
+        }
+
+        // Surface the warnings of the delegated call (e.g. questions the user may not use).
+        foreach ((array) ($result['warnings'] ?? []) as $warning) {
+            $warnings[] = $warning;
         }
 
         if (empty($result['success'])) {
@@ -930,22 +964,36 @@ class populate_course extends external_api {
         try {
             $result = \local_mcp\external\create_quiz::update_quiz(
                 (int) $course->id, (int) $cm->id, $name, $intro, $questionids, (float) $maxgrade);
+        } catch (\required_capability_exception $e) {
+            // A capability rejection must abort the request instead of being downgraded to a
+            // warning: otherwise the existing quiz silently keeps its old settings.
+            throw $e;
         } catch (\Throwable $e) {
             error_log('MCPPopulateCourse quiz update delegation failure: ' . $e->getMessage());
             $result = ['success' => false, 'warnings' => []];
         }
 
-        if (!empty($result['success'])) {
-            // Surface per-question warnings collected during the slot rebuild.
-            foreach ((array) ($result['warnings'] ?? []) as $warning) {
-                $warnings[] = $warning;
+        // Surface the warnings of the delegated call in both outcomes: dropping them on failure is
+        // what made a failed in-place quiz update look like a silent loss of the activity.
+        $reportedfailure = false;
+        foreach ((array) ($result['warnings'] ?? []) as $warning) {
+            $warnings[] = $warning;
+            if ((string) ($warning['warningcode'] ?? '') === 'populatequizupdatefailed') {
+                $reportedfailure = true;
             }
+        }
+
+        if (!empty($result['success'])) {
             return ['action' => 'updated', 'cmid' => (int) $cm->id];
         }
 
+        // The caller keeps the untouched cmid in the section sequence, so the existing module is
+        // never dropped from the course page when its in-place update fails.
         error_log('MCPPopulateCourse quiz update failed (cmid ' . (int) $cm->id . ')');
-        $warnings[] = ['warningcode' => 'populatequizupdatefailed', 'item' => $name,
-            'message' => get_string('populateerror_quizupdatefailed', 'local_mcp')];
+        if (!$reportedfailure) {
+            $warnings[] = ['warningcode' => 'populatequizupdatefailed', 'item' => $name,
+                'message' => get_string('populateerror_quizupdatefailed', 'local_mcp')];
+        }
         return false;
     }
 

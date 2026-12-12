@@ -2444,5 +2444,167 @@ XML;
         $this->expectException(\required_capability_exception::class);
         populate_course::execute((int) $course->id, 'replace', $sections);
     }
+    /**
+     * Issue #13: an explicit section number missing from the course must be created instead of
+     * being silently skipped with a "section not found" warning.
+     */
+    public function test_populate_course_creates_missing_explicit_section(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // A course holding only the general section: section number 3 does not exist yet.
+        $course = $this->getDataGenerator()->create_course(['numsections' => 0]);
+        $courseid = (int) $course->id;
+        $this->assertFalse($DB->record_exists('course_sections', ['course' => $courseid, 'section' => 3]),
+            'The fixture must start without section 3.');
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 3,
+                'name' => 'Новая секция',
+                'summary' => '<p>Описание</p>',
+                'modules' => [[
+                    'modname' => 'page',
+                    'name' => 'Страница в новой секции',
+                    'intro' => '',
+                    'content' => '<p>Текст страницы</p>',
+                ]],
+            ]])
+        );
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, (int) $result['sectionsprocessed'],
+            'A missing explicit section must be created and processed, not skipped.');
+        $this->assertSame(1, (int) $result['modulescreated']);
+        $codes = array_column((array) $result['warnings'], 'warningcode');
+        $this->assertNotContains('populatesectionnotfound', $codes,
+            'An absent explicit section number must be created instead of reported as not found.');
+
+        $section = $DB->get_record('course_sections', ['course' => $courseid, 'section' => 3], '*', MUST_EXIST);
+        $this->assertSame('Новая секция', (string) $section->name);
+        $cmid = (int) $result['modules'][0]['cmid'];
+        $this->assertSame((int) $section->id,
+            (int) $DB->get_field('course_modules', 'section', ['id' => $cmid], MUST_EXIST),
+            'The created module must land inside the created section.');
+    }
+
+    /**
+     * Issue #12: a failed in-place quiz update must neither delete the existing activity nor be
+     * swallowed silently — a capability rejection has to abort the whole run loudly.
+     */
+    public function test_populate_course_quiz_update_failure_keeps_module(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'quiz',
+                'name' => 'Тест без прав на правку',
+                'intro' => '<p>v1</p>',
+                'questionids' => [],
+                'maxgrade' => 10.0,
+            ]],
+        ]];
+
+        // The first run (admin) creates the quiz activity.
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+
+        // A course manager without mod/quiz:manage may not update the quiz in place.
+        $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $courseid, 'student');
+        $coursectx = \context_course::instance($courseid);
+        $roleid = $this->getDataGenerator()->create_role(['shortname' => 'mcpquiznomanage']);
+        \assign_capability('moodle/course:manageactivities', CAP_ALLOW, $roleid, $coursectx->id);
+        $this->getDataGenerator()->role_assign($roleid, $user->id, $coursectx->id);
+        $this->setUser($user);
+
+        try {
+            populate_course::execute($courseid, 'replace', $sections);
+            $this->fail('A denied mod/quiz:manage capability must abort the populate run.');
+        } catch (\required_capability_exception $e) {
+            // Expected: the quiz update failure must never be downgraded to a silent warning.
+            $this->assertNotEmpty($e->getMessage());
+        }
+
+        // The existing quiz survived the failed update: same cmid, same instance, same quiz record.
+        $this->assertSame($quizid, (int) $DB->get_field('course_modules', 'instance',
+            ['id' => $cmid, 'course' => $courseid], MUST_EXIST));
+        $this->assertTrue($DB->record_exists('quiz', ['id' => $quizid]),
+            'A failed quiz update must not delete the existing activity.');
+    }
+
+    /**
+     * Issue #12: replacing a quiz with a different question set rebuilds its slots in place and
+     * keeps the course module id (no delete/recreate cycle, no duplicated slots).
+     */
+    public function test_populate_course_quiz_replace_rebuilds_slots(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->get_sample_xml(), 'Quiz Slots Category')
+        );
+        $this->assertTrue($importres['success']);
+        $questionids = array_map('intval', (array) $importres['questionids']);
+        $this->assertCount(2, $questionids);
+
+        $buildsections = static function (array $ids): array {
+            return [[
+                'sectionnum' => 2,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Тест со слотом',
+                    'intro' => '<p>v1</p>',
+                    'questionids' => $ids,
+                    'maxgrade' => 10.0,
+                ]],
+            ]];
+        };
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections($questionids))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]));
+
+        // Second run carries a single question: slots are rebuilt in place, the cmid survives.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections([$questionids[0]]))
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(1, (int) $second['modulesupdated']);
+        $this->assertSame(0, (int) $second['modulescreated']);
+        $this->assertSame(0, (int) $second['modulesdeleted']);
+        $this->assertSame('updated', $second['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
+            'Rebuilding the quiz slots must preserve the course module id.');
+        $this->assertSame($quizid, (int) $DB->get_field('course_modules', 'instance',
+            ['id' => $cmid], MUST_EXIST));
+        $this->assertSame(1, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'The rebuilt quiz must carry exactly the requested question slots.');
+    }
+
+
 
 }

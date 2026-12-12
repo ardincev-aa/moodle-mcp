@@ -1725,6 +1725,98 @@ def test_build_or_update_course_remove_empty_sections() -> None:
     # Счётчик удалённых секций — в сводке результата (только при включённом флаге).
     assert result["sectionsdeleted"] == 2
 
+def test_build_or_update_course_propagates_populate_warnings() -> None:
+    """warnings WS populate_course (например, о неудачном обновлении quiz) доходят до ответа."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": True, "warnings": [],
+            })
+        if function == "local_mcp_populate_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "sectionsprocessed": 1,
+                "modulescreated": 0, "modulesupdated": 1, "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "quiz", "name": "Тест", "action": "updated", "cmid": 71},
+                ],
+                "warnings": [
+                    {
+                        "warningcode": "populatequizupdatefailed",
+                        "item": "sections[0].modules[0]",
+                        "message": "The quiz could not be updated in place.",
+                        "messagecode": "populateerror_quizupdatefailed",
+                    },
+                ],
+            })
+        raise AssertionError(f"Неожиданный wsfunction: {function}")
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    warnings = result["warnings"]
+    assert len(warnings) == 1
+    assert warnings[0]["warningcode"] == "populatequizupdatefailed"
+    assert warnings[0]["item"] == "sections[0].modules[0]"
+
+
+def test_build_or_update_course_propagates_cleanup_warnings() -> None:
+    """warnings WS delete_empty_sections также попадают в сводку build_or_update_course."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": True, "warnings": [],
+            })
+        if function == "local_mcp_populate_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "sectionsprocessed": 1,
+                "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+                "modules": [], "warnings": [],
+            })
+        if function == "local_mcp_delete_empty_sections":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "deletedcount": 0, "sections": [],
+                "warnings": [
+                    {"warningcode": "deleteerroraccessdenied", "item": "section",
+                     "message": "Access denied"},
+                ],
+            })
+        raise AssertionError(f"Неожиданный wsfunction: {function}")
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "remove_empty_sections": True,
+        "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["sectionsdeleted"] == 0
+    assert [w["warningcode"] for w in result["warnings"]] == ["deleteerroraccessdenied"]
+
+
+
 
 def test_course_schema_remove_empty_sections_default_false() -> None:
     """Поле remove_empty_sections по умолчанию False; явный True валидируется."""

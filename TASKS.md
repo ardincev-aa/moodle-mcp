@@ -152,3 +152,11 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
     (7) обновить тест реестра инструментов (`test_server_registers_..._tools`) — инструментов стало на 1 больше (`upload_course_resource`).
   - **Зависимости:** шаги 5, 6, 7
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+
+## Issue #12/#13 — автосоздание секций и потеря quiz при replace (fix-bug, завершено)
+
+- [x] **PHP:** `resolve_and_prepare_section()` — явный отсутствующий `sectionnum` создаётся через `course_create_sections_if_missing($course, range(1, N))`; `populate_course.php` (`process_module`, `update_quiz_module`).
+- [x] **Python:** `_build_or_update_course_impl()` — проброс `warnings` из `populate_course` и `delete_empty_sections`.
+- [x] **Тесты:** 3 PHPUnit (`creates_missing_explicit_section`, `quiz_update_failure_keeps_module`, `quiz_replace_rebuilds_slots`) + 2 pytest (проброс warnings populate/cleanup).
+- Проверки: PHPUnit `OK (55 tests, 399 assertions)`; `ruff` OK; `pytest` `97 passed`.
+
