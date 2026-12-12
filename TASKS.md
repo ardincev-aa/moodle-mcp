@@ -49,7 +49,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `php -l` + `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` + `purge_caches.php` + `php public/admin/tool/phpunit/cli/init.php`
 
-- [ ] **Шаг 3:** PHPUnit-тесты `delete_empty_sections`.
+- [x] **Шаг 3:** PHPUnit-тесты `delete_empty_sections`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (1930 строк; append-only)
   - **Точка правки:** импорт `delete_empty_sections` (алфавитно после `create_quiz`), `#[CoversClass]` после `populate_course`, тест-методы в конец класса.

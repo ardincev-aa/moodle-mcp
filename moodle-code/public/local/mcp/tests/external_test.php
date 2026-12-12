@@ -20,6 +20,7 @@ use core_external\external_api;
 use core_external\tests\externallib_testcase;
 use local_mcp\content_helper;
 use local_mcp\external\create_quiz;
+use local_mcp\external\delete_empty_sections;
 use local_mcp\external\ensure_course;
 use local_mcp\external\find_courses;
 use local_mcp\external\find_or_create_category;
@@ -43,6 +44,7 @@ defined('MOODLE_INTERNAL') || die();
 #[\PHPUnit\Framework\Attributes\CoversClass(find_or_create_category::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(ensure_course::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(populate_course::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(delete_empty_sections::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(find_courses::class)]
 final class external_test extends externallib_testcase {
 
@@ -1925,6 +1927,136 @@ XML;
         $codes = array_column((array) $mod['warnings'], 'warningcode');
         $this->assertContains('accessdenied', $codes,
             'A student without review rights must get an accessdenied warning.');
+    }
+
+    /**
+     * Test that an admin deletes every empty section and the records really disappear.
+     */
+    public function test_delete_empty_sections_deletes_all_empty_sections(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course(['numsections' => 0]);
+        course_create_sections_if_missing($course, [1, 2, 3]);
+
+        $result = external_api::clean_returnvalue(
+            delete_empty_sections::execute_returns(),
+            delete_empty_sections::execute((int) $course->id)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(3, $result['deletedcount']);
+        // Deletion renumbers the following sections, so candidates are reported top-down.
+        $this->assertSame([3, 2, 1], array_column($result['sections'], 'section'));
+        foreach ($result['sections'] as $found) {
+            $this->assertNotSame('', trim((string) $found['name']),
+                'Each deleted section must carry a resolved display name.');
+        }
+        $this->assertEmpty($result['warnings']);
+
+        // Only the general section survives in the database.
+        $this->assertCount(1, $DB->get_records('course_sections', ['course' => (int) $course->id]));
+        $this->assertSame(0, (int) $DB->get_field('course_sections', 'section',
+            ['course' => (int) $course->id]));
+    }
+
+    /**
+     * Test that a dry run reports the empty sections without deleting anything.
+     */
+    public function test_delete_empty_sections_dry_run_reports_without_deleting(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course(['numsections' => 0]);
+        course_create_sections_if_missing($course, [1, 2, 3]);
+
+        $result = external_api::clean_returnvalue(
+            delete_empty_sections::execute_returns(),
+            delete_empty_sections::execute((int) $course->id, true)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(0, $result['deletedcount'], 'A dry run must never count deletions.');
+        $this->assertSame([3, 2, 1], array_column($result['sections'], 'section'));
+        $this->assertEmpty($result['warnings']);
+
+        // All four sections (general plus three empty ones) are still in place.
+        $this->assertCount(4, $DB->get_records('course_sections', ['course' => (int) $course->id]));
+    }
+
+    /**
+     * Test that a section holding a module is kept while the other empty sections go.
+     */
+    public function test_delete_empty_sections_keeps_section_with_module(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course(['numsections' => 0]);
+        course_create_sections_if_missing($course, [1, 2, 3]);
+        // A label placed in section 2 makes that section non-deletable.
+        $label = $this->getDataGenerator()->create_module('label', ['course' => $course, 'section' => 2]);
+
+        $result = external_api::clean_returnvalue(
+            delete_empty_sections::execute_returns(),
+            delete_empty_sections::execute((int) $course->id)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(2, $result['deletedcount']);
+        $this->assertSame([3, 1], array_column($result['sections'], 'section'));
+        $this->assertEmpty($result['warnings']);
+
+        // Surviving sections were renumbered, so verify the label now sits in a real section.
+        $labelcm = $DB->get_record('course_modules', ['id' => (int) $label->cmid], 'section', MUST_EXIST);
+        $this->assertGreaterThan(0, (int) $labelcm->section,
+            'The section holding the label must survive the run.');
+    }
+
+    /**
+     * Test that the general section is never treated as a deletion candidate.
+     */
+    public function test_delete_empty_sections_never_touches_section_zero(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // A fresh course whose only (and therefore empty, per the plugin definition)
+        // section is the general one.
+        $course = $this->getDataGenerator()->create_course(['numsections' => 0]);
+
+        $result = external_api::clean_returnvalue(
+            delete_empty_sections::execute_returns(),
+            delete_empty_sections::execute((int) $course->id)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(0, $result['deletedcount']);
+        $this->assertSame([], $result['sections']);
+        $this->assertEmpty($result['warnings']);
+        $this->assertCount(1, $DB->get_records('course_sections', ['course' => (int) $course->id]));
+        $this->assertSame(0, (int) $DB->get_field('course_sections', 'section',
+            ['course' => (int) $course->id]));
+    }
+
+    /**
+     * Test that a user without moodle/course:update triggers a capability exception.
+     */
+    public function test_delete_empty_sections_requires_course_update_capability(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        course_create_sections_if_missing($course, [1]);
+
+        // A plain enrolled student: no moodle/course:update, so the service must refuse.
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->setUser($student);
+
+        $this->expectException(\required_capability_exception::class);
+        delete_empty_sections::execute((int) $course->id);
     }
 
 }
