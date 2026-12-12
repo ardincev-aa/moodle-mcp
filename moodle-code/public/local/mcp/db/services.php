@@ -108,6 +108,17 @@ $functions = [
         'capabilities'  => '',
         'ajax'          => false,
     ],
+    'local_mcp_delete_empty_sections' => [
+        'classname'     => \local_mcp\external\delete_empty_sections::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Delete empty course sections (excluding section 0).',
+        'type'          => 'write',
+        // No service-level capability on purpose: execute() checks moodle/course:update
+        // on the course context inside the run.
+        'capabilities'  => '',
+        'ajax'          => false,
+    ],
 ];
 
 $services = [
@@ -121,6 +132,7 @@ $services = [
             'local_mcp_find_or_create_category',
             'local_mcp_ensure_course',
             'local_mcp_populate_course',
+            'local_mcp_delete_empty_sections',
         ],
         'restrictedusers' => 0,
         'enabled'         => 1,

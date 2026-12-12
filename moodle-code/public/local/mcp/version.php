@@ -7,7 +7,7 @@
 // (at your option) any later version.
 
 $plugin->component = 'local_mcp';
-$plugin->version   = 2026121104;        // YYYYMMDDXX: service capability gates for create_quiz/populate_course moved to execute(); populate mode validation; section availability via modinfo.
+$plugin->version   = 2026121105;        // YYYYMMDDXX: register local_mcp_delete_empty_sections WS.
 $plugin->requires  = 2025100600;        // Moodle 5.1+ (branch point of MOODLE_501_STABLE).
 $plugin->maturity  = MATURITY_ALPHA;    // Alpha stage plugin.
 $plugin->release   = '0.3.1';           // Human friendly version name.

@@ -38,7 +38,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 2:** Регистрация WS + bump версии.
+- [x] **Шаг 2:** Регистрация WS + bump версии.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/db/services.php`; `moodle-code/public/local/mcp/version.php`
   - **Точка правки:** запись `'local_mcp_delete_empty_sections'` в `$functions` (после `local_mcp_populate_course`) и в `$services['mcp']['functions']`; `version.php:10` bump.
