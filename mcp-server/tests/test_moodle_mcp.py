@@ -1751,6 +1751,25 @@ def test_upload_course_resource_missing_file(tmp_path: Path) -> None:
     assert calls == []
 
 
+def test_upload_course_resource_invalid_display(tmp_path: Path) -> None:
+    """display вне диапазона 0..6 → ToolFailure без сетевых вызовов."""
+    file_path = tmp_path / "notes.txt"
+    file_path.write_bytes(b"content")
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 1, "Notes", str(file_path), display=7,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "0..6" in result["error"]
+    assert calls == []
+
+
 def test_build_or_update_course_resource_uploads_file(tmp_path: Path) -> None:
     """Схема с ResourceModule: файл грузится в draft до populate_course, id подставляется."""
     file_path = tmp_path / "doc.txt"

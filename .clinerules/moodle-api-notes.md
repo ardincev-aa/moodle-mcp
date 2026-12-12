@@ -5,10 +5,10 @@
   ```php
   defined('MOODLE_INTERNAL') || die();
   $plugin->component = 'local_mcp';
-  $plugin->version   = 2026121103;        // YYYYMMDDXX
+  $plugin->version   = 2026121106;        // YYYYMMDDXX
   $plugin->requires  = 2025100600;        // Moodle 5.1+ (MOODLE_501_STABLE)
   $plugin->maturity  = MATURITY_ALPHA;
-  $plugin->release   = '0.3.1';
+  $plugin->release   = '0.4.0';
   ```
 - `lang/en/local_mcp.php`:
   ```php
@@ -72,6 +72,13 @@
 ## Наполнение курса (`local_mcp_populate_course`)
 - `create_module()` вызывает `require_capability('mod/' . $modtype . ':addinstance', \context_course::instance((int) $course->id))` для `label`/`page`/`book`/`quiz`: `add_moduleinfo()` эту capability не проверяет сам. `process_module()` перехватывает `\required_capability_exception` и пробрасывает её, чтобы отказ по правам не превращался в warning «DB error».
 - Матчинг существующих модулей в режиме `replace` идёт по ключу `mb_strtolower(modname) . '|' . mb_strtolower(trim(name))` — одинаково в `index_existing_modules()` и `process_module()`, чтобы регистр имени не вызывал лишнее пересоздание модуля (потеря `cmid`/попыток).
+
+## Ресурс-файл (`mod_resource`, `local_mcp_upload_draft_file`)
+- `course/modlib.php` `add_moduleinfo()` передаёт `$moduleinfo` целиком в `resource_add_instance()`, поэтому `display`/`files`/`printintro`/`popupwidth`/`popupheight` должны быть выставлены до вызова.
+- `mod/resource/lib.php` вызывает `resource_set_display_options()`: при `RESOURCELIB_DISPLAY_POPUP` нужны `popupwidth`/`popupheight`, иначе PHP Warning об undefined property. Затем `resource_set_mainfile()` (`mod/resource/locallib.php`): при `$data->files = 0` файл не трогается, а `file_save_draft_area_files()` вызывается только при `$draftitemid != 0`.
+- `resource_update_instance()` сам делает `$data->revision++`; `insert_record('resource', $data)` отбрасывает лишние свойства (`modulename`, `course`), поэтому передача полного `$moduleinfo` безопасна.
+- `set_moduleinfo_defaults()` (`course/modlib.php`) НЕ задаёт `display`/`files`, а ветка `default` в `build_module_info()` их не даёт: обязателен явный `case 'resource'`, иначе `display = null` → warning.
+- Draft-зона: `local_mcp_upload_draft_file` кладёт файл в filearea `user`/`draft` (приватные файлы пользователя, `lib/filelib.php`); WS `local_mcp_populate_course` получает `draftitemid` + `display` и передаёт их в resource-модуль. Лимит файла — 15 МБ.
 
 ## Идемпотентный курс (`local_mcp_ensure_course`)
 - Сервисная декларация `'capabilities' => ''`; в `execute()` — `moodle/course:create` при создании, `moodle/course:update` при обновлении, `moodle/course:changecategory` при фактическом переносе в другую категорию. Список через запятую в `db/services.php` трактуется `validate_context()` как И, поэтому его здесь не используют.

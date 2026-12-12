@@ -4,7 +4,7 @@
 
 Проект связывает AI-агентов (VS Code Cline, DeepSeek Harness и др.) с Moodle 5.1: генерирует вопросы в формате Moodle XML через локальную модель, валидирует структуру и импортирует их в выбранный курс через собственный REST-веб-сервис, а также читает материалы курса (конспекты) для генерации вопросов на их основе.
 
-> **Текущий релиз: v0.3.1** — идемпотентное создание и наполнение корпоративных курсов по Markdown-схеме `CourseSchema`.
+> **Текущий релиз: v0.4.0** — ресурсы-файлы (`upload_course_resource`), поиск курсов (`find_courses`) и очистка пустых секций (`cleanup_empty_sections`) в дополнение к идемпотентному созданию курсов по Markdown-схеме `CourseSchema`.
 
 ## Возможности
 - **Генерация Moodle XML (`generate_quiz_xml`):** создание вопросов по заданной теме, сложности и количеству через OpenAI-совместимый API (LM Studio).
@@ -15,10 +15,12 @@
 - **Чтение структуры курса (`list_course_materials`):** дерево `sections[] -> modules[]` без контента — для выбора модулей по `char_count_estimate`.
 - **Чтение материалов курса (`get_course_materials`):** пакетное извлечение очищенного текста/Markdown модулей `page`, `book`, `label`, `resource` (файлы `.txt/.md/.html/.docx/.pdf`) с обрезкой под бюджет контекста LLM.
 - **Поиск курсов (`find_courses`):** поиск курсов по подстроке `shortname`/`fullname` с фильтром по категории и лимитом выдачи (1..100); скрытые курсы отдаются только при наличии `moodle/course:viewhiddencourses`. Позволяет адресовать инструменты чтения и наполнения не только числовым `courseid`, но и `shortname`.
+- **Очистка пустых секций (`cleanup_empty_sections`, v0.4.0):** удаляет видимые секции курса без модулей (`dry_run=true` — только отчёт); секция 0 («Общее») и скрытые секции не трогаются. В `build_or_update_course` включается флагом схемы `remove_empty_sections=true` (число удалённых секций — в `sectionsdeleted`).
+- **Загрузка ресурса-файла (`upload_course_resource`, v0.4.0):** загружает локальный файл (≤ 15 МБ) в draft-зону пользователя (`local_mcp_upload_draft_file`) и создаёт/обновляет модуль `resource` в указанной секции (`display` 0..6 задаёт режим отображения).
 
 ## Архитектура
 Проект состоит из двух компонентов:
-1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course` и `local_mcp_populate_course`.
+1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`, `local_mcp_delete_empty_sections` и `local_mcp_upload_draft_file`.
 2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`).
 
 Подробное описание внутренних механизмов и схемы взаимодействия см. в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -38,7 +40,7 @@
    php admin/cli/upgrade.php --non-interactive
    ```
 3. Включите веб-сервисы и протокол REST (**Администрирование -> Сервер -> Веб-сервисы -> Обзор**).
-4. Проверьте наличие сервиса **`mcp`** (`local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`), назначьте пользователя и сгенерируйте для него REST-токен.
+4. Проверьте наличие сервиса **`mcp`** (`local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`, `local_mcp_delete_empty_sections`, `local_mcp_upload_draft_file`), назначьте пользователя и сгенерируйте для него REST-токен.
 
 ### 2. Настройка и запуск MCP-сервера
 ```bash
@@ -97,7 +99,7 @@ LMSTUDIO_MODEL=qwen4-35b-a3b@iq2_s
 
 Чтение материалов двухэтапное: `list_course_materials(courseid)` возвращает дерево секций/модулей с оценкой объёма (`char_count_estimate`), после чего `get_course_materials(courseid, cmids=[...])` отдаёт очищенный текст выбранных модулей. По умолчанию суммарный лимит — 60000 символов (`max_chars`); при превышении текст обрезается с маркером `[TRUNCATED: ...]`, а пропущенные `cm_ids` возвращаются в `omitted_cmids`.
 
-## Создание и наполнение курса (`build_or_update_course`, v0.3.0)
+## Создание и наполнение курса (`build_or_update_course`, v0.4.0)
 
 Инструмент `build_or_update_course` за один вызов проходит цепочку
 `find_or_create_category` -> `ensure_course` -> (импорт inline-XML вопросов quiz-модулей) -> `populate_course`,
@@ -133,9 +135,10 @@ LMSTUDIO_MODEL=qwen4-35b-a3b@iq2_s
 
 Правила схемы:
 - **Markdown -> HTML:** все тексты (`summary`, `intro`, `content`, главы книги) задаются в Markdown и конвертируются в очищенный HTML (`markdown` с расширениями `extra`/`sane_lists` + `nh3.clean()` по whitelist тегов и атрибутов) до отправки в Moodle.
-- **Типы модулей:** `label` (`content`), `page` (`name`, `intro`, `content`), `book` (`name`, `intro`, `chapters[]`), `quiz` (`name`, `intro`, `maxgrade`).
+- **Типы модулей:** `label` (`content`), `page` (`name`, `intro`, `content`), `book` (`name`, `intro`, `chapters[]`), `resource` (`name`, `file_path` — локальный файл ≤ 15 МБ грузится в draft-зону, `display` 0..6 — режим отображения), `quiz` (`name`, `intro`, `maxgrade`).
 - **Источник вопросов quiz:** ровно один из `question_ids` (id из банка вопросов курса) **или** `xmlcontent` (inline Moodle XML, проверяется локально до сетевых вызовов); при одновременной передаче обоих — ошибка валидации, при отсутствии обоих — предупреждение `quizwithoutquestions`. Inline-XML импортируется в подкатегорию `"<fullname>/Quiz N"`.
 - **Секции:** `sectionnum = -1` — секция ищется по точному имени `name` и добавляется в конец курса, если не найдена.
+- **Очистка пустых секций:** флаг схемы `remove_empty_sections=true` удаляет после наполнения видимые секции без модулей (секция 0 и скрытые не трогаются); число удалённых возвращается в `sectionsdeleted`.
 - **Идемпотентность:** курс ищется по `shortname` и обновляется, а не дублируется; категория ищется по имени. `mode="replace"` (по умолчанию) обновляет модули целевых секций на месте с сохранением `cmid` и удаляет только отсутствующие в схеме, `mode="append"` только добавляет новые. `visible_on_create` (0/1) задаёт видимость только при создании курса.
 - **Ответ:** `courseid`, `categoryid`, `created`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]` (по каждому модулю: `modname`, `name`, `action`, `cmid`), `warnings[]`.
 

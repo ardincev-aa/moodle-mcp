@@ -48,11 +48,13 @@
 6. **`get_course_materials`** (шаг B чтения материалов) — пакетно извлекает очищенный текст/Markdown модулей по списку `cmids` (WS `local_mcp_get_module_content`) и обрезает результат под бюджет контекста LLM (`max_chars`, по умолчанию 60000; при превышении — маркер `[TRUNCATED: ...]` и список пропущенных `omitted_cmids`).
 7. **`build_or_update_course`** (v0.3.0) — идемпотентное создание и наполнение курса по Markdown-схеме `CourseSchema` за один вызов: `find_or_create_category` -> `ensure_course` -> импорт inline-Moodle XML вопросов quiz-модулей -> `populate_course`. Детали цикла, правила схемы и контракты трёх новых WS — в разделе 2.4.
 8. **`find_courses`** — поиск курсов по подстроке `shortname`/`fullname` (опционально в пределах категории) с лимитом выдачи 1..100. Механизм — WS `local_mcp_find_courses`: чтение `course` через DML API, регистронезависимый фильтр `mb_stripos` в PHP (кросс-БД, без `LIKE`), исключение `SITEID` и скрытых курсов без `moodle/course:viewhiddencourses`. Python-сторона (`FindCoursesResult`) использует его для резолва `shortname` -> `courseid` перед чтением/наполнением.
+9. **`cleanup_empty_sections`** (v0.4.0) — удаляет пустые секции курса (`dry_run=true` — только отчёт без удаления). Механизм — WS `local_mcp_delete_empty_sections`: `execute()` проверяет `moodle/course:update`, кандидаты ищутся через `get_fast_modinfo()` (видимые секции с номером > 0 без модулей), секция 0 и скрытые секции не удаляются, удаление — `course_delete_section()`.
+10. **`upload_course_resource`** (v0.4.0) — загружает локальный файл (≤ 15 МБ) в draft-зону пользователя (WS `local_mcp_upload_draft_file`) и создаёт/обновляет модуль `resource` в указанной секции через `populate_course(mode=append)`. `display` (0..6) и размер файла валидируются на стороне Python до сетевых вызовов.
 
 ---
 
 ### 2.2. Локальный плагин Moodle (`moodle-code/public/local/mcp/`)
-Плагин реализует веб-сервисы в сервисе `mcp`: запись — `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`; чтение — `local_mcp_find_courses`, `local_mcp_get_course_structure` и `local_mcp_get_module_content` (тип `read`).
+Плагин реализует веб-сервисы в сервисе `mcp`: запись — `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`, `local_mcp_delete_empty_sections`, `local_mcp_upload_draft_file`; чтение — `local_mcp_find_courses`, `local_mcp_get_course_structure` и `local_mcp_get_module_content` (тип `read`).
 
 **Разграничение прав (v0.3.1):**
 - Write-сервисы декларируют capabilities в `db/services.php` (`moodle/question:add`; `moodle/category:manage`; `moodle/course:manageactivities`+`mod/quiz:addinstance`+`moodle/question:useall`).
@@ -131,21 +133,25 @@
 3. `find_or_create_category(category_name)` -> `categoryid` (`created=false`, если категория уже есть).
 4. `ensure_course(shortname, fullname, categoryid, summary_html, visible=visible_on_create)` -> `courseid`, `created`. Курс ищется по `shortname`; `visible` применяется только при создании, при обновлении флаг видимости не перетирается.
 5. Для каждого quiz-модуля с inline `xmlcontent`: `import_quiz_xml(courseid, xmlcontent, categoryname=f"{fullname[:80]}/Quiz {n}")`; полученные `questionids` подставляются в позиционно соответствующий payload-модуль (`section_to_payload()` сохраняет порядок модулей, поэтому подстановка не зависит от количества quiz-модулей).
-6. `populate_course(courseid, sections[], mode)` -> `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]` (по каждому модулю: `modname`, `name`, `action` = `created`/`updated`, `cmid`).
+6. Для каждого модуля `resource` с `file_path`: `upload_draft_file(filename, content)` -> `draftitemid`, который подставляется в соответствующий payload-модуль (`display` 0..6). Файл > 15 МБ отклоняется до сетевых вызовов.
+7. `populate_course(courseid, sections[], mode)` -> `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]` (по каждому модулю: `modname`, `name`, `action` = `created`/`updated`, `cmid`).
+8. При `schema.remove_empty_sections=true`: `delete_empty_sections(courseid, dry_run=false)` -> `sectionsdeleted` — пустые секции курса удаляются после наполнения (секция 0 не трогается).
 
 **Идемпотентность:** повторный вызов с теми же `shortname`/`category_name` не создаёт дублей — категория и курс находятся существующими, а модули целевых секций при `mode="replace"` обновляются на месте с сохранением `cmid` (удаляются только модули, отсутствующие в схеме), при `mode="append"` — только добавляются. `sectionsprocessed` считает количество **секций из запроса**, реально обработанных на стороне Moodle, а не общее число секций курса (исправлено в v0.3.0).
 
 **Схема `CourseSchema` (Markdown -> HTML):**
-- Модели: `CourseSchema` (`shortname`, `fullname`, `summary`, `sections[]`), `CourseSectionSchema` (`sectionnum`, `name`, `summary`, `visible` 0/1, `modules[]`), модули `LabelModule` / `PageModule` / `BookModule` / `QuizModule` (`course_schema.py`).
+- Модели: `CourseSchema` (`shortname`, `fullname`, `summary`, `sections[]`, `remove_empty_sections`), `CourseSectionSchema` (`sectionnum`, `name`, `summary`, `visible` 0/1, `modules[]`), модули `LabelModule` / `PageModule` / `BookModule` / `ResourceModule` (`file_path`, `display` 0..6) / `QuizModule` (`course_schema.py`).
 - Все человекочитаемые тексты (`summary`, `intro`, `content`, главы) задаются в Markdown и конвертируются в HTML функцией `markdown_to_html()`: `markdown` с расширениями `extra`/`sane_lists`, затем `nh3.clean()` по whitelist тегов (`p`, `br`, `strong`, `em`, `ul/ol/li`, `h1`–`h6`, `a`, `code`, `pre`, `blockquote`, `table`, `hr`) и атрибутов (`a[href,title]`). Moodle получает уже очищенный HTML и хранит его как `PARAM_RAW`.
 - `section_to_payload()` — единственная точка сериализации схемы в payload WS `local_mcp_populate_course`; название `label` выводится из текста без тегов (`_label_name()`).
 - `QuizModule` принимает **ровно один** источник вопросов: `question_ids` (id из банка курса) или `xmlcontent` (inline Moodle XML); одновременная передача обоих -> `ValueError` на этапе валидации. `maxgrade` (`float > 0`, по умолчанию 10.0) уходит в payload как `maxgrade` и применяется плагином при создании `mod_quiz` (в v0.3.0 исправлена сериализация: ранее значение терялось в `moodle_client.payload()`).
 - `sectionnum = -1` — секция резолвится по точному совпадению `name` и создаётся в конце курса, если не найдена.
 
-**Три новых веб-сервиса записи:**
+**Новые веб-сервисы записи (v0.3.0–v0.4.0):**
 
 | Сервис | Capabilities (`db/services.php`) | Запрос | Ответ |
 |---|---|---|---|
 | `local_mcp_find_or_create_category` | `moodle/category:manage` | `name`, `parentname` (опц.; родитель ищется сравнением имён в PHP — кросс-БД, верхний уровень при пустом значении) | `success`, `categoryid`, `created`, `warnings[]` |
 | `local_mcp_ensure_course` | сервисная декларация пуста (`'capabilities' => ''`): `moodle/course:create` при создании, `moodle/course:update` при обновлении, `moodle/course:changecategory` при переносе — проверяются в `execute()` | `shortname`, `fullname`, `categoryid`, `summary` (HTML), `visible` (только при создании) | `success`, `courseid`, `created`, `visible` (фактический флаг), `warnings[]` |
-| `local_mcp_populate_course` | `moodle/course:manageactivities`, `mod/quiz:addinstance`, `moodle/question:useall` | `courseid`, `mode` (`replace` / `append`), `sections[]` -> `modules[]`: `modname` (`label`/`page`/`book`/`quiz`), `name`, `intro`, `content`, `visible`, `chapters[]` (book), `questionids[]` + `maxgrade` (quiz) | `success`, `courseid`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]`, `warnings[]` |
+| `local_mcp_populate_course` | `moodle/course:manageactivities`, `mod/quiz:addinstance`, `moodle/question:useall` | `courseid`, `mode` (`replace` / `append`), `sections[]` -> `modules[]`: `modname` (`label`/`page`/`book`/`resource`/`quiz`), `name`, `intro`, `content`, `visible`, `chapters[]` (book), `draftitemid` + `display` 0..6 (resource), `questionids[]` + `maxgrade` (quiz) | `success`, `courseid`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]`, `warnings[]` |
+| `local_mcp_delete_empty_sections` | сервисная декларация пуста (`'capabilities' => ''`): `moodle/course:update` проверяется в `execute()` | `courseid`, `dryrun` | `success`, `courseid`, `deletedcount`, `sections[]` (`{section, name}`), `warnings[]` |
+| `local_mcp_upload_draft_file` | сервисная декларация пуста (`'capabilities' => ''`): `validate_context(system)` проверяет токен, `execute()` требует `moodle/user:manageownfiles` | `filename`, `contentbase64` (файл ≤ 15 МБ), `draftitemid` (0 — новая зона) | `success`, `draftitemid`, `filename`, `filesize`, `warnings[]` |

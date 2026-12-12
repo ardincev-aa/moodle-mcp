@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
 
 import httpx
@@ -31,10 +32,13 @@ from moodle_mcp.course_schema import (
     CourseModule,
     CourseSchema,
     QuizModule,
+    ResourceModule,
     markdown_to_html,
     section_to_payload,
 )
 from moodle_mcp.moodle_client import (
+    MAX_DRAFT_FILE_SIZE,
+    TIMEOUT_UPLOAD,
     CourseStructureResult,
     CreateQuizResult,
     DeleteEmptySectionsResult,
@@ -44,7 +48,9 @@ from moodle_mcp.moodle_client import (
     ModuleContent,
     MoodleApiError,
     MoodleClient,
+    PopulateCourseResult,
     Settings,
+    UploadDraftFileResult,
     build_client,
 )
 from moodle_mcp.quiz_xml import QuizXmlError
@@ -318,6 +324,34 @@ def _resolve_course_id(client: MoodleClient, course_id: int | str) -> int:
             f"Найдено {len(matches)} курсов с shortname '{raw}', уточните идентификатор"
         )
     return int(matches[0]["id"])
+
+
+def _read_resource_file(file_path: str) -> tuple[str, bytes] | ToolFailure:
+    """Читает локальный файл ресурса с проверкой существования и лимита 15 МБ.
+
+    Проверки выполняются до любых сетевых вызовов: несуществующий или слишком
+    крупный файл не должен создавать/обновлять курс в Moodle.
+
+    @param file_path путь к локальному файлу на машине, где запущен MCP-сервер;
+    @return ``(имя файла, содержимое)`` либо ToolFailure с текстом ошибки.
+    """
+    path = Path(file_path)
+    if not path.is_file():
+        return _failure(f"Файл ресурса не найден: {file_path}")
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        return _failure(f"Не удалось получить размер файла {file_path}: {exc}")
+    if size > MAX_DRAFT_FILE_SIZE:
+        return _failure(
+            f"Файл ресурса '{path.name}' больше 15 МБ ({size} байт) — "
+            "загрузка отменена до отправки в Moodle"
+        )
+    try:
+        content = path.read_bytes()
+    except OSError as exc:
+        return _failure(f"Не удалось прочитать файл ресурса {file_path}: {exc}")
+    return path.name, content
 
 
 def _generate_quiz_xml_impl(
@@ -725,6 +759,95 @@ def _delete_empty_sections_impl(
     return data
 
 
+def _upload_course_resource_impl(
+    settings: Settings,
+    course_id: int | str,
+    section: int | str,
+    name: str,
+    file_path: str,
+    intro: str = "",
+    display: int = 0,
+    *,
+    moodle_transport: httpx.BaseTransport | None = None,
+) -> PopulateCourseResult | ToolFailure:
+    """Загружает локальный файл в draft-зону и создаёт/обновляет resource-модуль курса.
+
+    Тонкая обёртка над двумя WS: ``local_mcp_upload_draft_file`` (файл → draft)
+    и ``local_mcp_populate_course`` с ``mode=append`` (draft → ``mod_resource``).
+    Валидация аргументов и локального файла выполняется до сетевых вызовов.
+
+    @param settings конфигурация приложения;
+    @param course_id id курса Moodle либо его shortname (резолвится через find_courses);
+    @param section номер секции курса (-1 — новая секция в конце);
+    @param name название модуля-ресурса;
+    @param file_path путь к локальному файлу (≤ 15 МБ);
+    @param intro необязательное описание модуля (Markdown → HTML);
+    @param display режим отображения ресурса: 0=auto, 1=embed, 2=frame, 3=new,
+        4=download, 5=open, 6=popup;
+    @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
+    @return PopulateCourseResult с modules[].cmid либо ToolFailure при ошибке.
+    """
+    if not name.strip():
+        return _failure("name не может быть пустой строкой")
+    try:
+        section_num = int(section)
+    except (TypeError, ValueError):
+        return _failure("section должен быть целым числом")
+    try:
+        display_num = int(display)
+    except (TypeError, ValueError):
+        return _failure("display должен быть целым числом")
+    if not 0 <= display_num <= 6:
+        return _failure("display должен быть в диапазоне 0..6")
+
+    # Локальные проверки файла — до любого обращения к Moodle.
+    prepared = _read_resource_file(file_path)
+    if isinstance(prepared, dict):
+        return prepared
+    filename, content = prepared
+
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    try:
+        # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
+        with build_client(settings, transport=moodle_transport, timeout=TIMEOUT_UPLOAD) as client:
+            resolved = _resolve_course_id(client, course_id)
+            uploaded: UploadDraftFileResult = client.upload_draft_file(filename, content)
+            data: PopulateCourseResult = client.populate_course(
+                resolved,
+                [
+                    {
+                        "sectionnum": section_num,
+                        "modules": [
+                            {
+                                "modname": "resource",
+                                "name": name.strip(),
+                                "intro": markdown_to_html(intro),
+                                "content": "",
+                                "visible": 1,
+                                "draftitemid": int(uploaded["draftitemid"]),
+                                "display": display_num,
+                            }
+                        ],
+                    }
+                ],
+                mode="append",
+            )
+    except MoodleApiError as exc:
+        result: ToolFailure = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            result["errorcode"] = exc.errorcode
+        return result
+
+    # client.populate_course бросает исключение при success=false; data["success"] уже True.
+    # Мержим предупреждения обоих WS (upload + populate), не теряя populate-warnings.
+    data["warnings"] = list(uploaded.get("warnings", [])) + list(data.get("warnings", []))
+    return data
+
+
 def _build_or_update_course_impl(
     settings: Settings,
     shortname: str,
@@ -847,6 +970,29 @@ def _build_or_update_course_impl(
                     # подставляем импортированные id в соответствующий payload-модуль.
                     if question_ids:
                         payload_module["questionids"] = question_ids
+
+            # Resource-модули: файл грузим в draft-зону пользователя до populate_course,
+            # полученный draftitemid подставляется позиционно (порядок payload = порядок схемы).
+            # Ошибки файла (нет файла, > 15 МБ) возвращаются до create/update модулей.
+            for section_index, schema_section in enumerate(schema.sections):
+                payload_modules = cast(
+                    list[dict[str, object]],
+                    sections_payload[section_index].get("modules") or [],
+                )
+                for module_index, schema_module in enumerate(schema_section.modules):
+                    if not isinstance(schema_module, ResourceModule):
+                        continue
+                    prepared = _read_resource_file(schema_module.file_path)
+                    if isinstance(prepared, dict):
+                        return prepared
+                    filename, content = prepared
+                    uploaded: UploadDraftFileResult = client.upload_draft_file(
+                        filename, content
+                    )
+                    warnings.extend(uploaded.get("warnings") or [])
+                    payload_modules[module_index]["draftitemid"] = int(
+                        uploaded["draftitemid"]
+                    )
             warnings.extend(course.get("warnings") or [])
 
             result_data: dict[str, object] = client.populate_course(
@@ -1041,6 +1187,40 @@ def cleanup_empty_sections(
 
 
 @mcp.tool()
+def upload_course_resource(
+    course_id: int | str,
+    section: int | str,
+    name: str,
+    file_path: str,
+    intro: str = "",
+    display: int = 0,
+) -> PopulateCourseResult | ToolFailure:
+    """Загружает локальный файл и создаёт модуль-ресурс (resource) в курсе Moodle.
+
+    Два WS за один вызов: ``local_mcp_upload_draft_file`` (файл → draft-зона
+    пользователя) и ``local_mcp_populate_course`` (draft → ``mod_resource``).
+
+    @param course_id id курса Moodle либо его shortname (например ``my-course-2024``);
+    @param section номер секции курса (-1 — новая секция в конце);
+    @param name название модуля-ресурса;
+    @param file_path путь к локальному файлу на машине MCP-сервера (лимит 15 МБ);
+    @param intro необязательное описание модуля (Markdown → HTML);
+    @param display режим отображения ресурса: 0=auto, 1=embed, 2=frame, 3=new,
+        4=download, 5=open, 6=popup;
+    @return PopulateCourseResult (modules[].cmid созданного ресурса) либо ToolFailure.
+    """
+    return _upload_course_resource_impl(
+        Settings(),
+        course_id,
+        section,
+        name,
+        file_path,
+        intro=intro,
+        display=display,
+    )
+
+
+@mcp.tool()
 def build_or_update_course(
     shortname: str,
     fullname: str,
@@ -1058,8 +1238,11 @@ def build_or_update_course(
     @param fullname полное название курса;
     @param category_name имя категории (родительской категории в Moodle 4.x нет);
     @param schema схема CourseSchema: shortname, fullname, summary, sections[] с
-        modules (label/page/book/quiz); quiz принимает question_ids из банка или
-        inline xmlcontent (Moodle XML с корневым тегом <quiz>).
+        modules (label/page/book/resource/quiz); quiz принимает question_ids из банка или
+        inline xmlcontent (Moodle XML с корневым тегом <quiz>); resource принимает
+        локальный file_path (≤ 15 МБ) — файл загружается в draft-зону перед
+        populate_course, и display (0=auto, 1=embed, 2=frame, 3=new, 4=download,
+        5=open, 6=popup).
         Пример структуры schema:
         {
           "sections": [
@@ -1072,6 +1255,7 @@ def build_or_update_course(
                 {"type": "book", "name": "Книга", "chapters": [
                     {"title": "Глава", "content": "...", "subchapter": 0}
                 ]},
+                {"type": "resource", "name": "Файл", "file_path": "/tmp/file.pdf"},
                 {"type": "quiz", "name": "Тест", "xmlcontent": "<quiz>...</quiz>"}
               ]
             }

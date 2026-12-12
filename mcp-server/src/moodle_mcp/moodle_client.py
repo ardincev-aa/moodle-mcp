@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from typing import Literal, NotRequired, Self, TypedDict, cast
 from urllib.parse import urlparse
@@ -26,6 +27,15 @@ WS_FUNCTION_ENSURE_COURSE = "local_mcp_ensure_course"
 WS_FUNCTION_POPULATE_COURSE = "local_mcp_populate_course"
 WS_FUNCTION_FIND_COURSES = "local_mcp_find_courses"
 WS_FUNCTION_DELETE_EMPTY_SECTIONS = "local_mcp_delete_empty_sections"
+WS_FUNCTION_UPLOAD_DRAFT_FILE = "local_mcp_upload_draft_file"
+
+# Предельный размер файла ресурса: совпадает с лимитом WS local_mcp_upload_draft_file
+# (payload REST-запроса кодируется base64, крупные файлы отклоняются до сети).
+MAX_DRAFT_FILE_SIZE = 15 * 1024 * 1024
+
+# Таймаут сетевого запроса для upload/populate: файл до 15 МБ уходит в теле POST,
+# поэтому стандартного таймаута мало — держим единую константу для обоих вызовов.
+TIMEOUT_UPLOAD = 120.0
 
 # Путь к .env разрешается от файла модуля (mcp-server/.env), а не от текущей
 # рабочей директории — настройки находятся при запуске из любого места.
@@ -226,6 +236,16 @@ class PopulateCourseResult(TypedDict):
     modulesdeleted: int
     modules: NotRequired[list[ModuleAction]]
     warnings: NotRequired[list[object]]
+
+
+class UploadDraftFileResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_upload_draft_file`` (данные с success=true)."""
+
+    success: Literal[True]
+    draftitemid: int
+    filename: str
+    filesize: int
+    warnings: NotRequired[list[dict[str, object]]]
 
 
 class DeleteEmptySectionsSection(TypedDict):
@@ -531,7 +551,7 @@ class MoodleClient:
         sections: list[dict[str, object]],
         mode: Literal["replace", "append"] = "replace",
     ) -> PopulateCourseResult:
-        """Наполнить курс секциями и модулями (label/page/book/quiz).
+        """Наполнить курс секциями и модулями (label/page/book/quiz/resource).
 
         Args:
             courseid: ID курса-приёмника.
@@ -569,6 +589,11 @@ class MoodleClient:
                 payload[f"{base_m}[intro]"] = module.get("intro", "")
                 payload[f"{base_m}[content]"] = module.get("content", "")
                 payload[f"{base_m}[visible]"] = module.get("visible", 1)
+                # draftitemid/display актуальны только для resource: PHP читает поля
+                # в ветке modname=resource (populate_course.php), остальные типы их игнорируют.
+                if module.get("modname") == "resource":
+                    payload[f"{base_m}[draftitemid]"] = module.get("draftitemid", 0)
+                    payload[f"{base_m}[display]"] = module.get("display", 0)
                 # maxgrade актуален только для quiz: PHP читает поле в ветке modname=quiz
                 # (populate_course.php), для остальных типов модулей оно игнорируется.
                 if module.get("modname") == "quiz":
@@ -590,7 +615,52 @@ class MoodleClient:
                 WS_FUNCTION_POPULATE_COURSE,
                 payload,
                 failure_detail="Наполнение курса не выполнено",
-                timeout=120.0,
+                timeout=TIMEOUT_UPLOAD,
+            ),
+        )
+
+    def upload_draft_file(
+        self, filename: str, content: bytes, draft_item_id: int = 0
+    ) -> UploadDraftFileResult:
+        """Загрузить файл в draft-зону пользователя (WS ``local_mcp_upload_draft_file``).
+
+        Полученный ``draftitemid`` передаётся в ``populate_course`` для
+        resource-модуля: ядро Moodle само перенесёт файл из draft в
+        ``mod_resource``/``content``.
+
+        Args:
+            filename: имя файла с расширением (используется в ``file_save_draft_area_files``).
+            content: бинарное содержимое файла (кодируется в base64 перед отправкой).
+            draft_item_id: id существующей draft-зоны для перезаписи; 0 — создать новую.
+
+        Returns:
+            Dict от WS: ``{success, draftitemid, filename, filesize, warnings}``.
+
+        Raises:
+            MoodleApiError: файл больше 15 МБ (без сетевого вызова), либо Moodle
+                вернул ``exception``/``errorcode``/``success=false``.
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+        """
+        if len(content) > MAX_DRAFT_FILE_SIZE:
+            raise MoodleApiError(
+                f"Файл '{filename}' больше 15 МБ ({len(content)} байт) — "
+                "загрузка в черновик отменена до отправки в Moodle."
+            )
+        payload: dict[str, object] = {
+            "filename": filename,
+            "contentbase64": base64.b64encode(content).decode("ascii"),
+            "draftitemid": draft_item_id,
+        }
+        return cast(
+            UploadDraftFileResult,
+            self._post_ws(
+                WS_FUNCTION_UPLOAD_DRAFT_FILE,
+                payload,
+                failure_detail="Загрузка файла в черновик не выполнена",
+                # Файл до 15 МБ уходит в теле POST-запроса — даём больше времени на передачу.
+                timeout=TIMEOUT_UPLOAD,
             ),
         )
 
