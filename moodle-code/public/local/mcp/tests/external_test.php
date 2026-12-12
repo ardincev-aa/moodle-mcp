@@ -2830,4 +2830,58 @@ XML;
         $this->assertContains($qbankcmid, $sequence,
             'The preserved qbank cmid must stay in the section sequence.');
     }
+
+    /**
+     * Issue #18: a named section must resolve case-insensitively on a repeat run,
+     * so the second populate updates the existing section and module in place
+     * instead of creating a duplicate heading.
+     */
+    public function test_populate_course_named_sections_idempotent(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $schema = [[
+            'sectionnum' => -1,
+            'name' => 'Module One',
+            'modules' => [
+                ['modname' => 'page', 'name' => 'Page', 'content' => '<p>x</p>', 'visible' => 1],
+            ],
+        ]];
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $schema)
+        );
+        $this->assertTrue($first['success']);
+        $this->assertSame('created', $first['modules'][0]['action']);
+        $pagecmid = (int) $first['modules'][0]['cmid'];
+        $sectionsafterfirst = $DB->count_records('course_sections', ['course' => $courseid]);
+
+        // Repeat run with the same name in a different case: must resolve to the same section.
+        $schema[0]['name'] = 'module one';
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $schema)
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame('updated', $second['modules'][0]['action'],
+            'The page module must be updated in place, not recreated.');
+        $this->assertSame($pagecmid, (int) $second['modules'][0]['cmid'],
+            'The cmid must be preserved across the repeat run.');
+        $this->assertSame($sectionsafterfirst, $DB->count_records('course_sections', ['course' => $courseid]),
+            'A repeat run must not create a duplicate section.');
+
+        // Exactly one section carries the name, regardless of case.
+        $matches = 0;
+        foreach ($DB->get_records('course_sections', ['course' => $courseid]) as $section) {
+            if (mb_strtolower(trim((string) $section->name)) === 'module one') {
+                $matches++;
+            }
+        }
+        $this->assertSame(1, $matches, 'Exactly one section must carry the name "Module One".');
+    }
 }

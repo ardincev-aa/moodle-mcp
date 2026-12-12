@@ -71,7 +71,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 4:** PHPUnit-тест идемпотентности именованных секций.
+- [x] **Шаг 4:** PHPUnit-тест идемпотентности именованных секций.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2786 строк; append-only)
   - **Точка правки:** новый метод `test_populate_course_named_sections_idempotent()` перед финальной `}` класса.
