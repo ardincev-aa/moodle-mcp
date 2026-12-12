@@ -75,3 +75,16 @@
 
 ## Идемпотентный курс (`local_mcp_ensure_course`)
 - Сервисная декларация `'capabilities' => ''`; в `execute()` — `moodle/course:create` при создании, `moodle/course:update` при обновлении, `moodle/course:changecategory` при фактическом переносе в другую категорию. Список через запятую в `db/services.php` трактуется `validate_context()` как И, поэтому его здесь не используют.
+
+## Удаление пустых секций (`local_mcp_delete_empty_sections`)
+- `execute(int $courseid, bool $dryrun = false)`: `validate_context(\context_system::instance())` (токен) → `get_course()` → `require_capability('moodle/course:update', \context_course::instance($courseid))`. Возвращает `{success, courseid, deletedcount, sections[{section, name}], warnings}`.
+- Пустые секции ищутся через `get_fast_modinfo()` → `get_section_info_all()`: видимая (`visible != 0`) секция с номером > 0 без `cm_info` — кандидат; сортировка по возрастанию номера. Секция 0 («Общее») и скрытые секции не удаляются.
+- Удаление — `course_delete_section($course, $sectionno, false)`: возврат `false` (секция уже удалена/не найдена) — не ошибка. warning-коды (alphanumeric): `deleteerrorcoursenotfound`, `deleteerrordb`, `deleteerroraccessdenied`.
+
+## Фикстуры секций в PHPUnit (`course/lib.php`)
+- `course_create_sections_if_missing($course, $numbers)`: второй аргумент — **список** относительных номеров; скаляр `3` создаёт ТОЛЬКО секцию 3, а не 1–3. Для «секции 1–3» передавать `[1, 2, 3]`.
+- `course_delete_section()` **перенумеровывает** оставшиеся секции после удаления — не ассертить конкретный номер `section`; проверять `$cmid → $DB->get_record('course_modules', ['id' => $cmid])->section > 0`.
+- `create_course(['numsections' => 0])` — курс только с секцией 0; дефолтный `create_course()` создаёт секции 1–5.
+
+## Чтение вопросов теста (`get_module_content`, `mod_quiz`)
+- `\question_bank::load_question()` возвращает НЕ сырой stdClass, а объект `question_definition` (`make_question()`): у него **нет** `options->answers` (опции загружаются лениво, `load_question_options()` в конструкторе не вызывается). Ответы лежат в публичном `$question->answers[]` (элементы `question_answer` с `->answer`, `->fraction`). Фолбэк в `format_question()`: если `$question->options->answers` не массив → `$question->answers ?? null`.
