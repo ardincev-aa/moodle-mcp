@@ -108,6 +108,7 @@ class CourseSchema(BaseModel):
     fullname: str = Field(min_length=1)
     summary: str = ""
     sections: list[CourseSectionSchema] = []
+    remove_empty_sections: bool = False
 
     @field_validator("shortname", "fullname")
     @classmethod

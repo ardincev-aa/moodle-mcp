@@ -67,7 +67,7 @@
 
 ## Python
 
-- [ ] **Шаг 4:** Поле `remove_empty_sections` в `CourseSchema`.
+- [x] **Шаг 4:** Поле `remove_empty_sections` в `CourseSchema`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (196 строк)
   - **Точка правки:** `CourseSchema` (строки 104–119) — после `sections`.
