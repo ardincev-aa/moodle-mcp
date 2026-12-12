@@ -159,4 +159,5 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
 - [x] **Python:** `_build_or_update_course_impl()` — проброс `warnings` из `populate_course` и `delete_empty_sections`.
 - [x] **Тесты:** 3 PHPUnit (`creates_missing_explicit_section`, `quiz_update_failure_keeps_module`, `quiz_replace_rebuilds_slots`) + 2 pytest (проброс warnings populate/cleanup).
 - Проверки: PHPUnit `OK (55 tests, 399 assertions)`; `ruff` OK; `pytest` `97 passed`.
+- Закрыто: коммит `0625c8d` (ветка `main`, ещё не запушена); Issue #12 и #13 закрыты со статусом Done, закрывающие комментарии опубликованы.
 
