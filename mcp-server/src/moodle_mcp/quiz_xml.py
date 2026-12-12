@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
@@ -22,6 +23,30 @@ QUIZ_ROOT_TAG = "quiz"
 # вопросов, а не сам вопрос. qformat_xml такие узлы не импортирует как вопросы,
 # поэтому исключаем их из подсчёта и валидации содержимого.
 CATEGORY_QUESTION_TYPE = "category"
+
+# Тип вопроса «верно/неверно»: для него проверяется связка fraction <-> feedback.
+TRUEFALSE_TYPE = "truefalse"
+
+# Доли (fraction) вариантов truefalse в Moodle XML.
+TRUEFALSE_CORRECT_FRACTION = 100.0
+TRUEFALSE_WRONG_FRACTION = 0.0
+
+# Иероглифы CJK (хирагана/катакана, CJK Ext-A, CJK Unified, совместимые, хангыль).
+_CJK_PATTERN = re.compile(
+    r"[\u3005-\u3007\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]"
+)
+_CYRILLIC_PATTERN = re.compile(r"[\u0400-\u04ff]")
+_LATIN_PATTERN = re.compile(r"[A-Za-z]")
+_TOKEN_PATTERN = re.compile(r"[^\W\d_]+", re.UNICODE)
+_HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
+
+# Признаки инвертированного feedback: подпись противоречит выбранному варианту.
+_NEGATIVE_FEEDBACK = re.compile(
+    r"^(неверн|неправильн|не\s+верн|ложн|ложь|false|incorrect|not\s+true)", re.IGNORECASE
+)
+_AFFIRMATIVE_FEEDBACK = re.compile(
+    r"^(верн|правильн|истин|true|correct)", re.IGNORECASE
+)
 
 
 class QuizXmlError(ValueError):
@@ -36,10 +61,14 @@ class QuizInfo:
         question_count: количество элементов ``<question>``.
         types: счётчики значений атрибута ``type`` у вопросов (например,
             ``{'multichoice': 3, 'truefalse': 1}``).
+        warnings: некритичные замечания (пустой feedback у truefalse, смешение
+            кириллицы и латиницы внутри слова) — документ импортировать можно,
+            но стоит показать их агенту.
     """
 
     question_count: int = 0
     types: Counter[str] = field(default_factory=Counter)
+    warnings: tuple[str, ...] = ()
 
 
 def validate_quiz_xml(xmlcontent: str) -> QuizInfo:
@@ -78,6 +107,7 @@ def validate_quiz_xml(xmlcontent: str) -> QuizInfo:
         )
 
     types: Counter[str] = Counter()
+    warnings: list[str] = []
     for question in questions:
         qtype = question.get("type", "").strip()
         if not qtype:
@@ -86,5 +116,131 @@ def validate_quiz_xml(xmlcontent: str) -> QuizInfo:
                 "определить тип вопроса."
             )
         types[qtype] += 1
+        # Языковая проверка: в одном тексте не должно быть CJK вместе с
+        # кириллицей/латиницей (дефект «иероглифы в русском вопросе»).
+        _check_text_scripts(question, warnings)
+        if qtype == TRUEFALSE_TYPE:
+            # Семантика truefalse: fraction=100 обязан иметь подтверждающий feedback.
+            _check_truefalse_feedback(question, warnings)
 
-    return QuizInfo(question_count=len(questions), types=types)
+    return QuizInfo(question_count=len(questions), types=types, warnings=tuple(warnings))
+
+
+def _plain_text(element: ET.Element | None) -> str:
+    """Возвращает весь текст элемента (включая вложенные узлы) без внешних пробелов."""
+    if element is None:
+        return ""
+    return "".join(element.itertext()).strip()
+
+
+def _answer_fraction(answer: ET.Element) -> float | None:
+    """Читает долю (``fraction``) варианта ответа; нечисловое значение — ``None``."""
+    raw = (answer.get("fraction") or "").strip()
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def _answer_feedback(answer: ET.Element) -> str:
+    """Возвращает текст ``<feedback>`` варианта ответа (пустая строка, если узла нет)."""
+    return _plain_text(answer.find("feedback"))
+
+
+def _feedback_head(feedback: str) -> str:
+    """Нормализует подпись варианта: без HTML-тегов, лишних пробелов и переводов строк.
+
+    Подписи в Moodle XML часто обёрнуты в ``<p>...</p>``; начало текста нужно
+    проверять уже после снятия разметки, иначе регэкспы с ``^`` не срабатывают.
+    """
+    return " ".join(_HTML_TAG_PATTERN.sub(" ", feedback).split())
+
+
+def _question_label(question: ET.Element) -> str:
+    """Человекочитаемая метка вопроса для текстов ошибок и предупреждений."""
+    return _plain_text(question.find("name")) or "<без названия>"
+
+
+def _check_truefalse_feedback(question: ET.Element, warnings: list[str]) -> None:
+    """Проверяет, что feedback вариантов truefalse не противоречит их долям.
+
+    Args:
+        question: элемент ``<question type="truefalse">``;
+        warnings: накопитель некритичных замечаний (пустой feedback).
+
+    Raises:
+        QuizXmlError: если пара fraction=100/0 нарушена или feedback инвертирован.
+    """
+    label = _question_label(question)
+    answers = question.findall("answer")
+    correct = [a for a in answers if _answer_fraction(a) == TRUEFALSE_CORRECT_FRACTION]
+    wrong = [a for a in answers if _answer_fraction(a) == TRUEFALSE_WRONG_FRACTION]
+    if len(correct) != 1 or len(wrong) != 1:
+        raise QuizXmlError(
+            f"Вопрос truefalse '{label}' должен содержать ровно два варианта с "
+            f'fraction="100" и fraction="0" (найдено {len(correct)} и {len(wrong)}).'
+        )
+
+    correct_feedback = _answer_feedback(correct[0])
+    wrong_feedback = _answer_feedback(wrong[0])
+    correct_head = _feedback_head(correct_feedback)
+    wrong_head = _feedback_head(wrong_feedback)
+
+    if correct_head and _NEGATIVE_FEEDBACK.match(correct_head):
+        raise QuizXmlError(
+            f"Вопрос truefalse '{label}': у правильного варианта (fraction=\"100\") "
+            f"feedback '{correct_head[:80]}' противоречит ответу (обратная связь «неверно»)."
+        )
+    if wrong_head and _AFFIRMATIVE_FEEDBACK.match(wrong_head):
+        raise QuizXmlError(
+            f"Вопрос truefalse '{label}': у неправильного варианта (fraction=\"0\") "
+            f"feedback '{wrong_head[:80]}' подтверждает неверный ответ."
+        )
+    if not correct_feedback and wrong_feedback:
+        raise QuizXmlError(
+            f"Вопрос truefalse '{label}': feedback задан только у неправильного варианта — "
+            "у правильного (fraction=\"100\") он пуст, подписи вариантов перепутаны."
+        )
+    if not correct_feedback and not wrong_feedback:
+        warnings.append(f"вопрос truefalse '{label}': у обоих вариантов пустой feedback")
+    elif not wrong_feedback:
+        warnings.append(f"вопрос truefalse '{label}': у неправильного варианта пустой feedback")
+
+
+def _check_text_scripts(question: ET.Element, warnings: list[str]) -> None:
+    """Ищет смешение алфавитов в человекочитаемых текстах вопроса.
+
+    Ошибка: CJK-иероглифы вместе с кириллицей/латиницей в одном тексте.
+    Предупреждение: кириллица и латиница внутри одного слова (гомоглифы).
+
+    Args:
+        question: элемент ``<question>`` (все ``<text>`` внутри него);
+        warnings: накопитель некритичных замечаний.
+
+    Raises:
+        QuizXmlError: при смешении CJK с кириллицей/латиницей.
+    """
+    label = _question_label(question)
+    for text_element in question.iter("text"):
+        plain = _plain_text(text_element)
+        if not plain:
+            continue
+        if _CJK_PATTERN.search(plain) and (
+            _CYRILLIC_PATTERN.search(plain) or _LATIN_PATTERN.search(plain)
+        ):
+            raise QuizXmlError(
+                f"Вопрос '{label}': в тексте смешаны иероглифы (CJK) с кириллицей/латиницей: "
+                f"'{plain[:80]}'. Тексты вопроса, ответов и feedback должны быть на одном языке."
+            )
+        mixed_tokens = [
+            token
+            for token in _TOKEN_PATTERN.findall(plain)
+            if _CYRILLIC_PATTERN.search(token) and _LATIN_PATTERN.search(token)
+        ]
+        if mixed_tokens:
+            warnings.append(
+                f"вопрос '{label}': кириллица и латиница внутри слова: {mixed_tokens[:3]}"
+            )
+

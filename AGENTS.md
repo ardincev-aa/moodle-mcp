@@ -19,7 +19,7 @@
 
 ## Правила разработки Python MCP-сервера
 - Используй класс `MCPServer` из официального SDK `mcp` (в mcp 2.x `FastMCP` переименован): точный путь импорта — `from mcp.server.mcpserver import MCPServer`. Серверная часть живёт в `src/moodle_mcp/server.py`.
-- Все параметры конфигурации (`MOODLE_URL`, `MOODLE_TOKEN`, `LMSTUDIO_URL`, `LMSTUDIO_MODEL`) задаются через класс `Settings` (pydantic `BaseSettings`, `mcp-server/src/moodle_mcp/moodle_client.py`) из `.env`/окружения; не хардкодь токены в коде. В конфиге MCP-клиента передавай те же имена переменных.
+- Все параметры конфигурации (`MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`) задаются через класс `Settings` (pydantic `BaseSettings`, `mcp-server/src/moodle_mcp/moodle_client.py`) из `.env`/окружения; не хардкодь токены в коде. Внешняя LLM сервером не вызывается — вопросы присылает агент-клиент. В конфиге MCP-клиента передавай те же имена переменных.
 - Валидируй входной XML перед отправкой в Moodle (проверка корневого тега `<quiz>` и корректности синтаксиса через `xml.etree.ElementTree`).
 
 ## Чтение материалов курса (шаги 8–10)

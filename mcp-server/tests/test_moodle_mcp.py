@@ -1,6 +1,6 @@
 """Тесты MCP-сервера (шаги 7, 9): логика без сети, через ``httpx.MockTransport``.
 
-Реальные LM Studio и Moodle не нужны: транспорт подменяется в чистых impl-функциях.
+Реальные Moodle и внешняя LLM не нужны: транспорт подменяется в чистых impl-функциях.
 
 @package mcp-server
 """
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 from pathlib import Path
 from urllib.parse import parse_qsl
 
@@ -32,8 +31,8 @@ from moodle_mcp.moodle_client import (
     MoodleConfigError,
     Settings,
 )
+from moodle_mcp.quiz_builder import MAX_QUESTIONS_PER_REQUEST, QuizQuestionSpec
 from moodle_mcp.server import (
-    MAX_QUESTIONS_PER_REQUEST,
     _build_or_update_course_impl,
     _create_quiz_impl,
     _delete_empty_sections_impl,
@@ -72,30 +71,8 @@ def make_settings(**overrides: str) -> Settings:
         "moodle_url": "http://moodle.test",
         "moodle_token": "test-token",
         "moodle_service": "mcp",
-        "lmstudio_url": "http://llm.test/v1",
-        "lmstudio_model": "local-test-model",
     }
     return Settings(**{**base, **overrides})
-
-
-def llm_transport(content: str) -> httpx.MockTransport:
-    """MockTransport с ответом LM Studio в формате OpenAI chat.completion."""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        payload = json.loads(request.content)
-        assert request.url.path == "/v1/chat/completions"
-        return httpx.Response(200, json={
-            "id": "cmpl-test",
-            "object": "chat.completion",
-            "model": payload.get("model", ""),
-            "choices": [{
-                "index": 0,
-                "message": {"role": "assistant", "content": content},
-                "finish_reason": "stop",
-            }],
-        })
-
-    return httpx.MockTransport(handler)
 
 
 def moodle_transport(json_body: dict[str, object]) -> httpx.MockTransport:
@@ -155,85 +132,234 @@ def test_validate_category_only_document_is_invalid() -> None:
     assert "вопрос" in result["error"].lower() or "<quiz>" not in str(result.get("types", ""))
 
 
-# === generate_quiz_xml ========================================================
+# === validate_quiz_xml: семантика (Issue #17) =================================
 
-def test_generate_success_strips_markdown_fences() -> None:
-    """Модель обёрнула XML в ```xml ... ``` — экстрактор должен это почистить."""
-    content = f"Вот ваш квиз:\n```xml\n{VALID_XML}\n```\nНадеюсь, поможет!"
-    result = _generate_quiz_xml_impl(
-        make_settings(), "Секунды в минуте", num_questions=1,
-        question_type="multichoice", llm_transport=llm_transport(content),
-    )
-    assert result["success"] is True
-    assert result["question_count"] == 1
-    assert "<quiz>" in result["xmlcontent"]
+# Контрольный дефект #17: feedback «Неверно...» стоит у правильного варианта.
+INVERTED_FEEDBACK_XML = (
+    '<quiz><question type="truefalse"><name><text>Видимость курса</text></name>'
+    '<questiontext format="html"><text><![CDATA[<p>Новый курс виден сразу.</p>]]></text>'
+    '</questiontext>'
+    '<answer fraction="0" format="html"><text>true</text>'
+    '<feedback format="html"><text></text></feedback></answer>'
+    '<answer fraction="100" format="html"><text>false</text>'
+    '<feedback format="html"><text><![CDATA[<p>Неверно. Курс скрыт до настройки.</p>]]></text>'
+    '</feedback></answer></question></quiz>'
+)
+
+CONSISTENT_FEEDBACK_XML = (
+    '<quiz><question type="truefalse"><name><text>Видимость курса</text></name>'
+    '<questiontext format="html"><text><![CDATA[<p>Новый курс виден сразу.</p>]]></text>'
+    '</questiontext>'
+    '<answer fraction="0" format="html"><text>true</text>'
+    '<feedback format="html"><text>Неверно. Курс скрыт.</text></feedback></answer>'
+    '<answer fraction="100" format="html"><text>false</text>'
+    '<feedback format="html"><text>Верно. Курс скрыт.</text></feedback></answer>'
+    '</question></quiz>'
+)
+
+CJK_INJECTION_XML = (
+    '<quiz><question type="multichoice"><name><text>Ресурсы</text></name>'
+    '<questiontext format="html"><text><![CDATA[Выберите верный вариант.]]></text></questiontext>'
+    '<answer fraction="100" format="html">'
+    '<text><![CDATA[Ресурсы 只提供 просмотр.]]></text></answer>'
+    '<answer fraction="0" format="html"><text><![CDATA[Ресурсы оцениваются.]]></text></answer>'
+    '</question></quiz>'
+)
 
 
-def test_generate_truefalse_example_accepted() -> None:
-    tf_xml = (
+def test_validate_truefalse_accepts_consistent_feedback() -> None:
+    result = tool_validate_quiz_xml(CONSISTENT_FEEDBACK_XML)
+    assert result["valid"] is True
+    assert "warnings" not in result
+
+
+def test_validate_truefalse_rejects_inverted_feedback() -> None:
+    """Дефект #17: fraction=100 с подписью «Неверно» — жёсткая ошибка."""
+    result = tool_validate_quiz_xml(INVERTED_FEEDBACK_XML)
+    assert result["valid"] is False
+    assert "feedback" in result["error"]
+
+
+def test_validate_truefalse_rejects_feedback_only_on_wrong_answer() -> None:
+    xml = (
         '<quiz><question type="truefalse"><name><text>TF</text></name>'
-        '<questiontext format="html"><text><![CDATA[Утверждение]]></text></questiontext>'
-        '<defaultgrade>1.0000000</defaultgrade>'
+        '<questiontext format="html"><text>Утверждение</text></questiontext>'
+        '<answer fraction="100" format="html"><text>true</text></answer>'
+        '<answer fraction="0" format="html"><text>false</text>'
+        '<feedback format="html"><text>Неверно. Это не так.</text></feedback></answer>'
+        '</question></quiz>'
+    )
+    result = tool_validate_quiz_xml(xml)
+    assert result["valid"] is False
+    assert "перепутаны" in result["error"]
+
+
+def test_validate_truefalse_warns_on_empty_feedback() -> None:
+    """Пустой feedback у обоих вариантов — не блокер, но предупреждение агенту."""
+    xml = (
+        '<quiz><question type="truefalse"><name><text>TF</text></name>'
+        '<questiontext format="html"><text>Утверждение</text></questiontext>'
+        '<answer fraction="100" format="html"><text>true</text></answer>'
+        '<answer fraction="0" format="html"><text>false</text></answer>'
+        '</question></quiz>'
+    )
+    result = tool_validate_quiz_xml(xml)
+    assert result["valid"] is True
+    assert any("пустой feedback" in warning for warning in result["warnings"])
+
+
+def test_validate_truefalse_requires_fraction_pair() -> None:
+    xml = (
+        '<quiz><question type="truefalse"><name><text>TF</text></name>'
+        '<questiontext format="html"><text>Утверждение</text></questiontext>'
         '<answer fraction="100" format="html"><text>true</text></answer>'
         '</question></quiz>'
     )
+    result = tool_validate_quiz_xml(xml)
+    assert result["valid"] is False
+    assert "fraction" in result["error"]
+
+
+def test_validate_rejects_cjk_mixed_with_cyrillic() -> None:
+    """Иероглиф внутри русского текста — ошибка (языковая проверка)."""
+    result = tool_validate_quiz_xml(CJK_INJECTION_XML)
+    assert result["valid"] is False
+    assert "иероглифы" in result["error"]
+
+
+# === generate_quiz_xml: детерминированная сборка ==============================
+
+def test_generate_multichoice_from_agent_spec() -> None:
+    """Сборка без LLM: fraction=100 достаётся единственному correct-варианту."""
     result = _generate_quiz_xml_impl(
-        make_settings(), "Логика", num_questions=2, question_type="truefalse",
-        llm_transport=llm_transport(tf_xml),
+        [
+            {
+                "questiontext": "Сколько секунд в минуте?",
+                "answers": [{"text": "30"}, {"text": "60", "correct": True}, {"text": "90"}],
+            }
+        ]
     )
     assert result["success"] is True
+    assert result["question_count"] == 1
+    assert result["types"] == {"multichoice": 1}
+    xml = result["xmlcontent"]
+    correct_block = xml.split('fraction="100"', 1)[1].split("</answer>", 1)[0]
+    assert "<![CDATA[60]]>" in correct_block
+    assert "Верно." in correct_block
+    assert tool_validate_quiz_xml(xml)["valid"] is True
 
 
-def test_generate_unknown_question_type() -> None:
-    result = _generate_quiz_xml_impl(make_settings(), "Тема", question_type="essay")
-    assert result["success"] is False
-    assert "Неизвестный тип вопроса" in result["error"]
-    assert "multichoice" in result["error"]
-
-
-def test_generate_num_questions_out_of_range() -> None:
-    for bad in (0, MAX_QUESTIONS_PER_REQUEST + 1):
-        result = _generate_quiz_xml_impl(make_settings(), "Тема", num_questions=bad)
-        assert result["success"] is False
-        assert "num_questions" in result["error"].lower() or "количество" in result["error"].lower()
-
-
-def test_generate_missing_model_config() -> None:
-    """Пустой LMSTUDIO_MODEL — понятная ошибка конфигурации, исключений нет."""
+def test_generate_truefalse_ties_feedback_to_correct_variant() -> None:
+    """Дефект #17 невозможен структурно: «Верно» всегда у fraction=100."""
     result = _generate_quiz_xml_impl(
-        make_settings(lmstudio_model=""), "Тема", llm_transport=llm_transport(VALID_XML),
+        [
+            QuizQuestionSpec(
+                type="truefalse",
+                questiontext="Новый курс Moodle виден всем сразу после создания.",
+                truefalse_answer=False,
+                correct_feedback="Верно. По умолчанию курс скрыт.",
+                incorrect_feedback="Неверно. Курс скрыт до настройки видимости.",
+            )
+        ]
+    )
+    assert result["success"] is True
+    xml = result["xmlcontent"]
+    correct_block = xml.split('fraction="100"', 1)[1].split("</answer>", 1)[0]
+    assert "<text>false</text>" in correct_block
+    assert "Верно. По умолчанию" in correct_block
+    wrong_block = xml.split('fraction="0"', 1)[1].split("</answer>", 1)[0]
+    assert "<text>true</text>" in wrong_block
+    assert "Неверно. Курс скрыт" in wrong_block
+    assert tool_validate_quiz_xml(xml)["valid"] is True
+
+
+def test_generate_truefalse_true_answer() -> None:
+    """truefalse_answer=True: fraction=100 у варианта «true»."""
+    result = _generate_quiz_xml_impl(
+        [
+            {
+                "type": "truefalse",
+                "questiontext": "Земля вращается вокруг Солнца.",
+                "truefalse_answer": True,
+            }
+        ]
+    )
+    assert result["success"] is True
+    correct_block = result["xmlcontent"].split('fraction="100"', 1)[1].split("</answer>", 1)[0]
+    assert "<text>true</text>" in correct_block
+    assert "Верно." in correct_block
+
+
+def test_generate_rejects_empty_question_list() -> None:
+    result = _generate_quiz_xml_impl([])
+    assert result["success"] is False
+    assert "хотя бы один вопрос" in result["error"]
+
+
+def test_generate_rejects_too_many_questions() -> None:
+    question = {"type": "truefalse", "questiontext": "Утверждение.", "truefalse_answer": True}
+    result = _generate_quiz_xml_impl([question] * (MAX_QUESTIONS_PER_REQUEST + 1))
+    assert result["success"] is False
+    assert "слишком много вопросов" in result["error"]
+
+
+def test_generate_rejects_two_correct_answers() -> None:
+    result = _generate_quiz_xml_impl(
+        [
+            {
+                "questiontext": "Выберите вариант.",
+                "answers": [{"text": "A", "correct": True}, {"text": "B", "correct": True}],
+            }
+        ]
     )
     assert result["success"] is False
-    assert "LMSTUDIO_MODEL" in result["error"]
+    assert "ровно один вариант" in result["error"]
 
 
-def test_generate_llm_http_error() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(503, json={"error": "model not loaded"})
+def test_generate_rejects_truefalse_without_answer() -> None:
+    result = _generate_quiz_xml_impl([{"type": "truefalse", "questiontext": "Утверждение."}])
+    assert result["success"] is False
+    assert "truefalse_answer" in result["error"]
 
+
+def test_generate_rejects_unknown_field() -> None:
+    """extra=forbid: опечатка в имени поля не должна молча игнорироваться."""
     result = _generate_quiz_xml_impl(
-        make_settings(), "Тема", llm_transport=httpx.MockTransport(handler),
+        [{"questiontext": "Текст.", "truefalse_answer": True, "answer": "да"}]
     )
     assert result["success"] is False
-    assert "HTTP 503" in result["error"]
+    assert "Некорректное описание вопросов" in result["error"]
 
 
-def test_generate_llm_returns_junk_without_quiz() -> None:
-    """LLM ответил текстом без <quiz> — controlled-ошибка валидации."""
+def test_generate_validator_blocks_cjk_text() -> None:
+    """Собранный XML проверяется валидатором: иероглифы в русском тексте блокируются."""
     result = _generate_quiz_xml_impl(
-        make_settings(), "Тема", llm_transport=llm_transport("Извините, не могу этого сделать."),
-    )
-    assert result["success"] is False
-    assert "<quiz>" in result["error"]
-
-
-def test_generate_llm_returns_invalid_quiz() -> None:
-    """<quiz> есть, но без вопросов — валидация не пропускает."""
-    result = _generate_quiz_xml_impl(
-        make_settings(), "Тема", llm_transport=llm_transport("<quiz></quiz>"),
+        [
+            {
+                "questiontext": "Выберите верный вариант.",
+                "answers": [
+                    {"text": "Ресурсы 只提供 просмотр.", "correct": True},
+                    {"text": "Ресурсы оцениваются."},
+                ],
+            }
+        ]
     )
     assert result["success"] is False
     assert "не прошёл валидацию" in result["error"]
+
+
+def test_generate_tool_schema_uses_structured_questions() -> None:
+    """Схема тула отражает контракт: список вопросов вместо темы для LLM."""
+    result = asyncio.run(mcp.list_tools())
+    tools = result if isinstance(result, list) else getattr(result, "tools", [])
+    tool = next(t for t in tools if t.name == "generate_quiz_xml")
+    properties = _input_schema(tool)["properties"]
+    assert isinstance(properties, dict)
+    assert properties["questions"] == {
+        "items": {"$ref": "#/$defs/QuizQuestionSpec"},
+        "type": "array",
+        "title": "Questions",
+    }
 
 
 # === import_quiz_xml ==========================================================

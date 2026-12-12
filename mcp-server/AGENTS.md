@@ -5,7 +5,7 @@
 - **Корневая директория веб-сервера Moodle:** `./moodle-code/public` (внутри контейнера `moodle` смонтировано в `/var/www/moodle`, веб-корень `/var/www/html` -> `/var/www/moodle/public`).
 - **Локальный PHP-плагин:** `./moodle-code/public/local/mcp`.
 - **Python MCP-сервер:** `./mcp-server` (стек: Python 3.11+, `uv`, `mcp[cli]` ≥ 2.3 (`MCPServer`; в mcp 2.x `FastMCP` переименован), `httpx`, `pydantic-settings`, `ruff`, `pytest`).
-- **LLM:** Локальная модель через LM Studio (OpenAI-compatible API). Читай файлы точечно, не загружай весь код ядра Moodle в контекст.
+- **LLM:** сервер **не вызывает** внешнюю LLM — содержание вопросов присылает агент-клиент, а сервер собирает XML (`quiz_builder.py`) и валидирует его. Читай файлы точечно, не загружай весь код ядра Moodle в контекст.
 
 ## Правила разработки PHP-плагина (Moodle 5.1+)
 - Все PHP-файлы плагина должны начинаться с `<?php` и содержать `defined('MOODLE_INTERNAL') || die();` (кроме `version.php`).
@@ -24,7 +24,7 @@
 - Управление зависимостями и запуск: строго через `uv`.
 - Строгая типизация Python 3.11+ (`list[str]`, `X | None`), никаких `Any`, не подавлять ошибки через голый `try/except`. Для структурированных результатов инструментов использовать `TypedDict` (`ToolFailure`, `QuizXmlResult`, `ImportResult`) и `dict[str, object]`.
 - Используй `MCPServer` из официального SDK `mcp` (в mcp 2.x класс `FastMCP` переименован в `MCPServer`, импорт: `from mcp.server.mcpserver import MCPServer`).
-- Конфигурацию (`MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`, `LMSTUDIO_URL`, `LMSTUDIO_MODEL`) бери через `pydantic-settings` из переменных окружения / `.env`, не хардкодь секреты.
+- Конфигурацию (`MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`) бери через `pydantic-settings` из переменных окружения / `.env`, не хардкодь секреты.
 - Валидируй входной XML через `xml.etree.ElementTree` (проверка синтаксиса, корневого тега `<quiz>` и наличия вопросов) до отправки в Moodle.
 - В тестах `pytest` используй `httpx.MockTransport`, передавая `transport` в конструктор `httpx.Client(transport=...)`, без реальных сетевых запросов.
 - Проверка кода и тесты:
