@@ -109,7 +109,7 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 6:** Клиент `upload_draft_file()` + `draftitemid`/`display` в `populate_course`.
+- [x] **Шаг 6:** Клиент `upload_draft_file()` + `draftitemid`/`display` в `populate_course`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (704 строки; несколько точечных инсерций)
   - **Точка правки:** константа `WS_FUNCTION_UPLOAD_DRAFT_FILE` (рядом с `WS_FUNCTION_POPULATE_COURSE`, строки 24–28); TypedDict `UploadDraftFileResult` (после `PopulateCourseResult`, строка 217); метод `upload_draft_file()` (после `populate_course`, строка 528); в `populate_course()` — цикл модулей.
@@ -120,7 +120,7 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 7:** Интеграция resource-загрузки + инструмент `upload_course_resource` в `server.py`.
+- [x] **Шаг 7:** Интеграция resource-загрузки + инструмент `upload_course_resource` в `server.py`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1118 строк; структурная вставка)
   - **Точка правки:** импорт `ResourceModule` из `course_schema` и `UploadDraftFileResult` из `moodle_client`; `_build_or_update_course_impl()` (строка 728) — после генерации `sections_payload`; новая `_upload_course_resource_impl()` после `_delete_empty_sections_impl()` (строка 689); MCP-инструмент `upload_course_resource` после `cleanup_empty_sections` (строка 1030); docstring `build_or_update_course` (строка 1044).
@@ -135,7 +135,7 @@ warning-коды — alphanumeric (без `_`); в режиме `replace` фай
   - **Зависимости:** шаги 5, 6
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 8:** Тесты Python.
+- [x] **Шаг 8:** Тесты Python.
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (1609 строк; append-only)
   - **Точка правки:** импорты `ResourceModule`, `_upload_course_resource_impl`, `upload_course_resource`, `UploadDraftFileResult`; тесты — новыми секциями в конце файла; обновить тест реестра инструментов.

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from pathlib import Path
 from urllib.parse import parse_qsl
@@ -20,7 +21,9 @@ from moodle_mcp.course_schema import (
     BookChapterSchema,
     CourseSchema,
     QuizModule,
+    ResourceModule,
     markdown_to_html,
+    section_to_payload,
 )
 from moodle_mcp.moodle_client import (
     DeleteEmptySectionsResult,
@@ -40,6 +43,7 @@ from moodle_mcp.server import (
     _import_quiz_xml_impl,
     _list_course_materials_impl,
     _resolve_course_id,
+    _upload_course_resource_impl,
     build_or_update_course,
     cleanup_empty_sections,
     find_courses,
@@ -1082,7 +1086,7 @@ def test_build_or_update_course_mixed_quiz_sources() -> None:
 
 # === Регистрация инструментов ==================================================
 
-def test_server_registers_nine_tools() -> None:
+def test_server_registers_ten_tools() -> None:
 
     result = asyncio.run(mcp.list_tools())
     # Разные версии SDK возвращают то list, то ListToolsResult — поддержим оба.
@@ -1097,6 +1101,7 @@ def test_server_registers_nine_tools() -> None:
         "get_course_materials",
         "import_quiz_xml",
         "list_course_materials",
+        "upload_course_resource",
         "validate_quiz_xml",
     ]
 
@@ -1606,4 +1611,195 @@ def test_course_schema_remove_empty_sections_default_false() -> None:
         "sections": [{"sectionnum": 0}],
     })
     assert explicit_schema.remove_empty_sections is True
+
+
+# === Ресурсы: ResourceModule + upload_draft_file + upload_course_resource ======
+
+def test_resource_module_in_schema() -> None:
+    """CourseSchema принимает resource-модуль; payload отдаёт modname/draftitemid/display."""
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"modules": [
+            {"type": "resource", "name": "F", "file_path": "/tmp/x.txt", "display": 4},
+        ]}],
+    })
+    module = schema.sections[0].modules[0]
+    assert isinstance(module, ResourceModule)
+    assert module.file_path == "/tmp/x.txt"
+    assert module.display == 4
+
+    payload = section_to_payload(schema.sections[0])
+    resource = payload["modules"][0]
+    assert resource["modname"] == "resource"
+    assert resource["name"] == "F"
+    assert resource["draftitemid"] == 0  # подставляется сервером после upload_draft_file
+    assert resource["display"] == 4
+
+
+def test_upload_draft_file_client() -> None:
+    """upload_draft_file шлёт форму WS и парсит ответ в UploadDraftFileResult."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        captured.update(form)
+        return httpx.Response(200, json={
+            "success": True, "draftitemid": 77, "filename": "x.txt",
+            "filesize": 5, "warnings": [],
+        })
+
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.upload_draft_file("x.txt", b"hello")
+
+    assert result["success"] is True
+    assert result["draftitemid"] == 77
+    assert result["filename"] == "x.txt"
+    assert result["filesize"] == 5
+    assert captured["wsfunction"] == "local_mcp_upload_draft_file"
+    assert captured["filename"] == "x.txt"
+    assert captured["contentbase64"] == base64.b64encode(b"hello").decode("ascii")
+    assert captured["draftitemid"] == "0"
+
+
+def test_upload_draft_file_too_large() -> None:
+    """Файл > 15 МБ отклоняется до сетевого вызова."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client, pytest.raises(MoodleApiError, match="больше 15 МБ"):
+        client.upload_draft_file("big.bin", b"A" * (15 * 1024 * 1024 + 1))
+
+    assert calls == []
+
+
+def test_upload_course_resource_tool_registered() -> None:
+    """Инструмент upload_course_resource зарегистрирован с нужными параметрами."""
+    result = asyncio.run(mcp.list_tools())
+    tools = result if isinstance(result, list) else getattr(result, "tools", [])
+    tool = next(t for t in tools if t.name == "upload_course_resource")
+    schema = _input_schema(tool)
+    props = schema["properties"]
+    assert "course_id" in props
+    assert "section" in props
+    assert "name" in props
+    assert "file_path" in props
+    assert "intro" in props
+    assert "display" in props
+
+
+def test_upload_course_resource_success(tmp_path: Path) -> None:
+    """Временный файл → upload_draft_file → populate_course(mode=append) с draftitemid."""
+    file_path = tmp_path / "notes.txt"
+    file_path.write_bytes(b"content")
+    functions: list[str] = []
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form["wsfunction"]
+        functions.append(function)
+        if function == "local_mcp_upload_draft_file":
+            assert form["filename"] == "notes.txt"
+            assert form["contentbase64"] == base64.b64encode(b"content").decode("ascii")
+            return httpx.Response(200, json={
+                "success": True, "draftitemid": 42, "filename": "notes.txt",
+                "filesize": 7, "warnings": [],
+            })
+        assert function == "local_mcp_populate_course"
+        captured.update(form)
+        return httpx.Response(200, json={
+            "success": True, "courseid": 15, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [{"modname": "resource", "name": "Notes", "action": "created", "cmid": 99}],
+            "warnings": [],
+        })
+
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 2, "Notes", str(file_path),
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["modules"][0]["cmid"] == 99
+    assert functions == ["local_mcp_upload_draft_file", "local_mcp_populate_course"]
+    assert captured["mode"] == "append"
+    assert captured["sections[0][sectionnum]"] == "2"
+    assert captured["sections[0][modules][0][modname]"] == "resource"
+    assert captured["sections[0][modules][0][draftitemid]"] == "42"
+
+
+def test_upload_course_resource_missing_file(tmp_path: Path) -> None:
+    """Несуществующий file_path → ToolFailure без сетевых вызовов."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 1, "Notes", str(tmp_path / "missing.txt"),
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "не найден" in result["error"]
+    assert calls == []
+
+
+def test_build_or_update_course_resource_uploads_file(tmp_path: Path) -> None:
+    """Схема с ResourceModule: файл грузится в draft до populate_course, id подставляется."""
+    file_path = tmp_path / "doc.txt"
+    file_path.write_bytes(b"doc")
+    functions: list[str] = []
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form["wsfunction"]
+        functions.append(function)
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": True, "warnings": [],
+            })
+        if function == "local_mcp_upload_draft_file":
+            assert form["filename"] == "doc.txt"
+            return httpx.Response(200, json={
+                "success": True, "draftitemid": 42, "filename": "doc.txt",
+                "filesize": 3, "warnings": [],
+            })
+        assert function == "local_mcp_populate_course"
+        captured.update(form)
+        return httpx.Response(200, json={
+            "success": True, "courseid": 15, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [{"modname": "resource", "name": "Doc", "action": "created", "cmid": 99}],
+            "warnings": [],
+        })
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "sections": [{"modules": [
+            {"type": "resource", "name": "Doc", "file_path": str(file_path)},
+        ]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["modulescreated"] == 1
+    upload_idx = functions.index("local_mcp_upload_draft_file")
+    populate_idx = functions.index("local_mcp_populate_course")
+    assert upload_idx < populate_idx
+    assert captured["sections[0][modules][0][draftitemid]"] == "42"
 
