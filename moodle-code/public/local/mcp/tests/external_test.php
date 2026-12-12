@@ -2884,4 +2884,57 @@ XML;
         }
         $this->assertSame(1, $matches, 'Exactly one section must carry the name "Module One".');
     }
+
+    /**
+     * Issue #19: a repeat import whose category name differs only in case must
+     * reuse the existing question category instead of creating a duplicate.
+     */
+    public function test_import_xml_category_reuse_case_insensitive(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $xml = $this->get_sample_xml();
+
+        // 1. First import creates the category and both questions.
+        $first = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute((int) $course->id, $xml, 'E2E MySQL Import Case')
+        );
+        $this->assertTrue($first['success']);
+        $this->assertSame(2, $first['imported']);
+        $this->assertSame(0, $first['skipped']);
+        $firstcategoryid = (int) $first['categoryid'];
+        $firstids = array_map('intval', (array) $first['questionids']);
+        sort($firstids);
+
+        // 2. Repeat import with the same name in a different case must reuse the category.
+        $second = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute((int) $course->id, $xml, 'e2e mysql import case')
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(0, $second['imported']);
+        $this->assertSame(2, $second['skipped']);
+        $this->assertSame($firstcategoryid, (int) $second['categoryid'],
+            'A case-variant category name must resolve to the existing category.');
+        $secondids = array_map('intval', (array) $second['questionids']);
+        sort($secondids);
+        $this->assertSame($firstids, $secondids,
+            'A fully duplicated import must return the ids of the already stored questions.');
+
+        // 3. Exactly one category carries the name in the bank context, regardless of case.
+        $cm = \core_question\local\bank\question_bank_helper::get_default_open_instance_system_type($course, true);
+        $this->assertNotNull($cm, 'The question bank module must exist after the first import.');
+        $contextid = \context_module::instance($cm->id)->id;
+        $topid = (int) question_get_top_category($contextid, true)->id;
+        $matches = 0;
+        foreach ($DB->get_records('question_categories', ['contextid' => $contextid, 'parent' => $topid]) as $candidate) {
+            if (mb_strtolower(trim((string) $candidate->name)) === 'e2e mysql import case') {
+                $matches++;
+            }
+        }
+        $this->assertSame(1, $matches, 'Exactly one category must carry the name regardless of case.');
+    }
 }

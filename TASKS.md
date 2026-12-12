@@ -41,7 +41,7 @@
 
 ## Тесты (append-only в `external_test.php`, 2887 строк; `/split-file` не применяется)
 
-- [ ] **Шаг 3:** PHPUnit — переиспользование категории вопросов при разном регистре.
+- [x] **Шаг 3:** PHPUnit — переиспользование категории вопросов при разном регистре.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (2887 строк)
   - **Точка правки:** новый метод `test_import_xml_category_reuse_case_insensitive()` перед финальной `}` класса.
