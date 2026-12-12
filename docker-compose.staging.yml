@@ -1,0 +1,39 @@
+services:
+  moodle-staging:
+    build:
+      context: ./moodle-code
+      dockerfile: Dockerfile
+    ports:
+      - "8081:80"
+    volumes:
+      - ./moodle-code:/var/www/moodle
+      - ./staging/config.php:/var/www/moodle/config.php:ro
+      - ./staging/php-prod.ini:/usr/local/etc/php/conf.d/99-prod.ini:ro
+      - moodledata_staging:/var/www/moodledata
+    command: bash -c "rm -rf /var/www/html && ln -s /var/www/moodle/public /var/www/html && apache2-foreground"
+    depends_on:
+      db-staging:
+        condition: service_healthy
+
+  db-staging:
+    image: mysql:8.4
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --sql-mode=STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION,ONLY_FULL_GROUP_BY
+    environment:
+      MYSQL_DATABASE: moodle
+      MYSQL_USER: moodle
+      MYSQL_PASSWORD: moodle
+      MYSQL_ROOT_PASSWORD: root
+    volumes:
+      - mysqldata_staging:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "moodle", "-pmoodle"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  moodledata_staging:
+  mysqldata_staging:

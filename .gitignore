@@ -18,3 +18,5 @@ scripts/
 
 # Локальная рабочая память сессий (шаблон — NOTES.md.example)
 NOTES.md
+
+staging/config.php
