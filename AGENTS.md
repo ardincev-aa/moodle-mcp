@@ -5,6 +5,7 @@
 - **Корневая директория веб-сервера Moodle:** `./moodle-code/public` (внутри контейнера `moodle` смонтировано в `/var/www/moodle`, веб-корень `/var/www/html` -> `/var/www/moodle/public`).
 - **Локальный PHP-плагин:** `./moodle-code/public/local/mcp`.
 - **Python MCP-сервер:** `./mcp-server` (стек: Python 3.11+, `mcp[cli]` ≥ 2.3 — класс `MCPServer` (в mcp 2.x `FastMCP` переименован), `httpx`).
+- **Локальный RAG-индекс ядра Moodle:** `./.tools/moodle-rag` (tree-sitter-php + LanceDB + fastembed на CPU) — отдельный MCP-сервер `moodle-rag` с инструментом `search_moodle_core(query, limit=4)`. Индексирует сигнатуры/PHPDoc методов и функций ядра Moodle 5.1.10 (сейчас ~621 чанк). Пересборка индекса: `cd .tools/moodle-rag && uv run python indexer.py` (после расширения `TARGET_PATHS`).
 - **LLM:** MCP-сервер — детерминированный адаптер и **не вызывает внешнюю LLM** (контент вопросов формирует агент-клиент). Локальная модель через LM Studio (OpenAI-compatible API) используется **только как IDE-агент разработчика** (Cline). Учитывай ограниченный контекст локальных моделей: читай файлы точечно, не загружай весь код ядра Moodle в контекст.
 
 ## Правила разработки PHP-плагина (Moodle 5.1+)
@@ -51,4 +52,5 @@
 - **Локальные модели (`qwen4-35b-a3b@iq2_s` — основная, `gemma-4-26b-a4b-qat` — резервная):** выполняют атомарные шаги `local` (1–2 файла ≤ 250 строк, фрагмент ≤ 150 строк), `/review-diff` и простые багфиксы. Reasoning оставляется включённым — расход токенов на `<think>` покрывается **Max Output Tokens ≥ 16384**.
 - **Облачные модели (`deepseek-reasoner` / `deepseek-chat`):** выполняют планирование (`/plan-tasks`), декомпозицию крупных файлов (`/split-file`), полный аудит (`/full-review`) и шаги `[CLOUD]` (> 400 строк или структурная правка). Лимиты чтения локальных моделей к облаку не применяются (см. `.clinerules/db-and-workflow.md` §7).
 - **Окружение:** LM Studio Context = `65536` (Batch `512/512`, Context Checkpoints `0`, KV Cache `Q8_0`, Flash Attention `ON`); Cline Context Window = `60000`, `Max Output Tokens = 16384`, `Checkpoints = ON`; MCP `github-tracker` отключается на время кодовых воркфлоу (включается только в облачных сессиях `/plan-tasks`, `/full-review` и в сессиях работы с бэклогом).
+- **Доступ к ядру Moodle:** локальная модель (`qwen4-35b-a3b`) **не читает** `moodle-code/public/**` напрямую (кроме `local/mcp/**`) — сигнатуры ядра берёт только через `search_moodle_core`. Облачные модели при планировании могут читать ядро точечно, но предпочтительно тоже через `search_moodle_core`.
 - **Структурная целостность:** список методов до/после правки сверяй скриптом `.clinerules/tools/list_methods.py` (см. `.clinerules/db-and-workflow.md` §13).
