@@ -40,7 +40,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
-- [ ] **Шаг 3:** #34 — применение `$maxgrade` в `create_quiz::update_quiz()`.
+- [x] **Шаг 3:** #34 — применение `$maxgrade` в `create_quiz::update_quiz()`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/create_quiz.php` (565 строк; точечный багфикс одного метода — допустимо локально через `replace_in_file`)
   - **Точка правки:** `create_quiz::update_quiz()`, строки 452–459 (блок пересчёта оценки после `update_moduleinfo()`).

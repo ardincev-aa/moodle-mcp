@@ -318,7 +318,7 @@ class create_quiz extends external_api {
      * @param string $name New quiz title.
      * @param string $intro Optional description text.
      * @param array<int,int> $questionids Question ids to attach after rebuilding the slots.
-     * @param float $maxgrade Maximum activity grade (kept for API symmetry; sumgrades are recomputed).
+     * @param float $maxgrade Maximum activity grade; defaults to 10.0 (the Python schema always serializes a concrete value).
      * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
      * @return array {success, quizid, cmid, warnings}
      * @throws \required_capability_exception When the caller cannot edit activities or manage this quiz.
@@ -451,6 +451,9 @@ class create_quiz extends external_api {
 
             // Recompute sumgrades with the modern API, then refresh the activity grade item to match.
             \mod_quiz\quiz_settings::create((int) $quiz->id)->get_grade_calculator()->recompute_quiz_sumgrades();
+            // Apply the requested maximum grade; update_quiz_maximum_grade() no-ops when unchanged.
+            \mod_quiz\quiz_settings::create((int) $quiz->id)->get_grade_calculator()
+                ->update_quiz_maximum_grade(max(0.0, (float) $maxgrade));
             $quiz = $DB->get_record('quiz', ['id' => (int) $quiz->id]);
             if ($quiz !== false) {
                 // quiz_grade_item_update() reads the activity grade from the freshly loaded record.
