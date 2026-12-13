@@ -276,17 +276,38 @@ class populate_course extends external_api {
     }
 
     /**
+     * Build the matching key of a label module from its text content.
+     *
+     * A label carries its whole text in the intro column and its cm_info->name is not stable, so
+     * replace mode matches labels by a normalised content hash instead of the module name. Tags and
+     * whitespace are stripped before hashing, so re-formatting the markup without changing the text
+     * still resolves to the same module (and keeps its cmid).
+     *
+     * @param string $content Label text (HTML).
+     * @return string First 8 hex characters of the normalised content hash.
+     */
+    protected static function label_match_key(string $content): string {
+        $normalised = mb_strtolower(preg_replace('/\s+/u', ' ', trim(strip_tags($content))) ?? '');
+        return substr(sha1(trim($normalised)), 0, 8);
+    }
+
+    /**
      * Build a FIFO index of the existing modules of one section, keyed by "modname|name".
      *
      * Duplicate names are matched in sequence order: the first schema module carrying a name
      * takes the first existing module with that name, the second takes the second, and so on.
      * The complete cm_info from get_cm() is stored because update_module() needs the full record.
      *
+     * Labels are the exception: their name is not stable, so they are keyed by the hash of the
+     * stored intro column ("label|#<hash>", see label_match_key()).
+     *
      * @param object $modinfo Fast modinfo snapshot of the course.
      * @param array $sectioncminfo Module ids of the section in sequence order.
-     * @return array Map "lowercase modname|lowercase name" => list of cm_info records.
+     * @return array Map "lowercase modname|lowercase name" (or "label|#<hash>") => list of cm_info records.
      */
     protected static function index_existing_modules(object $modinfo, array $sectioncminfo): array {
+        global $DB;
+
         $existingcmlist = [];
         foreach ((array) $sectioncminfo as $cmid) {
             try {
@@ -303,7 +324,14 @@ class populate_course extends external_api {
             if (!in_array(mb_strtolower(trim((string) $existingcm->modname)), self::SUPPORTED_MODS, true)) {
                 continue;
             }
-            $key = mb_strtolower(trim($existingcm->modname)) . '|' . mb_strtolower(trim((string) $existingcm->name));
+            // A label has no stable name: match it by the hash of the text stored in its intro
+            // column, so an unchanged label is updated in place instead of recreated every run.
+            if (mb_strtolower(trim((string) $existingcm->modname)) === 'label') {
+                $existingintro = (string) $DB->get_field('label', 'intro', ['id' => (int) $existingcm->instance]);
+                $key = 'label|#' . self::label_match_key($existingintro);
+            } else {
+                $key = mb_strtolower(trim($existingcm->modname)) . '|' . mb_strtolower(trim((string) $existingcm->name));
+            }
             $existingcmlist[$key][] = $existingcm;
         }
         return $existingcmlist;
@@ -415,7 +443,21 @@ class populate_course extends external_api {
             // Replace mode: consume the first unused existing module with the same (modname, name).
             $matchedcm = null;
             if ($mode === 'replace') {
-                $key = $modname . '|' . mb_strtolower(trim((string) ($module['name'] ?? '')));
+                if ($modname === 'label') {
+                    // Labels are matched by their effective text, because their module name is not
+                    // stable: an unchanged label keeps its cmid, while changed content produces a
+                    // different hash and falls through to creation (old label becomes a leftover).
+                    $labelcontent = trim((string) ($module['content'] ?? ''));
+                    if ($labelcontent === '') {
+                        $labelcontent = trim((string) ($module['intro'] ?? ''));
+                    }
+                    if ($labelcontent === '') {
+                        $labelcontent = trim((string) ($module['name'] ?? ''));
+                    }
+                    $key = 'label|#' . self::label_match_key($labelcontent);
+                } else {
+                    $key = $modname . '|' . mb_strtolower(trim((string) ($module['name'] ?? '')));
+                }
                 if (!empty($existingcmlist[$key])) {
                     // Deterministic positional FIFO: the first schema module with a name takes
                     // the first existing module carrying that name, the second takes the second.

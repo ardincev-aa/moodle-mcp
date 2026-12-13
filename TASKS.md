@@ -45,7 +45,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` по файлам + `python3 .clinerules/tools/list_methods.py` по обоим файлам (после = до + `$visible`)
 
-- [ ] **Шаг 3:** #25 (label) — матчить `mod_label` в `mode="replace"` по позиции в секции + хешу содержимого, сохраняя `cmid`.
+- [x] **Шаг 3:** #25 (label) — матчить `mod_label` в `mode="replace"` по позиции в секции + хешу содержимого, сохраняя `cmid`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php`
   - **Точка правки:**
