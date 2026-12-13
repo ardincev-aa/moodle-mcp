@@ -25,7 +25,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +` + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/get_course_structure.php` (после = до)
 
-- [ ] **Шаг 2:** #25 (quiz) — `populate_course(mode="replace")`: обновлять существующий quiz in-place с учётом `visible` и не обнулять слоты при пустом `questionids`.
+- [x] **Шаг 2:** #25 (quiz) — `populate_course(mode="replace")`: обновлять существующий quiz in-place с учётом `visible` и не обнулять слоты при пустом `questionids`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/create_quiz.php`, `moodle-code/public/local/mcp/classes/external/populate_course.php`
   - **Точка правки:**

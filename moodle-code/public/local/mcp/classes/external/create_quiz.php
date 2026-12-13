@@ -314,11 +314,12 @@ class create_quiz extends external_api {
      * @param string $intro Optional description text.
      * @param array<int,int> $questionids Question ids to attach after rebuilding the slots.
      * @param float $maxgrade Maximum activity grade (kept for API symmetry; sumgrades are recomputed).
+     * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
      * @return array {success, quizid, cmid, warnings}
      * @throws \required_capability_exception When the caller cannot edit activities or manage this quiz.
      */
     public static function update_quiz(int $courseid, int $cmid, string $name, string $intro = '',
-            array $questionids = [], float $maxgrade = 10.0): array {
+            array $questionids = [], float $maxgrade = 10.0, int $visible = -1): array {
         global $DB;
 
         // Authorisation first: the caller must be allowed to edit activities in this course.
@@ -363,8 +364,8 @@ class create_quiz extends external_api {
             // quiz_process_options() reads the form field name "quizpassword" and writes it back to
             // the "password" column, so map the stored column into the expected form key.
             $data->quizpassword = (string) ($data->password ?? '');
-            // Keep the current visibility of the module.
-            $data->visible = (int) $cm->visible;
+            // Apply the requested visibility when given; otherwise keep the current one.
+            $data->visible = $visible >= 0 ? max(0, min(1, $visible)) : (int) $cm->visible;
             // get_moduleinfo_data() renders grade_item.gradepass with format_float(), which is
             // locale aware ("0,00" on a Russian site). update_moduleinfo() then writes that string
             // straight back into the numeric column and PostgreSQL rejects the comma with a
@@ -386,18 +387,22 @@ class create_quiz extends external_api {
         try {
             if (!quiz_has_attempts((int) $quiz->id)) {
                 $structure = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
-                $slotnumbers = array_column($structure->get_slots(), 'slot');
-                rsort($slotnumbers);
-                foreach ($slotnumbers as $sn) {
-                    // remove_slot() mutates the in-memory structure (it shifts the remaining slots and
-                    // drops question metadata), so take a fresh snapshot for every removal instead of
-                    // reusing one and hitting stale question keys.
-                    $snapshot = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
-                    $snapshot->remove_slot((int) $sn);
+                $qids = self::sanitize_question_ids($questionids);
+                // An empty question list must not wipe an existing quiz: keep the current slots.
+                if ($qids !== []) {
+                    $slotnumbers = array_column($structure->get_slots(), 'slot');
+                    rsort($slotnumbers);
+                    foreach ($slotnumbers as $sn) {
+                        // remove_slot() mutates the in-memory structure (it shifts the remaining slots and
+                        // drops question metadata), so take a fresh snapshot for every removal instead of
+                        // reusing one and hitting stale question keys.
+                        $snapshot = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
+                        $snapshot->remove_slot((int) $sn);
+                    }
                 }
 
                 $quiz->cmid = (int) $cmid;
-                foreach (self::sanitize_question_ids($questionids) as $qid) {
+                foreach ($qids as $qid) {
                     try {
                         // Enforce per-question capability: only questions the user is allowed to use.
                         question_require_capability_on($qid, 'use');

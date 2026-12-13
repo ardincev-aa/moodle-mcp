@@ -921,7 +921,8 @@ class populate_course extends external_api {
             $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
             $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
 
-            return self::update_quiz_module($course, $cm, $name, $intro, $questionids, $maxgrade, $warnings);
+            return self::update_quiz_module($course, $cm, $name, $intro, $questionids, $maxgrade, $visible,
+                $warnings);
         }
 
         // get_cm() hands back a read-only cm_info wrapper, while update_moduleinfo() writes the
@@ -998,14 +999,15 @@ class populate_course extends external_api {
      * @param string $intro Quiz intro (HTML).
      * @param array $questionids Question ids to place into the quiz.
      * @param float $maxgrade Maximum grade of the quiz.
+     * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
      * @param array &$warnings Warning list, appended on recoverable failures.
      * @return array|false ['action' => 'updated', 'cmid' => int] on success, false on failure.
      */
     protected static function update_quiz_module(object $course, object $cm, string $name, string $intro,
-            array $questionids, float $maxgrade, array &$warnings): array|false {
+            array $questionids, float $maxgrade, int $visible, array &$warnings): array|false {
         try {
             $result = \local_mcp\external\create_quiz::update_quiz(
-                (int) $course->id, (int) $cm->id, $name, $intro, $questionids, (float) $maxgrade);
+                (int) $course->id, (int) $cm->id, $name, $intro, $questionids, (float) $maxgrade, $visible);
         } catch (\required_capability_exception $e) {
             // A capability rejection must abort the request instead of being downgraded to a
             // warning: otherwise the existing quiz silently keeps its old settings.
