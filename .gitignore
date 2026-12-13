@@ -20,3 +20,6 @@ scripts/
 NOTES.md
 
 staging/config.php
+
+# Локальный RAG
+.tools/
