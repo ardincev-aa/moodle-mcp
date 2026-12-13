@@ -63,6 +63,7 @@
 
 ## Создание теста (`mod_quiz`) в Moodle 5.1
 - Пересчёт суммы баллов теста выполнять строго через `\mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades()` (не использовать deprecated `quiz_update_sumgrades()`, и следить за нижним подчёркиванием в неймспейсе `\mod_quiz\`, а не `\mod\quiz\`).
+- `quiz_update_instance()` (`mod/quiz/lib.php`) держит `$quiz->grade = $oldquiz->grade`: `$data->grade` через `update_moduleinfo()` отбрасывается. Максимум теста меняется только через `grade_calculator::update_quiz_maximum_grade()` (сам обновляет `quiz.grade`, рескейлит `quiz_grades`/`quiz_feedback`, вызывает `quiz_grade_item_update()`; no-op при `abs(delta) < ALMOST_ZERO`). (#34)
 - После пересчёта вызывать `quiz_grade_item_update($quiz)` с предварительно проставленным `$quiz->cmid = $cmid`.
 - `quiz_add_quiz_question($qid, $quiz)` в Moodle 5.1 возвращает `false` только если вопрос уже есть в тесте, а при успешном добавлении возвращает `null` (void) — проверять строго через `!== false`.
 - В `$moduleinfo` для `add_moduleinfo()` обязательно передавать `'cmidnumber' => ''`, иначе `course/modlib.php` кидает PHP Warning.
@@ -119,7 +120,7 @@
 
 
 ## Регистронезависимое сравнение имён категорий (`course_categories` / `question_categories`)
-- MySQL 8.4 (`utf8mb4_unicode_ci`) сравнивает имена без учёта регистра, PostgreSQL 17 — с учётом; PHP-`===` регистрозависим всегда. Поэтому сравнение имён в PHP делать через `mb_strtolower(trim(...))` (или `core_text::strtolower`) с обеих сторон (паритет PostgreSQL/MySQL), не сворачивая пунктуацию.
+- MySQL 8.4 (`utf8mb4_unicode_ci`) сравнивает имена без учёта регистра, PostgreSQL 17 — с учётом; PHP-`===` регистрозависим всегда. Поэтому сравнение имён в PHP делать коллационно-эквивалентно: `core_text::strtolower(trim(...))` с обеих сторон (паритет PostgreSQL/MySQL), **без** сворачивания пунктуации и внутренних пробелов.
 - **Проверено на MySQL 8.4.13** (колонка `mdl_course_categories.name` = `utf8mb4_unicode_ci`): эквивалентны регистр (`'ABC' = 'abc'`), хвостовые пробелы (`PAD SPACE`: `'a' = 'a   '`) и `U+00A0` ≡ пробел (`' ' = NBSP`). Пунктуация и внутренние пробелы **значимы**: `'C' != 'C++'`, `'e2e-staging' != 'e2e_staging'`, `'Python 3' != 'Python3'`, `'a-b' != 'a‐b'` (U+2010). Поэтому нельзя вырезать `\p{P}\p{Z}\p{C}` при нормализации — это склеивает разные категории.
 - `local_mcp_find_or_create_category::execute()`: двухпроходный поиск (родитель и цель) — сначала точное совпадение сырого имени `trim((string) $row->name) === $name`, и только затем совпадение по ключу `category_name_key()` = `\core_text::strtolower(trim(str_replace("\u{00A0}", ' ', $name)))`.
 - `local_mcp_import_xml::find_existing_category_id()`: категории-кандидаты выбирать по числовым `contextid` + `parent` (`$DB->get_records`), имя сегмента сравнивать в PHP через `mb_strtolower(trim(...))`; сравнение имени `top`-категории — тоже `mb_strtolower`.

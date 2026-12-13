@@ -74,7 +74,7 @@
 
 ## Docs
 
-- [ ] **Шаг 5:** Обновить `moodle-api-notes.md` (факты шагов 1–3) + сброс `NOTES.md`.
+- [x] **Шаг 5:** Обновить `moodle-api-notes.md` (факты шагов 1–3) + сброс `NOTES.md`.
   - **Слой:** Docs
   - **Файлы:** `.clinerules/moodle-api-notes.md` (127 строк; разделы «Регистронезависимое сравнение имён категорий» и «Создание теста (mod_quiz)»), `NOTES.md` (сброс к `NOTES.md.example`)
   - **Точка правки:** заменить утверждение «паритет через `mb_strtolower(trim(...))`» на «коллационно-эквивалентное сравнение (`core_text::strtolower` + strip `\p{P}\p{Z}\p{C}`)»; добавить факт «`quiz_update_instance()` игнорирует grade, максимум теста меняется только через `grade_calculator::update_quiz_maximum_grade()`».
