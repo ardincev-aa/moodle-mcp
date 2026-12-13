@@ -1,10 +1,11 @@
 <?php
 /**
- * Печать списка имён функций/методов в PHP-файле.
+ * Печать списка полных имён функций/методов (с областью видимости) в PHP-файле.
  *
- * Альтернатива list_methods.py для окружений, где доступен php CLI.
- * Сверка структурной целостности до/после правки (db-and-workflow.md §13).
- * При дубле имени метода печатает "DUPLICATES: <name>" в stderr и выходит с кодом 1.
+ * Альтернатива list_methods.py для окружений с php CLI; паритет формата:
+ * методы — `Класс::метод`, функции вне класса — голое имя. Дубль = одинаковое
+ * ПОЛНОЕ имя в одной области (две `__construct` в разных классах — не дубль).
+ * При дубле печатает "DUPLICATES: <полное-имя>" в stderr и выходит с кодом 1.
  *
  * Использование (php на хосте не нужен — через уже собранный образ):
  *   docker run --rm -v "$PWD":/work -w /work --entrypoint php moodle-mcp-moodle \
@@ -31,12 +32,39 @@ if ($source === false) {
     exit(2);
 }
 
-// Имена функций/методов: `function foo(`. Анонимные функции не попадают.
-preg_match_all('/\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/', $source, $matches);
+// События `class NAME` и `function NAME(` в порядке появления (по смещению).
+preg_match_all(
+    '/\b(?:final\s+|abstract\s+|readonly\s+)*(?:class|interface|trait|enum)\s+([A-Za-z_][A-Za-z0-9_]*)/',
+    $source,
+    $classMatches,
+    PREG_OFFSET_CAPTURE
+);
+preg_match_all('/\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/', $source, $funcMatches, PREG_OFFSET_CAPTURE);
+
+$events = array();
+foreach ($classMatches[0] as $i => $match) {
+    $events[] = array($match[1], 0, $classMatches[1][$i][0]);
+}
+foreach ($funcMatches[0] as $i => $match) {
+    $events[] = array($match[1], 1, $funcMatches[1][$i][0]);
+}
+usort($events, function ($a, $b) {
+    return $a[0] <=> $b[0];
+});
+
+$qualified = array();
+$currentClass = '';
+foreach ($events as $event) {
+    if ($event[1] === 0) {
+        $currentClass = $event[2];
+    } else {
+        $qualified[] = $currentClass === '' ? $event[2] : $currentClass . '::' . $event[2];
+    }
+}
 
 $seen = array();
 $duplicates = array();
-foreach ($matches[1] as $name) {
+foreach ($qualified as $name) {
     if (isset($seen[$name])) {
         $duplicates[$name] = true;
     }
@@ -50,6 +78,6 @@ if ($duplicates) {
     exit(1);
 }
 
-foreach ($matches[1] as $name) {
+foreach ($qualified as $name) {
     echo $name, PHP_EOL;
 }

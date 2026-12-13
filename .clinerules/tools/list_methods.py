@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Печать списка имён функций/методов в PHP или Python файле.
+"""Печать списка полных имён функций/методов (с областью видимости) в PHP/Python.
 
 Используется для сверки структурной целостности до/после правки
 (см. `.clinerules/db-and-workflow.md` §13). Ловит дублирование и
@@ -8,10 +8,14 @@
 Использование:
     python3 .clinerules/tools/list_methods.py <путь-к-файлу.php|.py>
 
-PHP сканируется регулярным выражением по `function <name>(`.
-Python разбирается модулем `ast` (функции и методы, включая асинхронные).
-Печатает по одному имени на строку в порядке исходника. При дубле имени —
-печатает `DUPLICATES: <name>` в stderr и выходит с кодом 1.
+Семантика имени (важно для multi-class файлов):
+- PHP: `Класс::метод` для методов, голое имя — для функций вне класса.
+- Python: `Класс.метод` / `Внешний.Внутренний.метод`, голое имя — для функций модуля.
+Дубль = одинаковое ПОЛНОЕ имя в одной области (две `__init__` в разных классах —
+не дубль; две одноимённые функции модуля — дубль).
+
+Печатает по одному полному имени на строку в порядке исходника. При дубле —
+печатает `DUPLICATES: <полное-имя>` в stderr и выходит с кодом 1.
 """
 
 from __future__ import annotations
@@ -21,26 +25,63 @@ import re
 import sys
 from pathlib import Path
 
+# PHP: объявление класса/интерфейса/трейта/энума и объявление функции.
+PHP_CLASS_RE = re.compile(
+    r"\b(?:final\s+|abstract\s+|readonly\s+)*"
+    r"(?:class|interface|trait|enum)\s+([A-Za-z_][A-Za-z0-9_]*)"
+)
 PHP_FUNC_RE = re.compile(r"\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 
 
 def php_methods(source: str) -> list[str]:
-    """Вернуть имена функций PHP в порядке появления (анонимные не попадают)."""
-    return PHP_FUNC_RE.findall(source)
+    """Полные имена функций PHP в порядке появления.
+
+    Эвристика области: метод относится к ближайшему объявлению `class/interface/
+    trait/enum`, предшествующему функции в тексте (PHP не поддерживает вложенные
+    классы, поэтому для типичного «один класс на файл» и для последовательных
+    классов это корректно). Функции до первого класса — модульного уровня.
+    Анонимные функции не попадают.
+    """
+    events: list[tuple[int, int, str]] = []
+    for match in PHP_CLASS_RE.finditer(source):
+        events.append((match.start(), 0, match.group(1)))
+    for match in PHP_FUNC_RE.finditer(source):
+        events.append((match.start(), 1, match.group(1)))
+    events.sort(key=lambda item: item[0])
+
+    qualified: list[str] = []
+    current_class = ""
+    for _pos, kind, name in events:
+        if kind == 0:
+            current_class = name
+        else:
+            qualified.append(f"{current_class}::{name}" if current_class else name)
+    return qualified
 
 
 def python_methods(source: str) -> list[str]:
-    """Вернуть имена функций и методов Python в порядке исходника."""
+    """Полные имена функций/методов Python (через цепочку классов), в порядке исходника."""
     tree = ast.parse(source)
     names: list[str] = []
 
     class _Collector(ast.NodeVisitor):
+        def __init__(self) -> None:
+            self.scope: list[str] = []
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        def _record(self, name: str) -> None:
+            names.append(".".join([*self.scope, name]))
+
         def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-            names.append(node.name)
+            self._record(node.name)
             self.generic_visit(node)
 
         def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-            names.append(node.name)
+            self._record(node.name)
             self.generic_visit(node)
 
     _Collector().visit(tree)
