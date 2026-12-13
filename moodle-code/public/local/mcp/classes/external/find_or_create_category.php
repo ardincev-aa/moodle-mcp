@@ -40,7 +40,6 @@ require_once($CFG->dirroot . '/course/lib.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class find_or_create_category extends external_api {
-
     /**
      * Capability required to read the category tree. Checked before any query so that
      * users without permission cannot probe which categories exist on the site.

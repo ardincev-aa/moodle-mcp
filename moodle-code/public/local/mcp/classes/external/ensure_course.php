@@ -42,7 +42,6 @@ require_once($CFG->dirroot . '/course/lib.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class ensure_course extends external_api {
-
     /** Capability checked on the target category context before creating a course. */
     protected const CREATE_CAPABILITY = 'moodle/course:create';
 

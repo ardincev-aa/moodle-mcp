@@ -42,15 +42,17 @@ require_once($CFG->dirroot . '/question/format/xml/format.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class import_xml extends external_api {
-
     /** @return external_function_parameters Function parameters definition. */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'ID of the course to import questions into'),
             'xmlcontent' => new external_value(PARAM_RAW, 'Moodle XML question content (root element <quiz>)'),
-            'categoryname' => new external_value(PARAM_TEXT,
+            'categoryname' => new external_value(
+                PARAM_TEXT,
                 'Optional category name within the course question bank; when empty the default category is used',
-                VALUE_DEFAULT, ''),
+                VALUE_DEFAULT,
+                ''
+            ),
         ]);
     }
 
@@ -252,8 +254,10 @@ class import_xml extends external_api {
                 // The last <question type="category"> before this node defines the target path (null = default).
                 $catpath = null;
                 for ($prev = $node->previousSibling; $prev !== null; $prev = $prev->previousSibling) {
-                    if ($prev instanceof \DOMElement && strtolower((string) $prev->nodeName) === 'question'
-                            && strtolower((string) $prev->getAttribute('type')) === 'category') {
+                    if (
+                        $prev instanceof \DOMElement && strtolower((string) $prev->nodeName) === 'question'
+                            && strtolower((string) $prev->getAttribute('type')) === 'category'
+                    ) {
                         $catpath = self::extract_category_name($prev);
                         break; // Only the nearest preceding category element matters.
                     }
@@ -456,8 +460,10 @@ class import_xml extends external_api {
      */
     protected static function first_question_node(\DOMElement $root): ?\DOMElement {
         foreach ($root->childNodes as $node) {
-            if ($node instanceof \DOMElement && strtolower((string) $node->nodeName) === 'question'
-                    && strtolower($node->getAttribute('type')) !== 'category') {
+            if (
+                $node instanceof \DOMElement && strtolower((string) $node->nodeName) === 'question'
+                    && strtolower($node->getAttribute('type')) !== 'category'
+            ) {
                 return $node;
             }
         }

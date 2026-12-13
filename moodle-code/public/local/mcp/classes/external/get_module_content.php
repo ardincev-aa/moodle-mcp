@@ -23,6 +23,7 @@
  */
 
 namespace local_mcp\external;
+
 use context_course;
 use core_external\external_api;
 use core_external\external_function_parameters;
@@ -52,7 +53,6 @@ require_once($CFG->dirroot . '/course/lib.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class get_module_content extends external_api {
-
     /**
      * Returns description of method parameters.
      *

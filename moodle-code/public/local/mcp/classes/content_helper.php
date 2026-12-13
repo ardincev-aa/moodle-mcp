@@ -34,7 +34,6 @@ require_once($CFG->libdir . '/weblib.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class content_helper {
-
     /**
      * File extensions whose content can be extracted as text by this helper.
      *
@@ -303,5 +302,4 @@ class content_helper {
         $tmppath = $file->copy_content_to_temp();
         return (is_string($tmppath) && $tmppath !== '') ? $tmppath : null;
     }
-
 }

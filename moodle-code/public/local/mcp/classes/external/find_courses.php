@@ -48,7 +48,6 @@ defined('MOODLE_INTERNAL') || die();
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class find_courses extends external_api {
-
     /**
      * Returns description of method parameters.
      *

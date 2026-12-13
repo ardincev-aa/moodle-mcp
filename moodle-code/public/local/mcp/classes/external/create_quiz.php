@@ -44,7 +44,6 @@ require_once($CFG->dirroot . '/mod/quiz/classes/quiz_settings.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class create_quiz extends external_api {
-
     /**
      * Default quiz settings, copied from mod_quiz_generator::create_instance() so that the
      * instance created via add_moduleinfo() satisfies every field quiz_process_options() reads.
@@ -157,8 +156,14 @@ class create_quiz extends external_api {
      * @param float $maxgrade Maximum activity grade.
      * @return array {success, quizid, cmid, url, addedcount, warnings}
      */
-    public static function execute(int $courseid, string $name, string $intro = '', int $section = 1,
-            array $questionids = [], float $maxgrade = 10.0): array {
+    public static function execute(
+        int $courseid,
+        string $name,
+        string $intro = '',
+        int $section = 1,
+        array $questionids = [],
+        float $maxgrade = 10.0
+    ): array {
         global $DB;
 
         self::validate_parameters(self::execute_parameters(), [
@@ -318,8 +323,15 @@ class create_quiz extends external_api {
      * @return array {success, quizid, cmid, warnings}
      * @throws \required_capability_exception When the caller cannot edit activities or manage this quiz.
      */
-    public static function update_quiz(int $courseid, int $cmid, string $name, string $intro = '',
-            array $questionids = [], float $maxgrade = 10.0, int $visible = -1): array {
+    public static function update_quiz(
+        int $courseid,
+        int $cmid,
+        string $name,
+        string $intro = '',
+        array $questionids = [],
+        float $maxgrade = 10.0,
+        int $visible = -1
+    ): array {
         global $DB;
 
         // Authorisation first: the caller must be allowed to edit activities in this course.
@@ -327,15 +339,21 @@ class create_quiz extends external_api {
             $context = \context_course::instance($courseid);
         } catch (\Throwable $e) {
             error_log('MCPCreateQuiz update context failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
-            return self::update_failure('populatequizupdatefailed', 'course',
-                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+            return self::update_failure(
+                'populatequizupdatefailed',
+                'course',
+                get_string('populateerror_quizupdatefailed', 'local_mcp')
+            );
         }
         require_capability('moodle/course:manageactivities', $context);
 
         $name = trim($name);
         if ($name === '') {
-            return self::update_failure('populatequizupdatefailed', 'name',
-                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+            return self::update_failure(
+                'populatequizupdatefailed',
+                'name',
+                get_string('populateerror_quizupdatefailed', 'local_mcp')
+            );
         }
 
         try {
@@ -344,8 +362,11 @@ class create_quiz extends external_api {
             $quiz = $DB->get_record('quiz', ['id' => (int) $cm->instance], '*', MUST_EXIST);
         } catch (\Throwable $e) {
             error_log('MCPCreateQuiz update lookup failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
-            return self::update_failure('populatequizupdatefailed', 'course',
-                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+            return self::update_failure(
+                'populatequizupdatefailed',
+                'course',
+                get_string('populateerror_quizupdatefailed', 'local_mcp')
+            );
         }
 
         $warnings = [];
@@ -356,7 +377,7 @@ class create_quiz extends external_api {
         // Refresh the module metadata in place: cmid and instance stay untouched.
         try {
             // get_moduleinfo_data() returns array($cm, $context, $module, $data, $cw).
-            list($cm, $context, $module, $data, $cw) = get_moduleinfo_data($cm, $course);
+            [$cm, $context, $module, $data, $cw] = get_moduleinfo_data($cm, $course);
             $data->name = $name;
             $data->intro = $intro;
             $data->introformat = FORMAT_HTML;
@@ -372,15 +393,18 @@ class create_quiz extends external_api {
             // dml_write_exception. Drop the field: this operation never changes gradepass.
             self::strip_localised_grade_fields($data);
 
-            list($cm, $moduleinfo) = update_moduleinfo($cm, $data, $course);
+            [$cm, $moduleinfo] = update_moduleinfo($cm, $data, $course);
         } catch (\Throwable $e) {
             // dml_exception::$debuginfo holds the raw driver error: without it a dml_write_exception
             // is indistinguishable from a capability or validation failure in the logs.
             $detail = self::describe_db_error($e);
             error_log('MCPCreateQuiz update_moduleinfo failure: ' . get_class($e) . ': "'
                 . $e->getMessage() . '"' . $detail);
-            return self::update_failure('populatequizupdatefailed', $name,
-                get_string('populateerror_quizupdatefailed', 'local_mcp') . $detail);
+            return self::update_failure(
+                'populatequizupdatefailed',
+                $name,
+                get_string('populateerror_quizupdatefailed', 'local_mcp') . $detail
+            );
         }
 
         // Rebuild the question slots only when no attempt data would be destroyed.
@@ -435,8 +459,11 @@ class create_quiz extends external_api {
             }
         } catch (\Throwable $e) {
             error_log('MCPCreateQuiz update slot/grade failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
-            return self::update_failure('populatequizupdatefailed', $name,
-                get_string('populateerror_quizupdatefailed', 'local_mcp'));
+            return self::update_failure(
+                'populatequizupdatefailed',
+                $name,
+                get_string('populateerror_quizupdatefailed', 'local_mcp')
+            );
         }
 
         return [
@@ -536,4 +563,3 @@ class create_quiz extends external_api {
         ];
     }
 }
-

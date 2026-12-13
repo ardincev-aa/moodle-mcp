@@ -23,6 +23,7 @@
  */
 
 namespace local_mcp\external;
+
 use context_course;
 use core_external\external_api;
 use core_external\external_function_parameters;
@@ -46,7 +47,6 @@ require_once($CFG->dirroot . '/course/lib.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class get_course_structure extends external_api {
-
     /**
      * Rough number of characters assumed for one quiz question slot, used only to
      * estimate how much text reading a quiz would return. It is deliberately coarse:
@@ -272,8 +272,10 @@ class get_course_structure extends external_api {
         // actually registered for the module (label and forum have no mod/X:view), because
         // get_capability_info() returns null - not false - for an unknown capability.
         $viewcap = 'mod/' . $cm->modname . ':view';
-        if (!empty(get_capability_info($viewcap))
-                && !has_capability($viewcap, $cm->context)) {
+        if (
+            !empty(get_capability_info($viewcap))
+                && !has_capability($viewcap, $cm->context)
+        ) {
             return null;
         }
         [$supported, $estimate] = self::evaluate_module_content_support($cm);

@@ -12,7 +12,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with Moodle.  If not, see <http://gnu.org>.
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_mcp;
 
@@ -49,7 +49,6 @@ defined('MOODLE_INTERNAL') || die();
 #[\PHPUnit\Framework\Attributes\CoversClass(find_courses::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(upload_draft_file::class)]
 final class external_test extends externallib_testcase {
-
     /**
      * Sample valid Moodle XML payload with two multichoice questions.
      *
@@ -110,8 +109,11 @@ XML;
         $dupids = array_map('intval', (array) $dupres['questionids']);
         sort($firstids);
         sort($dupids);
-        $this->assertSame($firstids, $dupids,
-            'A fully duplicated import must return the ids of the already stored questions.');
+        $this->assertSame(
+            $firstids,
+            $dupids,
+            'A fully duplicated import must return the ids of the already stored questions.'
+        );
 
         // 3. Create a quiz activity and attach the imported questions.
         $quizres = create_quiz::execute(
@@ -200,8 +202,11 @@ XML;
             $this->assertSame('nopermissions', $e->errorcode);
         }
 
-        $this->assertSame($banksbefore, $DB->count_records('qbank'),
-            'A rejected import must not create a question bank instance as a side effect.');
+        $this->assertSame(
+            $banksbefore,
+            $DB->count_records('qbank'),
+            'A rejected import must not create a question bank instance as a side effect.'
+        );
     }
 
     /**
@@ -277,8 +282,11 @@ XML;
         $codes = array_column($res['warnings'], 'warningcode');
         $this->assertContains('llmcategoriesignored', $codes);
         foreach ($codes as $code) {
-            $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $code,
-                "warningcode '{$code}' must contain only letters and digits");
+            $this->assertMatchesRegularExpression(
+                '/^[a-zA-Z0-9]+$/',
+                $code,
+                "warningcode '{$code}' must contain only letters and digits"
+            );
         }
     }
 
@@ -468,8 +476,11 @@ XML;
         $this->assertNotNull($found, 'Created page module must be listed in the structure.');
         $this->assertSame('page', $found['modname']);
         $this->assertTrue($found['supported']);
-        $this->assertGreaterThan(0, (int) $found['char_count_estimate'],
-            'Page with content should report a positive char count estimate.');
+        $this->assertGreaterThan(
+            0,
+            (int) $found['char_count_estimate'],
+            'Page with content should report a positive char count estimate.'
+        );
 
         // A second module type proves the tree is not page-specific.
         $label = $this->create_label_module($course);
@@ -570,8 +581,10 @@ XML;
         $this->assertSame('', $hiddensection['name'], 'A hidden section name must not leak to students.');
         $this->assertSame('', $hiddensection['summary'], 'A hidden section summary must not leak to students.');
         $this->assertFalse($hiddensection['visible']);
-        $this->assertNull($this->find_structured_module($res, (int) $hiddenpage->cmid),
-            'Modules of a hidden section must not be listed for a student.');
+        $this->assertNull(
+            $this->find_structured_module($res, (int) $hiddenpage->cmid),
+            'Modules of a hidden section must not be listed for a student.'
+        );
 
         // The same activity must not become readable by asking for its cmid directly:
         // cm_info::uservisible ignores section visibility, so access must be re-checked.
@@ -582,10 +595,16 @@ XML;
         $this->assertTrue($contentres['success']);
         $contentmod = $this->find_content_module($contentres, (int) $hiddenpage->cmid);
         $this->assertNotNull($contentmod);
-        $this->assertSame('', $contentmod['content'],
-            'Content of an activity inside a hidden section must not be readable by a student.');
-        $this->assertSame('', $contentmod['name'],
-            'The name of an activity inside a hidden section must not leak to a student.');
+        $this->assertSame(
+            '',
+            $contentmod['content'],
+            'Content of an activity inside a hidden section must not be readable by a student.'
+        );
+        $this->assertSame(
+            '',
+            $contentmod['name'],
+            'The name of an activity inside a hidden section must not leak to a student.'
+        );
         $this->assertSame(['cmhidden'], array_column((array) ($contentmod['warnings'] ?? []), 'warningcode'));
     }
 
@@ -667,8 +686,10 @@ XML;
         $tmppath = tempnam(sys_get_temp_dir(), 'mcp_docx_test_');
         $zip = new \ZipArchive();
         // ZipArchive::open() returns true on success (an int is only an error code).
-        $this->assertTrue($zip->open($tmppath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true,
-            'Minimal docx fixture must be created successfully.');
+        $this->assertTrue(
+            $zip->open($tmppath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true,
+            'Minimal docx fixture must be created successfully.'
+        );
         $zip->addFromString('[Content_Types].xml', '<?xml version="1.0"?>' .
             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>');
         $zip->addFromString('word/document.xml', '<?xml version="1.0"?>' .
@@ -739,8 +760,11 @@ XML;
         if (content_helper::is_pdftotext_available()) {
             // pdftotext is installed: the stub produces either an extraction failure or,
             // for a valid PDF without text layer, an empty document.
-            $this->assertContains($codes[0], ['pdftotextfailed', 'pdfempty'],
-                'An unreadable PDF must warn pdftotextfailed or pdfempty when pdftotext exists.');
+            $this->assertContains(
+                $codes[0],
+                ['pdftotextfailed', 'pdfempty'],
+                'An unreadable PDF must warn pdftotextfailed or pdfempty when pdftotext exists.'
+            );
         } else {
             $this->assertSame('pdftotextmissing', $codes[0], 'Missing poppler should warn pdftotextmissing.');
         }
@@ -773,10 +797,16 @@ XML;
         $mod = $this->find_content_module($res, (int) $resmod->cmid);
         $this->assertNotNull($mod);
         $this->assertSame('text', $mod['format']);
-        $this->assertStringContainsString('Hello MCP PDF', $mod['content'],
-            'A PDF with a text layer must be extracted instead of reported as failed.');
-        $this->assertSame([], array_column((array) ($mod['warnings'] ?? []), 'warningcode'),
-            'A successful PDF extraction must not produce warnings.');
+        $this->assertStringContainsString(
+            'Hello MCP PDF',
+            $mod['content'],
+            'A PDF with a text layer must be extracted instead of reported as failed.'
+        );
+        $this->assertSame(
+            [],
+            array_column((array) ($mod['warnings'] ?? []), 'warningcode'),
+            'A successful PDF extraction must not produce warnings.'
+        );
     }
 
     /**
@@ -866,13 +896,19 @@ XML;
         // At least the unknown cmid path should have produced a code.
         $this->assertNotEmpty($codes, 'Expected at least one warning code across both services.');
         foreach ($codes as $code) {
-            $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $code,
-                "warningcode '{$code}' must contain only letters and digits (PARAM_ALPHANUM).");
+            $this->assertMatchesRegularExpression(
+                '/^[a-zA-Z0-9]+$/',
+                $code,
+                "warningcode '{$code}' must contain only letters and digits (PARAM_ALPHANUM)."
+            );
         }
 
         // A healthy course structure read should stay warning-free.
-        $this->assertSame([], array_column((array) $structres['warnings'], 'warningcode'),
-            'get_course_structure on a valid course must not emit warnings.');
+        $this->assertSame(
+            [],
+            array_column((array) $structres['warnings'], 'warningcode'),
+            'get_course_structure on a valid course must not emit warnings.'
+        );
     }
 
     /**
@@ -933,8 +969,11 @@ XML;
         );
         $this->assertTrue($child['success']);
         $parentidofchild = (int) $DB->get_field('course_categories', 'parent', ['id' => (int) $child['categoryid']]);
-        $this->assertSame($parentid, $parentidofchild,
-            'Child category must be stored under the resolved parent.');
+        $this->assertSame(
+            $parentid,
+            $parentidofchild,
+            'Child category must be stored under the resolved parent.'
+        );
 
         // A non-existent parent produces a structured failure with 'parentnotfound'.
         $missing = external_api::clean_returnvalue(
@@ -958,8 +997,12 @@ XML;
         $course = $this->getDataGenerator()->create_course();
         $courseid = (int) $course->id;
         // course_modules.section stores the course_sections.id, so resolve it once as a number.
-        $sectionid = (int) $DB->get_field('course_sections', 'id',
-            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+        $sectionid = (int) $DB->get_field(
+            'course_sections',
+            'id',
+            ['course' => $courseid, 'section' => 0],
+            MUST_EXIST
+        );
 
         // Append mode: create a page and a label, resolved into section 0 (default).
         $appendres = external_api::clean_returnvalue(
@@ -973,8 +1016,11 @@ XML;
             ]])
         );
         $this->assertTrue($appendres['success']);
-        $this->assertGreaterThanOrEqual(2, (int) $appendres['modulescreated'],
-            'Append mode must create both requested modules.');
+        $this->assertGreaterThanOrEqual(
+            2,
+            (int) $appendres['modulescreated'],
+            'Append mode must create both requested modules.'
+        );
 
         // Both created modules are persisted in the target section.
         $countafterappend = $DB->count_records('course_modules', ['course' => $courseid, 'section' => $sectionid]);
@@ -991,13 +1037,19 @@ XML;
             ]])
         );
         $this->assertTrue($replaceres['success']);
-        $this->assertGreaterThanOrEqual(2, (int) $replaceres['modulesdeleted'],
-            'Replace mode must delete the modules left in the section from the previous run.');
+        $this->assertGreaterThanOrEqual(
+            2,
+            (int) $replaceres['modulesdeleted'],
+            'Replace mode must delete the modules left in the section from the previous run.'
+        );
 
         // After replacement exactly one module remains in that section.
         $remaining = $DB->count_records('course_modules', ['course' => $courseid, 'section' => $sectionid]);
-        $this->assertSame(1, (int) $remaining,
-            'Replace mode must leave exactly the single newly requested module in the section.');
+        $this->assertSame(
+            1,
+            (int) $remaining,
+            'Replace mode must leave exactly the single newly requested module in the section.'
+        );
 
         // An unsupported modname is reported as a warning without a hard failure.
         $unsupported = external_api::clean_returnvalue(
@@ -1044,8 +1096,11 @@ XML;
         );
         $this->assertTrue($updated['success']);
         $this->assertFalse((bool) $updated['created'], 'Second call must find the existing course.');
-        $this->assertSame(0, (int) $updated['visible'],
-            'Update path must not change the stored visibility flag even when visible=1 is passed.');
+        $this->assertSame(
+            0,
+            (int) $updated['visible'],
+            'Update path must not change the stored visibility flag even when visible=1 is passed.'
+        );
 
         // Confirm both fullname and untouched visibility on the persisted record.
         $record = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
@@ -1076,14 +1131,20 @@ XML;
         // Collect every warning code and assert it is alphanumeric (matches PARAM_ALPHANUM regex).
         foreach ($result['warnings'] as $warning) {
             $code = (string) ($warning['warningcode'] ?? '');
-            $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $code,
-                'Every warning code must satisfy the PARAM_ALPHANUM pattern without underscores.');
+            $this->assertMatchesRegularExpression(
+                '/^[a-zA-Z0-9]+$/',
+                $code,
+                'Every warning code must satisfy the PARAM_ALPHANUM pattern without underscores.'
+            );
         }
 
         // The unsupported module surfaces exactly once with its dedicated code.
         $codes = array_column($result['warnings'], 'warningcode');
-        $this->assertContains('populateunsupportedmod', (array) $codes,
-            'A request for an unknown modname must emit the populateunsupportedmod warning.');
+        $this->assertContains(
+            'populateunsupportedmod',
+            (array) $codes,
+            'A request for an unknown modname must emit the populateunsupportedmod warning.'
+        );
     }
 
     /**
@@ -1105,7 +1166,7 @@ XML;
                 'name' => 'Custom Section Name',
                 'summary' => 'A custom summary',
                 'visible' => 1,
-                'modules' => []
+                'modules' => [],
             ]])
         );
         $this->assertTrue($res['success']);
@@ -1130,7 +1191,7 @@ XML;
                 'sectionnum' => -1,
                 'name' => 'Old Name',
                 'visible' => 1,
-                'modules' => []
+                'modules' => [],
             ]])
         );
         $this->assertTrue($res2['success']);
@@ -1139,11 +1200,11 @@ XML;
         $res3 = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute($courseid, 'append', [[
-                'sectionnum' => -1, // This might create a NEW one if we don't know the section number. 
+                'sectionnum' => -1, // This might create a NEW one if we don't know the section number.
                                      // Let's use sectionnum from the previous one if possible.
                 'name' => 'New Name',
                 'visible' => 1,
-                'modules' => []
+                'modules' => [],
             ]])
         );
         // Actually, resolve_section with -1 and name match should find it if we use the same name.
@@ -1158,7 +1219,7 @@ XML;
                 'sectionnum' => (int)$old_section->section,
                 'name' => 'Updated Name',
                 'visible' => 1,
-                'modules' => []
+                'modules' => [],
             ]])
         );
         $this->assertTrue($res4['success']);
@@ -1195,8 +1256,10 @@ XML;
         );
         $this->assertTrue($created['success']);
         $courseid = (int) $created['courseid'];
-        $this->assertSame((int) $sourcecat['categoryid'],
-            (int) $DB->get_field('course', 'category', ['id' => $courseid]));
+        $this->assertSame(
+            (int) $sourcecat['categoryid'],
+            (int) $DB->get_field('course', 'category', ['id' => $courseid])
+        );
 
         // A second call with a different category moves the course (admin holds changecategory).
         $moved = external_api::clean_returnvalue(
@@ -1205,9 +1268,11 @@ XML;
         );
         $this->assertTrue($moved['success']);
         $this->assertFalse((bool) $moved['created']);
-        $this->assertSame((int) $targetcat['categoryid'],
+        $this->assertSame(
+            (int) $targetcat['categoryid'],
             (int) $DB->get_field('course', 'category', ['id' => $courseid]),
-            'ensure_course must move the course into the requested category.');
+            'ensure_course must move the course into the requested category.'
+        );
     }
 
     /**
@@ -1247,24 +1312,38 @@ XML;
         // Sanity check: without a category change the same user may update the course.
         $samecategory = external_api::clean_returnvalue(
             ensure_course::execute_returns(),
-            ensure_course::execute((string) $course->shortname, 'MCP Locked Renamed',
-                (int) $sourcecat['categoryid'], '', 1)
+            ensure_course::execute(
+                (string) $course->shortname,
+                'MCP Locked Renamed',
+                (int) $sourcecat['categoryid'],
+                '',
+                1
+            )
         );
-        $this->assertTrue($samecategory['success'],
-            'A user holding moodle/course:update must be able to update course metadata.');
+        $this->assertTrue(
+            $samecategory['success'],
+            'A user holding moodle/course:update must be able to update course metadata.'
+        );
 
         // Moving the course is denied because moodle/course:changecategory is prevented.
         $result = external_api::clean_returnvalue(
             ensure_course::execute_returns(),
-            ensure_course::execute((string) $course->shortname, 'MCP Locked Renamed',
-                (int) $targetcat['categoryid'], '', 1)
+            ensure_course::execute(
+                (string) $course->shortname,
+                'MCP Locked Renamed',
+                (int) $targetcat['categoryid'],
+                '',
+                1
+            )
         );
 
         $this->assertFalse($result['success']);
         $this->assertSame('courseaccessdenied', $result['warnings'][0]['warningcode']);
-        $this->assertSame((int) $sourcecat['categoryid'],
+        $this->assertSame(
+            (int) $sourcecat['categoryid'],
             (int) $DB->get_field('course', 'category', ['id' => $courseid]),
-            'A denied category change must not move the course.');
+            'A denied category change must not move the course.'
+        );
     }
 
     /**
@@ -1279,8 +1358,12 @@ XML;
         $course = $this->getDataGenerator()->create_course();
         $courseid = (int) $course->id;
         // course_modules.section stores the course_sections.id, not the section number.
-        $sectionid = (int) $DB->get_field('course_sections', 'id',
-            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+        $sectionid = (int) $DB->get_field(
+            'course_sections',
+            'id',
+            ['course' => $courseid, 'section' => 0],
+            MUST_EXIST
+        );
 
         // First run has nothing to match, so the book is created from scratch.
         $created = external_api::clean_returnvalue(
@@ -1326,27 +1409,44 @@ XML;
         );
         $this->assertTrue($updated['success']);
         $this->assertSame(1, (int) $updated['modulesupdated']);
-        $this->assertSame(0, (int) $updated['modulescreated'],
-            'An update in place must not create a second module.');
-        $this->assertSame(0, (int) $updated['modulesdeleted'],
-            'The matched module must not be deleted before the update.');
+        $this->assertSame(
+            0,
+            (int) $updated['modulescreated'],
+            'An update in place must not create a second module.'
+        );
+        $this->assertSame(
+            0,
+            (int) $updated['modulesdeleted'],
+            'The matched module must not be deleted before the update.'
+        );
         $this->assertSame('updated', $updated['modules'][0]['action']);
-        $this->assertSame($cmid, (int) $updated['modules'][0]['cmid'],
-            'Replace mode must report the preserved course module id.');
+        $this->assertSame(
+            $cmid,
+            (int) $updated['modules'][0]['cmid'],
+            'Replace mode must report the preserved course module id.'
+        );
 
         // The cmid is alive and the section still holds exactly one module.
-        $this->assertSame(1, (int) $DB->count_records('course_modules', ['id' => $cmid]),
-            'The course module row must survive the replace run.');
-        $this->assertSame(1, (int) $DB->count_records('course_modules',
-            ['course' => $courseid, 'section' => $sectionid]));
+        $this->assertSame(
+            1,
+            (int) $DB->count_records('course_modules', ['id' => $cmid]),
+            'The course module row must survive the replace run.'
+        );
+        $this->assertSame(1, (int) $DB->count_records(
+            'course_modules',
+            ['course' => $courseid, 'section' => $sectionid]
+        ));
 
         // Book chapters were re-synchronised in place (one chapter, fresh content).
         $bookid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
         $chapters = $DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC');
         $this->assertCount(1, $chapters, 'Chapter synchronisation must leave exactly the requested chapter.');
         $chapter = reset($chapters);
-        $this->assertStringContainsString('new', (string) $chapter->content,
-            'Chapter content must be replaced by the schema content.');
+        $this->assertStringContainsString(
+            'new',
+            (string) $chapter->content,
+            'Chapter content must be replaced by the schema content.'
+        );
     }
 
     /**
@@ -1360,8 +1460,12 @@ XML;
 
         $course = $this->getDataGenerator()->create_course();
         $courseid = (int) $course->id;
-        $sectionid = (int) $DB->get_field('course_sections', 'id',
-            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+        $sectionid = (int) $DB->get_field(
+            'course_sections',
+            'id',
+            ['course' => $courseid, 'section' => 0],
+            MUST_EXIST
+        );
 
         $first = external_api::clean_returnvalue(
             populate_course::execute_returns(),
@@ -1384,17 +1488,25 @@ XML;
             ]])
         );
         $this->assertTrue($second['success']);
-        $this->assertSame(0, (int) $second['modulesupdated'],
-            'A module carrying another name must not be treated as an update.');
+        $this->assertSame(
+            0,
+            (int) $second['modulesupdated'],
+            'A module carrying another name must not be treated as an update.'
+        );
         $this->assertSame(1, (int) $second['modulescreated']);
         $this->assertSame('created', $second['modules'][0]['action']);
 
         $newcmid = (int) $second['modules'][0]['cmid'];
         $this->assertNotSame($oldcmid, $newcmid, 'A recreated module must get a new course module id.');
-        $this->assertSame(0, (int) $DB->count_records('course_modules', ['id' => $oldcmid]),
-            'The module with the previous name must be deleted in replace mode.');
-        $this->assertSame(1, (int) $DB->count_records('course_modules',
-            ['course' => $courseid, 'section' => $sectionid]));
+        $this->assertSame(
+            0,
+            (int) $DB->count_records('course_modules', ['id' => $oldcmid]),
+            'The module with the previous name must be deleted in replace mode.'
+        );
+        $this->assertSame(1, (int) $DB->count_records(
+            'course_modules',
+            ['course' => $courseid, 'section' => $sectionid]
+        ));
     }
 
     /**
@@ -1408,8 +1520,12 @@ XML;
 
         $course = $this->getDataGenerator()->create_course();
         $courseid = (int) $course->id;
-        $sectionid = (int) $DB->get_field('course_sections', 'id',
-            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+        $sectionid = (int) $DB->get_field(
+            'course_sections',
+            'id',
+            ['course' => $courseid, 'section' => 0],
+            MUST_EXIST
+        );
 
         $two = external_api::clean_returnvalue(
             populate_course::execute_returns(),
@@ -1423,8 +1539,10 @@ XML;
         );
         $this->assertTrue($two['success']);
         $this->assertSame(2, (int) $two['modulescreated']);
-        $this->assertSame(2, (int) $DB->count_records('course_modules',
-            ['course' => $courseid, 'section' => $sectionid]));
+        $this->assertSame(2, (int) $DB->count_records(
+            'course_modules',
+            ['course' => $courseid, 'section' => $sectionid]
+        ));
 
         // Only "Keep Me" is requested now: it must be updated and the other page deleted.
         $one = external_api::clean_returnvalue(
@@ -1437,21 +1555,37 @@ XML;
         $this->assertTrue($one['success']);
         $this->assertSame(1, (int) $one['modulesupdated']);
         $this->assertSame(0, (int) $one['modulescreated']);
-        $this->assertGreaterThanOrEqual(1, (int) $one['modulesdeleted'],
-            'A module missing from the schema must be deleted in replace mode.');
+        $this->assertGreaterThanOrEqual(
+            1,
+            (int) $one['modulesdeleted'],
+            'A module missing from the schema must be deleted in replace mode.'
+        );
         $this->assertCount(1, $one['modules']);
         $this->assertSame('updated', $one['modules'][0]['action']);
 
         // Exactly the surviving module remains in the section, and it is the matched "Keep Me" page
         // (the module name lives in the instance table, not in course_modules).
-        $this->assertSame(1, (int) $DB->count_records('course_modules',
-            ['course' => $courseid, 'section' => $sectionid]));
-        $survivingcm = $DB->get_record('course_modules',
-            ['course' => $courseid, 'section' => $sectionid], '*', MUST_EXIST);
-        $this->assertSame((int) $one['modules'][0]['cmid'], (int) $survivingcm->id,
-            'The matched module must keep its course module id.');
-        $this->assertSame('Keep Me', (string) $DB->get_field('page', 'name',
-            ['id' => (int) $survivingcm->instance], MUST_EXIST));
+        $this->assertSame(1, (int) $DB->count_records(
+            'course_modules',
+            ['course' => $courseid, 'section' => $sectionid]
+        ));
+        $survivingcm = $DB->get_record(
+            'course_modules',
+            ['course' => $courseid, 'section' => $sectionid],
+            '*',
+            MUST_EXIST
+        );
+        $this->assertSame(
+            (int) $one['modules'][0]['cmid'],
+            (int) $survivingcm->id,
+            'The matched module must keep its course module id.'
+        );
+        $this->assertSame('Keep Me', (string) $DB->get_field(
+            'page',
+            'name',
+            ['id' => (int) $survivingcm->instance],
+            MUST_EXIST
+        ));
     }
 
     /**
@@ -1513,15 +1647,25 @@ XML;
         $this->assertSame(1, (int) $second['modulesupdated']);
         $this->assertSame(0, (int) $second['modulescreated']);
         $this->assertSame('updated', $second['modules'][0]['action']);
-        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
-            'The quiz course module id must be preserved by an in-place update.');
+        $this->assertSame(
+            $cmid,
+            (int) $second['modules'][0]['cmid'],
+            'The quiz course module id must be preserved by an in-place update.'
+        );
 
         // Same instance record and exactly the same number of slots (no duplicates).
-        $this->assertSame($quizid, (int) $DB->get_field('course_modules', 'instance',
-            ['id' => $cmid], MUST_EXIST));
+        $this->assertSame($quizid, (int) $DB->get_field(
+            'course_modules',
+            'instance',
+            ['id' => $cmid],
+            MUST_EXIST
+        ));
         $this->assertSame(1, (int) $DB->count_records('quiz', ['id' => $quizid]));
-        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
-            'Updating a quiz in place must not duplicate its question slots.');
+        $this->assertSame(
+            2,
+            (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'Updating a quiz in place must not duplicate its question slots.'
+        );
     }
 
     /**
@@ -1556,16 +1700,25 @@ XML;
             $this->assertTrue($result['success']);
             foreach ($result['warnings'] as $warning) {
                 $code = (string) ($warning['warningcode'] ?? '');
-                $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $code,
-                    'Every warning code must satisfy the PARAM_ALPHANUM pattern without underscores.');
+                $this->assertMatchesRegularExpression(
+                    '/^[a-zA-Z0-9]+$/',
+                    $code,
+                    'Every warning code must satisfy the PARAM_ALPHANUM pattern without underscores.'
+                );
             }
             foreach ($result['modules'] as $module) {
                 $action = (string) ($module['action'] ?? '');
-                $this->assertMatchesRegularExpression('/^[a-zA-Z0-9]+$/', $action,
-                    'The module action must satisfy the PARAM_ALPHA pattern.');
+                $this->assertMatchesRegularExpression(
+                    '/^[a-zA-Z0-9]+$/',
+                    $action,
+                    'The module action must satisfy the PARAM_ALPHA pattern.'
+                );
                 $this->assertContains($action, ['created', 'updated']);
-                $this->assertGreaterThan(0, (int) $module['cmid'],
-                    'Every reported module must carry a positive cmid.');
+                $this->assertGreaterThan(
+                    0,
+                    (int) $module['cmid'],
+                    'Every reported module must carry a positive cmid.'
+                );
             }
         }
     }
@@ -1581,8 +1734,12 @@ XML;
 
         $course = $this->getDataGenerator()->create_course();
         $courseid = (int) $course->id;
-        $sectionid = (int) $DB->get_field('course_sections', 'id',
-            ['course' => $courseid, 'section' => 0], MUST_EXIST);
+        $sectionid = (int) $DB->get_field(
+            'course_sections',
+            'id',
+            ['course' => $courseid, 'section' => 0],
+            MUST_EXIST
+        );
 
         $schema = [[
             'sectionnum' => 0,
@@ -1612,19 +1769,30 @@ XML;
             populate_course::execute($courseid, 'replace', $schema)
         );
         $this->assertTrue($second['success']);
-        $this->assertSame(2, (int) $second['modulesupdated'],
-            'Both duplicate-named modules must be matched and updated in place.');
+        $this->assertSame(
+            2,
+            (int) $second['modulesupdated'],
+            'Both duplicate-named modules must be matched and updated in place.'
+        );
         $this->assertSame(0, (int) $second['modulescreated']);
         $this->assertSame(0, (int) $second['modulesdeleted']);
         $this->assertSame('updated', $second['modules'][0]['action']);
         $this->assertSame('updated', $second['modules'][1]['action']);
         // FIFO: the first schema module reuses the first existing cm, the second reuses the second.
-        $this->assertSame($firstcmid, (int) $second['modules'][0]['cmid'],
-            'FIFO matching must reuse the first existing module for the first schema entry.');
-        $this->assertSame($secondcmid, (int) $second['modules'][1]['cmid'],
-            'FIFO matching must reuse the second existing module for the second schema entry.');
-        $this->assertSame(2, (int) $DB->count_records('course_modules',
-            ['course' => $courseid, 'section' => $sectionid]));
+        $this->assertSame(
+            $firstcmid,
+            (int) $second['modules'][0]['cmid'],
+            'FIFO matching must reuse the first existing module for the first schema entry.'
+        );
+        $this->assertSame(
+            $secondcmid,
+            (int) $second['modules'][1]['cmid'],
+            'FIFO matching must reuse the second existing module for the second schema entry.'
+        );
+        $this->assertSame(2, (int) $DB->count_records(
+            'course_modules',
+            ['course' => $courseid, 'section' => $sectionid]
+        ));
     }
 
     /**
@@ -1820,8 +1988,11 @@ XML;
         $this->assertTrue($result['success']);
         $ids = array_column($result['courses'], 'id');
         $this->assertContains((int) $visible->id, $ids);
-        $this->assertNotContains((int) $hidden->id, $ids,
-            'Hidden courses must be skipped for users without moodle/course:viewhiddencourses.');
+        $this->assertNotContains(
+            (int) $hidden->id,
+            $ids,
+            'Hidden courses must be skipped for users without moodle/course:viewhiddencourses.'
+        );
     }
 
     /**
@@ -1853,8 +2024,11 @@ XML;
         $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course]);
         $quizid = (int) $quiz->id;
         foreach ($questionids as $qid) {
-            $this->assertNotSame(false, quiz_add_quiz_question($qid, $quiz),
-                'Each imported question must be attachable to the quiz.');
+            $this->assertNotSame(
+                false,
+                quiz_add_quiz_question($qid, $quiz),
+                'Each imported question must be attachable to the quiz.'
+            );
         }
         $this->assertCount(2, $DB->get_records('quiz_slots', ['quizid' => $quizid]));
 
@@ -1877,10 +2051,16 @@ XML;
         $this->assertStringContainsString('PHPUnit Question 2', $content);
 
         // qtype and two-decimal mark in the heading of each question; slot numbers 1..2 exist.
-        $this->assertMatchesRegularExpression('/###\s*1\.\s*\S[^#]*\s*\[multichoice\]\s*\(\s*[\d.]+\s*\)/',
-            $content, 'The first heading must carry the slot number, qtype and mark.');
-        $this->assertMatchesRegularExpression('/###\s*2\.\s*\S[^#]*\s*\[multichoice\]\s*\(\s*[\d.]+\s*\)/',
-            $content, 'The second heading must carry the slot number, qtype and mark.');
+        $this->assertMatchesRegularExpression(
+            '/###\s*1\.\s*\S[^#]*\s*\[multichoice\]\s*\(\s*[\d.]+\s*\)/',
+            $content,
+            'The first heading must carry the slot number, qtype and mark.'
+        );
+        $this->assertMatchesRegularExpression(
+            '/###\s*2\.\s*\S[^#]*\s*\[multichoice\]\s*\(\s*[\d.]+\s*\)/',
+            $content,
+            'The second heading must carry the slot number, qtype and mark.'
+        );
 
         // Correct answers are marked [✓], wrong ones [ ] — with their (trimmed) fractions.
         $this->assertStringContainsString('[✓]', $content);
@@ -1922,10 +2102,18 @@ XML;
         $DB->set_field('question', 'name', 'Мультивыбор<br>со словами', ['id' => $mcquestionid]);
         \question_bank::notify_question_edited($mcquestionid);
         // In Moodle 4.0+ the category lives on question_bank_entries, not on question.
-        $entryid = $DB->get_field('question_versions', 'questionbankentryid',
-            ['questionid' => $mcquestionid], MUST_EXIST);
-        $category = $DB->get_field('question_bank_entries', 'questioncategoryid',
-            ['id' => $entryid], MUST_EXIST);
+        $entryid = $DB->get_field(
+            'question_versions',
+            'questionbankentryid',
+            ['questionid' => $mcquestionid],
+            MUST_EXIST
+        );
+        $category = $DB->get_field(
+            'question_bank_entries',
+            'questioncategoryid',
+            ['id' => $entryid],
+            MUST_EXIST
+        );
 
         // A truefalse question in the same category: the generator keeps the name as given, so
         // the markup reaches the database and the rendering has to cope with it.
@@ -1938,8 +2126,11 @@ XML;
 
         $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course]);
         foreach ([$mcquestionid, $tfquestionid] as $qid) {
-            $this->assertNotSame(false, quiz_add_quiz_question($qid, $quiz),
-                'Both questions must be attachable to the quiz.');
+            $this->assertNotSame(
+                false,
+                quiz_add_quiz_question($qid, $quiz),
+                'Both questions must be attachable to the quiz.'
+            );
         }
 
         $result = external_api::clean_returnvalue(
@@ -1964,12 +2155,19 @@ XML;
             }
         }
         $this->assertNotSame('', $tfblock, 'The truefalse question must be rendered as its own block.');
-        $this->assertSame(1, substr_count($tfblock, '[✓]'),
-            'Exactly one truefalse option must be marked as correct.');
+        $this->assertSame(
+            1,
+            substr_count($tfblock, '[✓]'),
+            'Exactly one truefalse option must be marked as correct.'
+        );
         $this->assertStringContainsString(
-            '- [✓] ' . get_string('true', 'qtype_truefalse') . ' (1)', $tfblock);
+            '- [✓] ' . get_string('true', 'qtype_truefalse') . ' (1)',
+            $tfblock
+        );
         $this->assertStringContainsString(
-            '- [ ] ' . get_string('false', 'qtype_truefalse') . ' (0)', $tfblock);
+            '- [ ] ' . get_string('false', 'qtype_truefalse') . ' (0)',
+            $tfblock
+        );
     }
 
     /**
@@ -2016,8 +2214,11 @@ XML;
         $this->assertSame('', (string) $mod['content'], 'No quiz content may leak to a student.');
 
         $codes = array_column((array) $mod['warnings'], 'warningcode');
-        $this->assertContains('accessdenied', $codes,
-            'A student without review rights must get an accessdenied warning.');
+        $this->assertContains(
+            'accessdenied',
+            $codes,
+            'A student without review rights must get an accessdenied warning.'
+        );
     }
 
     /**
@@ -2041,15 +2242,21 @@ XML;
         // Deletion renumbers the following sections, so candidates are reported top-down.
         $this->assertSame([3, 2, 1], array_column($result['sections'], 'section'));
         foreach ($result['sections'] as $found) {
-            $this->assertNotSame('', trim((string) $found['name']),
-                'Each deleted section must carry a resolved display name.');
+            $this->assertNotSame(
+                '',
+                trim((string) $found['name']),
+                'Each deleted section must carry a resolved display name.'
+            );
         }
         $this->assertEmpty($result['warnings']);
 
         // Only the general section survives in the database.
         $this->assertCount(1, $DB->get_records('course_sections', ['course' => (int) $course->id]));
-        $this->assertSame(0, (int) $DB->get_field('course_sections', 'section',
-            ['course' => (int) $course->id]));
+        $this->assertSame(0, (int) $DB->get_field(
+            'course_sections',
+            'section',
+            ['course' => (int) $course->id]
+        ));
     }
 
     /**
@@ -2102,8 +2309,11 @@ XML;
 
         // Surviving sections were renumbered, so verify the label now sits in a real section.
         $labelcm = $DB->get_record('course_modules', ['id' => (int) $label->cmid], 'section', MUST_EXIST);
-        $this->assertGreaterThan(0, (int) $labelcm->section,
-            'The section holding the label must survive the run.');
+        $this->assertGreaterThan(
+            0,
+            (int) $labelcm->section,
+            'The section holding the label must survive the run.'
+        );
     }
 
     /**
@@ -2128,8 +2338,11 @@ XML;
         $this->assertSame([], $result['sections']);
         $this->assertEmpty($result['warnings']);
         $this->assertCount(1, $DB->get_records('course_sections', ['course' => (int) $course->id]));
-        $this->assertSame(0, (int) $DB->get_field('course_sections', 'section',
-            ['course' => (int) $course->id]));
+        $this->assertSame(0, (int) $DB->get_field(
+            'course_sections',
+            'section',
+            ['course' => (int) $course->id]
+        ));
     }
 
     /**
@@ -2164,8 +2377,12 @@ XML;
         course_create_sections_if_missing($course, [1, 2, 3]);
 
         // Hide section 2: a hidden placeholder must survive the cleanup untouched.
-        $hiddensection = $DB->get_record('course_sections',
-            ['course' => (int) $course->id, 'section' => 2], '*', MUST_EXIST);
+        $hiddensection = $DB->get_record(
+            'course_sections',
+            ['course' => (int) $course->id, 'section' => 2],
+            '*',
+            MUST_EXIST
+        );
         $DB->update_record('course_sections', (object) [
             'id' => (int) $hiddensection->id,
             'visible' => 0,
@@ -2183,8 +2400,11 @@ XML;
         $this->assertEmpty($result['warnings']);
 
         // General section plus the hidden one survive; section 2 was renumbered to 1.
-        $survivors = $DB->get_records('course_sections',
-            ['course' => (int) $course->id], 'section ASC');
+        $survivors = $DB->get_records(
+            'course_sections',
+            ['course' => (int) $course->id],
+            'section ASC'
+        );
         $this->assertCount(2, $survivors);
         $hiddensurvivor = null;
         foreach ($survivors as $record) {
@@ -2193,8 +2413,11 @@ XML;
             }
         }
         $this->assertNotNull($hiddensurvivor, 'The hidden section must survive the cleanup.');
-        $this->assertSame(0, (int) $hiddensurvivor->visible,
-            'The surviving section must still be hidden.');
+        $this->assertSame(
+            0,
+            (int) $hiddensurvivor->visible,
+            'The surviving section must still be hidden.'
+        );
     }
 
     // ---------------------------------------------------------------------
@@ -2545,8 +2768,10 @@ XML;
         // A course holding only the general section: section number 3 does not exist yet.
         $course = $this->getDataGenerator()->create_course(['numsections' => 0]);
         $courseid = (int) $course->id;
-        $this->assertFalse($DB->record_exists('course_sections', ['course' => $courseid, 'section' => 3]),
-            'The fixture must start without section 3.');
+        $this->assertFalse(
+            $DB->record_exists('course_sections', ['course' => $courseid, 'section' => 3]),
+            'The fixture must start without section 3.'
+        );
 
         $result = external_api::clean_returnvalue(
             populate_course::execute_returns(),
@@ -2564,19 +2789,27 @@ XML;
         );
 
         $this->assertTrue($result['success']);
-        $this->assertSame(1, (int) $result['sectionsprocessed'],
-            'A missing explicit section must be created and processed, not skipped.');
+        $this->assertSame(
+            1,
+            (int) $result['sectionsprocessed'],
+            'A missing explicit section must be created and processed, not skipped.'
+        );
         $this->assertSame(1, (int) $result['modulescreated']);
         $codes = array_column((array) $result['warnings'], 'warningcode');
-        $this->assertNotContains('populatesectionnotfound', $codes,
-            'An absent explicit section number must be created instead of reported as not found.');
+        $this->assertNotContains(
+            'populatesectionnotfound',
+            $codes,
+            'An absent explicit section number must be created instead of reported as not found.'
+        );
 
         $section = $DB->get_record('course_sections', ['course' => $courseid, 'section' => 3], '*', MUST_EXIST);
         $this->assertSame('Новая секция', (string) $section->name);
         $cmid = (int) $result['modules'][0]['cmid'];
-        $this->assertSame((int) $section->id,
+        $this->assertSame(
+            (int) $section->id,
             (int) $DB->get_field('course_modules', 'section', ['id' => $cmid], MUST_EXIST),
-            'The created module must land inside the created section.');
+            'The created module must land inside the created section.'
+        );
     }
 
     /**
@@ -2628,10 +2861,16 @@ XML;
         }
 
         // The existing quiz survived the failed update: same cmid, same instance, same quiz record.
-        $this->assertSame($quizid, (int) $DB->get_field('course_modules', 'instance',
-            ['id' => $cmid, 'course' => $courseid], MUST_EXIST));
-        $this->assertTrue($DB->record_exists('quiz', ['id' => $quizid]),
-            'A failed quiz update must not delete the existing activity.');
+        $this->assertSame($quizid, (int) $DB->get_field(
+            'course_modules',
+            'instance',
+            ['id' => $cmid, 'course' => $courseid],
+            MUST_EXIST
+        ));
+        $this->assertTrue(
+            $DB->record_exists('quiz', ['id' => $quizid]),
+            'A failed quiz update must not delete the existing activity.'
+        );
     }
 
     /**
@@ -2686,12 +2925,22 @@ XML;
         $this->assertSame(0, (int) $second['modulescreated']);
         $this->assertSame(0, (int) $second['modulesdeleted']);
         $this->assertSame('updated', $second['modules'][0]['action']);
-        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
-            'Rebuilding the quiz slots must preserve the course module id.');
-        $this->assertSame($quizid, (int) $DB->get_field('course_modules', 'instance',
-            ['id' => $cmid], MUST_EXIST));
-        $this->assertSame(1, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
-            'The rebuilt quiz must carry exactly the requested question slots.');
+        $this->assertSame(
+            $cmid,
+            (int) $second['modules'][0]['cmid'],
+            'Rebuilding the quiz slots must preserve the course module id.'
+        );
+        $this->assertSame($quizid, (int) $DB->get_field(
+            'course_modules',
+            'instance',
+            ['id' => $cmid],
+            MUST_EXIST
+        ));
+        $this->assertSame(
+            1,
+            (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'The rebuilt quiz must carry exactly the requested question slots.'
+        );
     }
 
     /**
@@ -2748,14 +2997,23 @@ XML;
         );
         $this->assertTrue($second['success']);
         $this->assertSame(1, (int) $second['modulesupdated']);
-        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
-            'The quiz must be updated in place instead of being recreated.');
+        $this->assertSame(
+            $cmid,
+            (int) $second['modules'][0]['cmid'],
+            'The quiz must be updated in place instead of being recreated.'
+        );
 
-        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
-            'A duplicate-only rebuild must keep both question slots.');
+        $this->assertSame(
+            2,
+            (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'A duplicate-only rebuild must keep both question slots.'
+        );
         $sumgrades = (float) $DB->get_field('quiz', 'sumgrades', ['id' => $quizid], MUST_EXIST);
-        $this->assertGreaterThan(0.0, $sumgrades,
-            'The updated quiz must keep a positive sumgrades value.');
+        $this->assertGreaterThan(
+            0.0,
+            $sumgrades,
+            'The updated quiz must keep a positive sumgrades value.'
+        );
     }
 
     /**
@@ -2775,10 +3033,14 @@ XML;
         $method->setAccessible(true);
         $method->invoke(null, $data);
 
-        $this->assertFalse(property_exists($data, 'gradepass'),
-            'The locale formatted gradepass must not reach the grade_items update.');
-        $this->assertFalse(property_exists($data, 'gradepass_attempts'),
-            'Itemnumber suffixed gradepass fields must be dropped as well.');
+        $this->assertFalse(
+            property_exists($data, 'gradepass'),
+            'The locale formatted gradepass must not reach the grade_items update.'
+        );
+        $this->assertFalse(
+            property_exists($data, 'gradepass_attempts'),
+            'Itemnumber suffixed gradepass fields must be dropped as well.'
+        );
         $this->assertTrue(property_exists($data, 'grademax'));
         $this->assertTrue(property_exists($data, 'name'));
     }
@@ -2798,10 +3060,14 @@ XML;
         // PHPUnit courses have newsitems=0, so section 0 has no auto-created modules:
         // create the system modules explicitly via the data generator and pin their cmids.
         // The generator returns the module record with an extra ->cmid field (data_generator.php:522).
-        $forumcm = $this->getDataGenerator()->create_module('forum',
-            ['course' => $courseid, 'section' => 0]);
-        $qbankcm = $this->getDataGenerator()->create_module('qbank',
-            ['course' => $courseid, 'section' => 0]);
+        $forumcm = $this->getDataGenerator()->create_module(
+            'forum',
+            ['course' => $courseid, 'section' => 0]
+        );
+        $qbankcm = $this->getDataGenerator()->create_module(
+            'qbank',
+            ['course' => $courseid, 'section' => 0]
+        );
         $forumcmid = (int) $forumcm->cmid;
         $qbankcmid = (int) $qbankcm->cmid;
 
@@ -2815,20 +3081,33 @@ XML;
             ]])
         );
         $this->assertTrue($result['success']);
-        $this->assertSame(0, (int) $result['modulesdeleted'],
-            'Replace mode must not delete system modules outside SUPPORTED_MODS.');
+        $this->assertSame(
+            0,
+            (int) $result['modulesdeleted'],
+            'Replace mode must not delete system modules outside SUPPORTED_MODS.'
+        );
 
-        $this->assertTrue($DB->record_exists('course_modules', ['id' => $forumcmid]),
-            'The forum module must survive a replace run.');
-        $this->assertTrue($DB->record_exists('course_modules', ['id' => $qbankcmid]),
-            'The qbank module must survive a replace run.');
+        $this->assertTrue(
+            $DB->record_exists('course_modules', ['id' => $forumcmid]),
+            'The forum module must survive a replace run.'
+        );
+        $this->assertTrue(
+            $DB->record_exists('course_modules', ['id' => $qbankcmid]),
+            'The qbank module must survive a replace run.'
+        );
 
         $section = $DB->get_record('course_sections', ['course' => $courseid, 'section' => 0], '*', MUST_EXIST);
         $sequence = array_filter(array_map('intval', explode(',', (string) $section->sequence)));
-        $this->assertContains($forumcmid, $sequence,
-            'The preserved forum cmid must stay in the section sequence.');
-        $this->assertContains($qbankcmid, $sequence,
-            'The preserved qbank cmid must stay in the section sequence.');
+        $this->assertContains(
+            $forumcmid,
+            $sequence,
+            'The preserved forum cmid must stay in the section sequence.'
+        );
+        $this->assertContains(
+            $qbankcmid,
+            $sequence,
+            'The preserved qbank cmid must stay in the section sequence.'
+        );
     }
 
     /**
@@ -2868,12 +3147,21 @@ XML;
             populate_course::execute($courseid, 'replace', $schema)
         );
         $this->assertTrue($second['success']);
-        $this->assertSame('updated', $second['modules'][0]['action'],
-            'The page module must be updated in place, not recreated.');
-        $this->assertSame($pagecmid, (int) $second['modules'][0]['cmid'],
-            'The cmid must be preserved across the repeat run.');
-        $this->assertSame($sectionsafterfirst, $DB->count_records('course_sections', ['course' => $courseid]),
-            'A repeat run must not create a duplicate section.');
+        $this->assertSame(
+            'updated',
+            $second['modules'][0]['action'],
+            'The page module must be updated in place, not recreated.'
+        );
+        $this->assertSame(
+            $pagecmid,
+            (int) $second['modules'][0]['cmid'],
+            'The cmid must be preserved across the repeat run.'
+        );
+        $this->assertSame(
+            $sectionsafterfirst,
+            $DB->count_records('course_sections', ['course' => $courseid]),
+            'A repeat run must not create a duplicate section.'
+        );
 
         // Exactly one section carries the name, regardless of case.
         $matches = 0;
@@ -2917,12 +3205,18 @@ XML;
         $this->assertTrue($second['success']);
         $this->assertSame(0, $second['imported']);
         $this->assertSame(2, $second['skipped']);
-        $this->assertSame($firstcategoryid, (int) $second['categoryid'],
-            'A case-variant category name must resolve to the existing category.');
+        $this->assertSame(
+            $firstcategoryid,
+            (int) $second['categoryid'],
+            'A case-variant category name must resolve to the existing category.'
+        );
         $secondids = array_map('intval', (array) $second['questionids']);
         sort($secondids);
-        $this->assertSame($firstids, $secondids,
-            'A fully duplicated import must return the ids of the already stored questions.');
+        $this->assertSame(
+            $firstids,
+            $secondids,
+            'A fully duplicated import must return the ids of the already stored questions.'
+        );
 
         // 3. Exactly one category carries the name in the bank context, regardless of case.
         $cm = \core_question\local\bank\question_bank_helper::get_default_open_instance_system_type($course, true);
@@ -2964,8 +3258,11 @@ XML;
         );
         $this->assertTrue($second['success']);
         $this->assertFalse((bool) $second['created'], 'A case-variant name must not recreate the category.');
-        $this->assertSame($categoryid, (int) $second['categoryid'],
-            'A case-variant category name must resolve to the existing category.');
+        $this->assertSame(
+            $categoryid,
+            (int) $second['categoryid'],
+            'A case-variant category name must resolve to the existing category.'
+        );
 
         // 3. A child resolves its parent by a case-variant name.
         $child = external_api::clean_returnvalue(
@@ -2974,8 +3271,11 @@ XML;
         );
         $this->assertTrue($child['success']);
         $parentidofchild = (int) $DB->get_field('course_categories', 'parent', ['id' => (int) $child['categoryid']]);
-        $this->assertSame($categoryid, $parentidofchild,
-            'Child category must be stored under the parent resolved by a case-variant name.');
+        $this->assertSame(
+            $categoryid,
+            $parentidofchild,
+            'Child category must be stored under the parent resolved by a case-variant name.'
+        );
 
         // 4. Exactly one top-level row carries the name, regardless of case.
         $matches = 0;
@@ -3038,10 +3338,16 @@ XML;
         $found = $this->find_structured_module($structure, $cmid);
         $this->assertNotNull($found, 'The resource module must be listed in the structure.');
         $this->assertSame('resource', $found['modname']);
-        $this->assertSame(mb_strlen($text), (int) $found['char_count_estimate'],
-            'char_count_estimate must equal the character count of the extracted text.');
-        $this->assertNotSame(strlen($text), (int) $found['char_count_estimate'],
-            'char_count_estimate must count characters, not bytes.');
+        $this->assertSame(
+            mb_strlen($text),
+            (int) $found['char_count_estimate'],
+            'char_count_estimate must equal the character count of the extracted text.'
+        );
+        $this->assertNotSame(
+            strlen($text),
+            (int) $found['char_count_estimate'],
+            'char_count_estimate must count characters, not bytes.'
+        );
     }
 
     /**
@@ -3118,17 +3424,36 @@ XML;
         $this->assertTrue($second['success']);
         $this->assertGreaterThanOrEqual(1, (int) $second['modulesupdated']);
         $this->assertSame('updated', $second['modules'][0]['action']);
-        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
-            'An idempotent quiz rebuild must preserve the course module id.');
-        $this->assertSame($quizid, (int) $DB->get_field('course_modules', 'instance',
-            ['id' => $cmid], MUST_EXIST),
-            'An idempotent quiz rebuild must preserve the quiz instance.');
-        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
-            'An idempotent quiz rebuild must keep both question slots.');
-        $this->assertSame($attemptsbefore, (int) $DB->count_records('quiz_attempts', ['quiz' => $quizid]),
-            'An idempotent quiz rebuild must not delete existing attempts.');
-        $this->assertSame(0, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST),
-            'visible=0 from the schema must be applied to course_modules.visible.');
+        $this->assertSame(
+            $cmid,
+            (int) $second['modules'][0]['cmid'],
+            'An idempotent quiz rebuild must preserve the course module id.'
+        );
+        $this->assertSame(
+            $quizid,
+            (int) $DB->get_field(
+                'course_modules',
+                'instance',
+                ['id' => $cmid],
+                MUST_EXIST
+            ),
+            'An idempotent quiz rebuild must preserve the quiz instance.'
+        );
+        $this->assertSame(
+            2,
+            (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'An idempotent quiz rebuild must keep both question slots.'
+        );
+        $this->assertSame(
+            $attemptsbefore,
+            (int) $DB->count_records('quiz_attempts', ['quiz' => $quizid]),
+            'An idempotent quiz rebuild must not delete existing attempts.'
+        );
+        $this->assertSame(
+            0,
+            (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST),
+            'visible=0 from the schema must be applied to course_modules.visible.'
+        );
     }
 
     /**
@@ -3170,13 +3495,26 @@ XML;
             populate_course::execute($courseid, 'replace', $buildsections('<p>v1</p>'))
         );
         $this->assertTrue($second['success']);
-        $this->assertSame('updated', $second['modules'][0]['action'],
-            'An unchanged label must be updated in place, not recreated.');
-        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
-            'An unchanged label must keep the same course module id.');
-        $this->assertSame($labelid, (int) $DB->get_field('course_modules', 'instance',
-            ['id' => $cmid], MUST_EXIST),
-            'An unchanged label must keep the same label instance.');
+        $this->assertSame(
+            'updated',
+            $second['modules'][0]['action'],
+            'An unchanged label must be updated in place, not recreated.'
+        );
+        $this->assertSame(
+            $cmid,
+            (int) $second['modules'][0]['cmid'],
+            'An unchanged label must keep the same course module id.'
+        );
+        $this->assertSame(
+            $labelid,
+            (int) $DB->get_field(
+                'course_modules',
+                'instance',
+                ['id' => $cmid],
+                MUST_EXIST
+            ),
+            'An unchanged label must keep the same label instance.'
+        );
 
         // A content change recreates the label with a new cmid.
         $third = external_api::clean_returnvalue(
@@ -3184,7 +3522,10 @@ XML;
             populate_course::execute($courseid, 'replace', $buildsections('<p>v2</p>'))
         );
         $this->assertTrue($third['success']);
-        $this->assertNotSame($cmid, (int) $third['modules'][0]['cmid'],
-            'A label whose content changed must be recreated with a new cmid.');
+        $this->assertNotSame(
+            $cmid,
+            (int) $third['modules'][0]['cmid'],
+            'A label whose content changed must be recreated with a new cmid.'
+        );
     }
 }

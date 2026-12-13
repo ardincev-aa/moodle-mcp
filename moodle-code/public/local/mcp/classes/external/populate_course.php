@@ -43,7 +43,6 @@ require_once($CFG->dirroot . '/course/modlib.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class populate_course extends external_api {
-
     /**
      * Module types this web service is able to create.
      */
@@ -74,8 +73,12 @@ class populate_course extends external_api {
                 [],
             ),
             'maxgrade' => new external_value(PARAM_FLOAT, 'Maximum grade for the quiz activity', VALUE_DEFAULT, 10.0),
-            'draftitemid' => new external_value(PARAM_INT, 'Draft item id of an uploaded file (resource only)',
-                VALUE_DEFAULT, 0),
+            'draftitemid' => new external_value(
+                PARAM_INT,
+                'Draft item id of an uploaded file (resource only)',
+                VALUE_DEFAULT,
+                0
+            ),
             'display' => new external_value(
                 PARAM_INT,
                 'Display mode for resource: 0=auto, 1=embed, 2=frame, 3=new, 4=download, 5=open, 6=popup',
@@ -194,8 +197,17 @@ class populate_course extends external_api {
             $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
 
             $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
-            $sectionresult = self::resolve_and_prepare_section($sectionnum, $name, $summary, $visible, $index,
-                $courseid, $course, $allsections, $warnings);
+            $sectionresult = self::resolve_and_prepare_section(
+                $sectionnum,
+                $name,
+                $summary,
+                $visible,
+                $index,
+                $courseid,
+                $course,
+                $allsections,
+                $warnings
+            );
             if ($sectionresult['failure'] !== null) {
                 return $sectionresult['failure'];
             }
@@ -232,9 +244,20 @@ class populate_course extends external_api {
 
             // Create or update the requested modules in schema order.
             foreach ($modules as $mindex => $module) {
-                $failure = self::process_module($course, (object) $section, is_array($module) ? $module : [], $mode,
-                    $existingcmlist, $orderedcmids, $modulereport, $warnings, $modulescreated, $modulesupdated,
-                    $index, $mindex);
+                $failure = self::process_module(
+                    $course,
+                    (object) $section,
+                    is_array($module) ? $module : [],
+                    $mode,
+                    $existingcmlist,
+                    $orderedcmids,
+                    $modulereport,
+                    $warnings,
+                    $modulescreated,
+                    $modulesupdated,
+                    $index,
+                    $mindex
+                );
                 if ($failure !== null) {
                     return $failure;
                 }
@@ -379,8 +402,12 @@ class populate_course extends external_api {
      * @param array &$warnings Warning list, appended on every failed delete.
      * @param int &$modulesdeleted Deleted module counter, incremented on success.
      */
-    protected static function delete_leftover_modules(array $existingcmlist, array &$orderedcmids,
-            array &$warnings, int &$modulesdeleted): void {
+    protected static function delete_leftover_modules(
+        array $existingcmlist,
+        array &$orderedcmids,
+        array &$warnings,
+        int &$modulesdeleted
+    ): void {
         $faileddeletecmids = [];
         foreach ($existingcmlist as $leftovercms) {
             foreach ((array) $leftovercms as $leftovercm) {
@@ -433,9 +460,20 @@ class populate_course extends external_api {
      * @param int $mindex Module index inside the section, used in error items.
      * @return array|null Failure payload for a short circuit, null when the module was handled.
      */
-    protected static function process_module(object $course, object $section, array $module, string $mode,
-            array &$existingcmlist, array &$orderedcmids, array &$modulereport, array &$warnings,
-            int &$modulescreated, int &$modulesupdated, int $index, int $mindex): ?array {
+    protected static function process_module(
+        object $course,
+        object $section,
+        array $module,
+        string $mode,
+        array &$existingcmlist,
+        array &$orderedcmids,
+        array &$modulereport,
+        array &$warnings,
+        int &$modulescreated,
+        int &$modulesupdated,
+        int $index,
+        int $mindex
+    ): ?array {
         try {
             $modname = mb_strtolower(trim((string) ($module['modname'] ?? '')));
             $modulename = trim((string) ($module['name'] ?? ''));
@@ -468,16 +506,24 @@ class populate_course extends external_api {
             if ($matchedcm !== null) {
                 // Update the existing module in place instead of deleting and recreating it.
                 try {
-                    $updated = self::update_module($course, $section, $matchedcm,
-                        ['modname' => $modname, 'name' => $modulename] + $module, $warnings);
+                    $updated = self::update_module(
+                        $course,
+                        $section,
+                        $matchedcm,
+                        ['modname' => $modname, 'name' => $modulename] + $module,
+                        $warnings
+                    );
                 } catch (\required_capability_exception $e) {
                     // A capability rejection must abort the request, not be reported as a DB error.
                     throw $e;
                 } catch (\Throwable $e) {
                     error_log('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
                         ']: ' . $e->getMessage());
-                    return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
-                        get_string('populateerror_db', 'local_mcp'));
+                    return self::failure(
+                        'populatedb',
+                        'sections[' . $index . '][modules][' . $mindex . ']',
+                        get_string('populateerror_db', 'local_mcp')
+                    );
                 }
                 if (is_array($updated) && !empty($updated['cmid'])) {
                     $modulesupdated++;
@@ -499,8 +545,11 @@ class populate_course extends external_api {
                 } catch (\Throwable $e) {
                     error_log('MCPPopulateCourse module handling failure in sections[' . $index . '][' . $mindex .
                         ']: ' . $e->getMessage());
-                    return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
-                        get_string('populateerror_db', 'local_mcp'));
+                    return self::failure(
+                        'populatedb',
+                        'sections[' . $index . '][modules][' . $mindex . ']',
+                        get_string('populateerror_db', 'local_mcp')
+                    );
                 }
                 if (is_array($created) && !empty($created['cmid'])) {
                     $modulescreated++;
@@ -517,8 +566,11 @@ class populate_course extends external_api {
         } catch (\Throwable $e) {
             error_log('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
                 ']: ' . $e->getMessage());
-            return self::failure('populatedb', 'sections[' . $index . '][modules][' . $mindex . ']',
-                get_string('populateerror_db', 'local_mcp'));
+            return self::failure(
+                'populatedb',
+                'sections[' . $index . '][modules][' . $mindex . ']',
+                get_string('populateerror_db', 'local_mcp')
+            );
         }
 
         return null;
@@ -591,8 +643,17 @@ class populate_course extends external_api {
      * @param array &$warnings Warning list, appended when the section cannot be created.
      * @return array {section: ?object, failure: ?array} Section null + failure null means "skip".
      */
-    protected static function resolve_and_prepare_section(int $sectionnum, string $name, string $summary, int $visible,
-            int $index, int $courseid, object $course, array &$allsections, array &$warnings): array {
+    protected static function resolve_and_prepare_section(
+        int $sectionnum,
+        string $name,
+        string $summary,
+        int $visible,
+        int $index,
+        int $courseid,
+        object $course,
+        array &$allsections,
+        array &$warnings
+    ): array {
         $section = self::resolve_section($sectionnum, $name, $allsections);
         $issectionnew = false;
         if ($section === false && $sectionnum >= 0) {
@@ -608,8 +669,11 @@ class populate_course extends external_api {
             } catch (\moodle_exception $e) {
                 error_log('MCPPopulateCourse section creation failure (course ' . $courseid . ', section ' .
                     $sectionnum . '): ' . $e->getMessage());
-                return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
-                    get_string('populateerror_db', 'local_mcp'))];
+                return ['section' => null, 'failure' => self::failure(
+                    'populatedb',
+                    'sections[' . $index . ']',
+                    get_string('populateerror_db', 'local_mcp')
+                )];
             }
             $section = self::resolve_section($sectionnum, $name, $allsections);
             if ($section === false) {
@@ -629,13 +693,19 @@ class populate_course extends external_api {
                 $newsection = course_create_section($courseid);
             } catch (\moodle_exception $e) {
                 error_log('MCPPopulateCourse section creation failure (course ' . $courseid . '): ' . $e->getMessage());
-                return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
-                    get_string('populateerror_db', 'local_mcp'))];
+                return ['section' => null, 'failure' => self::failure(
+                    'populatedb',
+                    'sections[' . $index . ']',
+                    get_string('populateerror_db', 'local_mcp')
+                )];
             }
             if (empty($newsection->id) || empty($newsection->section)) {
                 error_log('MCPPopulateCourse section creation returned an incomplete record (course ' . $courseid . ')');
-                return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
-                    get_string('populateerror_db', 'local_mcp'))];
+                return ['section' => null, 'failure' => self::failure(
+                    'populatedb',
+                    'sections[' . $index . ']',
+                    get_string('populateerror_db', 'local_mcp')
+                )];
             }
             $section = clone $newsection;
             $issectionnew = true;
@@ -643,8 +713,10 @@ class populate_course extends external_api {
 
         // Write the section metadata only when it actually differs from the request. The name check
         // is case-insensitive to mirror resolve_section(): a case-only change must not rewrite the section.
-        if ($issectionnew || ($name !== '' && mb_strtolower(trim((string) $section->name)) !== mb_strtolower(trim($name)))
-                || (int) $section->visible !== $visible) {
+        if (
+            $issectionnew || ($name !== '' && mb_strtolower(trim((string) $section->name)) !== mb_strtolower(trim($name)))
+                || (int) $section->visible !== $visible
+        ) {
             $sectiondata = (object) [
                 'summaryformat' => FORMAT_HTML,
                 'visible' => $issectionnew ? 1 : $visible,
@@ -659,8 +731,11 @@ class populate_course extends external_api {
                 course_update_section($course, $section, $sectiondata);
             } catch (\moodle_exception $e) {
                 error_log('MCPPopulateCourse section update failure (course ' . $courseid . '): ' . $e->getMessage());
-                return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
-                    get_string('populateerror_db', 'local_mcp'))];
+                return ['section' => null, 'failure' => self::failure(
+                    'populatedb',
+                    'sections[' . $index . ']',
+                    get_string('populateerror_db', 'local_mcp')
+                )];
             }
         }
 
@@ -669,8 +744,11 @@ class populate_course extends external_api {
             $allsections = self::load_sections($courseid);
         } catch (\dml_exception $e) {
             error_log('MCPPopulateCourse sections reload DB failure: ' . $e->getMessage());
-            return ['section' => null, 'failure' => self::failure('populatedb', 'sections[' . $index . ']',
-                get_string('populateerror_db', 'local_mcp'))];
+            return ['section' => null, 'failure' => self::failure(
+                'populatedb',
+                'sections[' . $index . ']',
+                get_string('populateerror_db', 'local_mcp')
+            )];
         }
 
         return ['section' => $section, 'failure' => null];
@@ -688,8 +766,12 @@ class populate_course extends external_api {
      * @return array|false ['cmid' => int, 'instance' => int] on success, false on a recoverable failure.
      * @throws \required_capability_exception When the user may not add instances of this module type.
      */
-    protected static function create_module(object $course, object $section, array $module,
-            array &$warnings): array|false {
+    protected static function create_module(
+        object $course,
+        object $section,
+        array $module,
+        array &$warnings
+    ): array|false {
         if (!isset($module['modname']) || !is_string($module['modname'])) {
             return false;
         }
@@ -731,8 +813,15 @@ class populate_course extends external_api {
         }
 
         try {
-            $moduleinfo = self::build_module_info($modtype, (int) $course->id, (object) $section,
-                $name, $intro, $content, $visible);
+            $moduleinfo = self::build_module_info(
+                $modtype,
+                (int) $course->id,
+                (object) $section,
+                $name,
+                $intro,
+                $content,
+                $visible
+            );
             if ($modtype === 'resource') {
                 // resource_add_instance() moves the files of draft area 'files' into mod_resource/content
                 // through resource_set_mainfile(); display (0..6) drives how the file is shown.
@@ -773,11 +862,24 @@ class populate_course extends external_api {
      * @param array &$warnings Warning list, appended on recoverable failures.
      * @return array|false ['cmid' => int, 'instance' => int] on success, false on failure.
      */
-    protected static function create_quiz_module(object $course, object $section, string $name, string $intro,
-            array $questionids, float $maxgrade, array &$warnings): array|false {
+    protected static function create_quiz_module(
+        object $course,
+        object $section,
+        string $name,
+        string $intro,
+        array $questionids,
+        float $maxgrade,
+        array &$warnings
+    ): array|false {
         try {
             $result = \local_mcp\external\create_quiz::execute(
-                (int) $course->id, $name, $intro, (int) $section->section, $questionids, (float) $maxgrade);
+                (int) $course->id,
+                $name,
+                $intro,
+                (int) $section->section,
+                $questionids,
+                (float) $maxgrade
+            );
         } catch (\required_capability_exception $e) {
             // Do not swallow a capability rejection: it must abort the whole populate run.
             throw $e;
@@ -810,8 +912,15 @@ class populate_course extends external_api {
      * fields below are the ones add_moduleinfo() reads unconditionally, the per-type fields are
      * the ones the *_add_instance() callbacks of the corresponding module require.
      */
-    protected static function build_module_info(string $modtype, int $courseid, object $section, string $name,
-        string $intro, string $content = '', int $visible = 1): object {
+    protected static function build_module_info(
+        string $modtype,
+        int $courseid,
+        object $section,
+        string $name,
+        string $intro,
+        string $content = '',
+        int $visible = 1
+    ): object {
         global $DB;
 
         // add_moduleinfo() expects the modules.id (field 'module'), not just the module name.
@@ -931,8 +1040,13 @@ class populate_course extends external_api {
      * @param array &$warnings Warning list, appended on recoverable failures.
      * @return array|false ['action' => 'updated', 'cmid' => int] on success, false on a recoverable failure.
      */
-    protected static function update_module(object $course, object $section, object $cm, array $module,
-            array &$warnings): array|false {
+    protected static function update_module(
+        object $course,
+        object $section,
+        object $cm,
+        array $module,
+        array &$warnings
+    ): array|false {
         global $CFG, $DB;
 
         require_once($CFG->dirroot . '/course/modlib.php');
@@ -963,8 +1077,16 @@ class populate_course extends external_api {
             $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
             $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
 
-            return self::update_quiz_module($course, $cm, $name, $intro, $questionids, $maxgrade, $visible,
-                $warnings);
+            return self::update_quiz_module(
+                $course,
+                $cm,
+                $name,
+                $intro,
+                $questionids,
+                $maxgrade,
+                $visible,
+                $warnings
+            );
         }
 
         // get_cm() hands back a read-only cm_info wrapper, while update_moduleinfo() writes the
@@ -976,7 +1098,7 @@ class populate_course extends external_api {
             // get_moduleinfo_data() returns array($cm, $context, $module, $data, $cw): unpack the
             // tuple so $data is the moduleinfo object (not the list itself). The third element is
             // the module DB record, so it must not shadow the schema $module array.
-            list($cm, $context, $modulerecord, $data, $cw) = get_moduleinfo_data($cm, $course);
+            [$cm, $context, $modulerecord, $data, $cw] = get_moduleinfo_data($cm, $course);
             $data->name = $name;
             $data->intro = $intro;
             $data->introformat = FORMAT_HTML;
@@ -1012,7 +1134,7 @@ class populate_course extends external_api {
                 $data->popupheight = 450;
             }
 
-            list($cm2, $moduleinfo) = update_moduleinfo($cm, $data, $course);
+            [$cm2, $moduleinfo] = update_moduleinfo($cm, $data, $course);
         } catch (\Throwable $e) {
             error_log('MCPPopulateCourse module update failure (' . $modtype . ', cmid ' . (int) $cm->id .
                 '): ' . $e->getMessage());
@@ -1045,11 +1167,26 @@ class populate_course extends external_api {
      * @param array &$warnings Warning list, appended on recoverable failures.
      * @return array|false ['action' => 'updated', 'cmid' => int] on success, false on failure.
      */
-    protected static function update_quiz_module(object $course, object $cm, string $name, string $intro,
-            array $questionids, float $maxgrade, int $visible, array &$warnings): array|false {
+    protected static function update_quiz_module(
+        object $course,
+        object $cm,
+        string $name,
+        string $intro,
+        array $questionids,
+        float $maxgrade,
+        int $visible,
+        array &$warnings
+    ): array|false {
         try {
             $result = \local_mcp\external\create_quiz::update_quiz(
-                (int) $course->id, (int) $cm->id, $name, $intro, $questionids, (float) $maxgrade, $visible);
+                (int) $course->id,
+                (int) $cm->id,
+                $name,
+                $intro,
+                $questionids,
+                (float) $maxgrade,
+                $visible
+            );
         } catch (\required_capability_exception $e) {
             // A capability rejection must abort the request instead of being downgraded to a
             // warning: otherwise the existing quiz silently keeps its old settings.
@@ -1177,5 +1314,4 @@ class populate_course extends external_api {
             'warnings' => [['warningcode' => $warningcode, 'item' => $item, 'message' => $message]],
         ];
     }
-
 }
