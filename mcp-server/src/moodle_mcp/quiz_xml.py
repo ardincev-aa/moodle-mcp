@@ -31,6 +31,11 @@ TRUEFALSE_TYPE = "truefalse"
 TRUEFALSE_CORRECT_FRACTION = 100.0
 TRUEFALSE_WRONG_FRACTION = 0.0
 
+# Тексты вариантов truefalse, которые Moodle распознаёт как «верно/неверно».
+# Иной текст (например, локализованный «Да»/«Нет») не блокирует импорт, но
+# Moodle угадывает правильный ответ по порядку, а не по fraction.
+TRUEFALSE_ANSWER_TEXTS = frozenset({"true", "false"})
+
 # Иероглифы CJK (хирагана/катакана, CJK Ext-A, CJK Unified, совместимые, хангыль).
 _CJK_PATTERN = re.compile(
     r"[\u3005-\u3007\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]"
@@ -207,6 +212,17 @@ def _check_truefalse_feedback(question: ET.Element, warnings: list[str]) -> None
         warnings.append(f"вопрос truefalse '{label}': у обоих вариантов пустой feedback")
     elif not wrong_feedback:
         warnings.append(f"вопрос truefalse '{label}': у неправильного варианта пустой feedback")
+
+    # Тексты вариантов должны быть ровно 'true'/'false': иначе Moodle угадывает
+    # правильный ответ по порядку, а не по fraction (импорт сторонних XML не блокируем).
+    for answer in (correct[0], wrong[0]):
+        answer_text = _plain_text(answer.find("text")).strip().lower()
+        if answer_text not in TRUEFALSE_ANSWER_TEXTS:
+            warnings.append(
+                f"Вопрос truefalse '{label}': тексты ответов должны быть ровно "
+                f"'true'/'false' (найдено '{answer_text}'), иначе Moodle угадывает "
+                "правильный ответ по порядку, а не по fraction"
+            )
 
 
 def _check_text_scripts(question: ET.Element, warnings: list[str]) -> None:

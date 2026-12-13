@@ -82,7 +82,7 @@
 
 ## Python
 
-- [ ] **Шаг 5:** #21 — `validate_quiz_xml` предупреждает о локализованных ответах `truefalse` (Moodle требует ровно `true`/`false`).
+- [x] **Шаг 5:** #21 — `validate_quiz_xml` предупреждает о локализованных ответах `truefalse` (Moodle требует ровно `true`/`false`).
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/quiz_xml.py` (проверка), `mcp-server/src/moodle_mcp/server.py` (docstring `validate_quiz_xml`, 915–938)
   - **Точка правки:** `_check_truefalse_feedback()`, строки 166–209.
