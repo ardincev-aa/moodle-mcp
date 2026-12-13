@@ -113,7 +113,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 7:** #24 — явные 401/403/404/5xx до `json.loads()` + санитизация тела; интеграция с хелпером #23.
+- [x] **Шаг 7:** #24 — явные 401/403/404/5xx до `json.loads()` + санитизация тела; интеграция с хелпером #23.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py`, `mcp-server/tests/test_moodle_mcp.py` (append-only)
   - **Точка правки:** `_post_ws()` (768–788); тесты — после `test_import_moodle_http_error`.
@@ -127,6 +127,7 @@
     - pytest: `httpx.Response(302/301, headers={'Location':...})`, `(403)` HTML, `(401)`, `(500)` HTML через `moodle_transport=httpx.MockTransport(handler)` в `_import_quiz_xml_impl(...)`; проверять подстроки кода/подсказки и отсутствие утечки токена.
   - **Зависимости:** шаг 6
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+  - **Доводка по ревью (выполнено):** маскирование значения `MOODLE_TOKEN` перенесено в `_sanitize_error_body(token=...)` до обрезки по `limit` и применено во всех ветках с телом ответа — `>=400`, «ответ не является JSON» (`response.text[:300]` → сниппет с маскировкой) и «не object» (`str(data)[:300]` → то же). Добавлены 3 теста на отсутствие утечки токена в 2xx-ветках, включая случай токена на границе обрезки. Итог: `ruff` OK, `pytest` 108 passed.
 
 
 ## Docs

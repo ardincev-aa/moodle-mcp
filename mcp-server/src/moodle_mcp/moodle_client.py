@@ -62,16 +62,21 @@ def normalize_ws_bool(value: object) -> object:
     return value
 
 
-def _sanitize_error_body(text: str, limit: int = 200) -> str:
-    """Сократить тело HTTP-ошибки до безопасного сниппета (HTML → текст, ≤ limit симв.).
+def _sanitize_error_body(text: str, limit: int = 200, token: str = "") -> str:
+    """Сократить тело HTTP-ответа до безопасного сниппета (HTML → текст, ≤ limit симв.).
 
     Теги HTML заменяются пробелами, повторы пробелов сворачиваются, а значения
     ``wstoken``/``token``/``password`` маскируются (``token=***``), чтобы секреты
-    не попадали в сообщения об ошибках и логи.
+    не попадали в сообщения об ошибках и логи. Если передан ``token``, его
+    значение маскируется дополнительно и **до** обрезки по ``limit``: токен не
+    утёчет ни в виде ``wstoken=...``, ни как отдельная подстрока тела ответа,
+    ни обрезанным фрагментом на границе ``limit``.
     """
     cleaned = re.sub(r"<[^>]+>", " ", text)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     cleaned = re.sub(r"(?i)\b(wstoken|token|password)=[^\s&;]+", r"\1=***", cleaned)
+    if token and token in cleaned:
+        cleaned = cleaned.replace(token, "***")
     return cleaned[:limit]
 
 
@@ -739,8 +744,8 @@ class MoodleClient:
         """Отправить POST-запрос к Moodle REST WS и разобрать ответ.
 
         Общая обработка ошибок для всех WS-функций клиента: валидация
-        конфигурации → POST → HTTP-check (redirect 3xx и 403 диагностируются
-        отдельно) → JSON-парсинг → exception/errorcode → success.
+        конфигурации → POST → HTTP-check (redirect 3xx, 401/403/404/5xx
+        диагностируются отдельно) → JSON-парсинг → exception/errorcode → success.
 
         Args:
             wsfunction: имя WS-функции (для ``wsfunction`` и сообщений об ошибках).
@@ -788,13 +793,31 @@ class MoodleClient:
             )
 
         if response.status_code >= 400:
-            snippet = _sanitize_error_body(response.text)
+            snippet = _sanitize_error_body(response.text, token=settings.moodle_token)
             hint = ""
-            if response.status_code == 403 and not snippet.lstrip().startswith(("{", "[")):
+            if response.status_code == 401:
                 hint = (
-                    " Вероятно, $CFG->enablewebservices = 0: включите веб-сервисы,"
-                    " разрешите протокол REST (webservice/rest:use) и привяжите токен к сервису."
+                    " Токен недействителен или истёк: проверьте MOODLE_TOKEN"
+                    " и срок действия токена."
                 )
+            elif response.status_code == 403:
+                hint = (
+                    " Токен валиден, но доступ запрещён: проверьте capability"
+                    " пользователя, $CFG->enablewebservices и ограничения по IP."
+                )
+                if not snippet.lstrip().startswith(("{", "[")):
+                    hint += (
+                        " Вероятно, $CFG->enablewebservices = 0: включите веб-сервисы,"
+                        " разрешите протокол REST (webservice/rest:use)"
+                        " и привяжите токен к сервису."
+                    )
+            elif response.status_code == 404:
+                hint = (
+                    " Эндпоинт не найден: проверьте MOODLE_URL"
+                    " (сайт может не существовать или путь указан неверно)."
+                )
+            elif response.status_code >= 500:
+                hint = " Ошибка сервера Moodle: проверьте логи Moodle."
             raise MoodleHTTPError(
                 f"Moodle вернул HTTP {response.status_code} для {wsfunction}: {snippet}{hint}",
                 status_code=response.status_code,
@@ -803,7 +826,9 @@ class MoodleClient:
         try:
             data = response.json()
         except ValueError as exc:
-            raise MoodleApiError(f"Ответ Moodle не является JSON: {response.text[:300]}") from exc
+            # Тело 2xx-ответа без JSON тоже может содержать токен — маскируем до лога.
+            snippet = _sanitize_error_body(response.text, limit=300, token=settings.moodle_token)
+            raise MoodleApiError(f"Ответ Moodle не является JSON: {snippet}") from exc
 
         if isinstance(data, dict) and ("exception" in data or "errorcode" in data):
             errorcode = data.get("errorcode") or None
@@ -813,7 +838,8 @@ class MoodleClient:
             )
 
         if not isinstance(data, dict):
-            raise MoodleApiError(f"Неожиданный формат ответа WS (не object): {str(data)[:300]}")
+            snippet = _sanitize_error_body(str(data), limit=300, token=settings.moodle_token)
+            raise MoodleApiError(f"Неожиданный формат ответа WS (не object): {snippet}")
 
         if not data.get("success"):
             warnings = data.get("warnings") or []

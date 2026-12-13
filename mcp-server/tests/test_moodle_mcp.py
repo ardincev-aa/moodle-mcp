@@ -452,6 +452,135 @@ def test_import_moodle_http_error() -> None:
     assert "HTTP 500" in result["error"]
 
 
+@pytest.mark.parametrize("status_code", [301, 302])
+def test_import_redirect_diagnosed_wwwroot_mismatch(status_code: int) -> None:
+    """3xx с Location — диагностика несовпадения MOODLE_URL/$CFG->wwwroot (#23)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code, headers={"Location": "http://moodle.test/login/index.php"}, text="",
+        )
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert f"HTTP {status_code}" in result["error"]
+    assert "wwwroot" in result["error"]
+    assert "MOODLE_URL" in result["error"]
+
+
+def test_import_http_401_token_hint() -> None:
+    """401 — токен недействителен/истёк; значение токена не утекает (#24)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, text="<html>Invalid token</html>")
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "HTTP 401" in result["error"]
+    assert "MOODLE_TOKEN" in result["error"]
+    assert "test-token" not in result["error"]
+
+
+def test_import_http_403_html_access_denied_hint() -> None:
+    """403 с HTML-телом — доступ запрещён + подсказка про enablewebservices (#23/#24)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, text="<html>Access denied</html>")
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "HTTP 403" in result["error"]
+    assert "доступ запрещён" in result["error"]
+    assert "enablewebservices" in result["error"]
+    assert "test-token" not in result["error"]
+
+
+def test_import_http_404_endpoint_hint() -> None:
+    """404 — эндпоинт не найден, подсказка про MOODLE_URL (#24)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, text="Not found")
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "HTTP 404" in result["error"]
+    assert "MOODLE_URL" in result["error"]
+
+
+def test_import_http_500_html_sanitized_no_token_leak() -> None:
+    """500 с HTML и токеном в теле — сниппет санитизирован, токен не протёк (#24)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            500,
+            text="<html><body>Internal Server Error wstoken=test-token</body></html>",
+        )
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "HTTP 500" in result["error"]
+    assert "Ошибка сервера Moodle" in result["error"]
+    assert "test-token" not in result["error"]
+    assert "wstoken=***" in result["error"]
+
+
+def test_import_non_json_body_sanitized_no_token_leak() -> None:
+    """2xx с HTML-телом и токеном в нём — токен не протёк в сообщение (#24)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>Вход в систему wstoken=test-token</html>")
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "не является JSON" in result["error"]
+    assert "test-token" not in result["error"]
+    assert "wstoken=***" in result["error"]
+
+
+def test_import_non_object_json_body_no_token_leak() -> None:
+    """2xx с JSON-массивом и токеном в элементе — токен не протёк (#24)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=["wstoken=test-token"])
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "не object" in result["error"]
+    assert "test-token" not in result["error"]
+    assert "wstoken=***" in result["error"]
+
+
+def test_import_non_json_body_token_at_limit_boundary_masked() -> None:
+    """Токен на границе обрезки сниппета не остаётся обрезанным фрагментом (#24)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # Токен начинается на 296-м символе, лимит сниппета — 300: без маскирования
+        # до обрезки в сообщение попал бы фрагмент 'test'.
+        return httpx.Response(200, text="A" * 296 + "test-token" + "B" * 20)
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "не является JSON" in result["error"]
+    assert "test-token" not in result["error"]
+    assert "***" in result["error"]
+
+
 def test_import_closes_http_client_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
     """Клиент обязан закрываться после импорта (менеджер контекста), иначе течёт соединение."""
     closed: list[bool] = []
