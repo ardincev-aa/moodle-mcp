@@ -2986,4 +2986,205 @@ XML;
         }
         $this->assertSame(1, $matches, 'Exactly one top-level category must carry the name regardless of case.');
     }
+
+    /**
+     * Test get_course_structure reports char_count_estimate as the character count of the
+     * extracted resource text, not the file size in bytes.
+     */
+    public function test_get_course_structure_resource_char_estimate(): void {
+        global $USER;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // Multi-byte content: the character count must differ from the byte size.
+        $text = 'Привет мир';
+        $fs = get_file_storage();
+        $draftitemid = file_get_unused_draft_itemid();
+        $fs->create_file_from_string([
+            'contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => $draftitemid,
+            'filepath' => '/',
+            'filename' => 'resource.txt',
+        ], $text);
+
+        $res = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'name' => 'Resources',
+                'modules' => [[
+                    'modname' => 'resource',
+                    'name' => 'Char Estimate Resource',
+                    'intro' => '',
+                    'content' => '',
+                    'visible' => 1,
+                    'draftitemid' => $draftitemid,
+                    'display' => 0,
+                ]],
+            ]])
+        );
+        $this->assertTrue($res['success']);
+        $cmid = (int) $res['modules'][0]['cmid'];
+
+        $structure = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid)
+        );
+        $found = $this->find_structured_module($structure, $cmid);
+        $this->assertNotNull($found, 'The resource module must be listed in the structure.');
+        $this->assertSame('resource', $found['modname']);
+        $this->assertSame(mb_strlen($text), (int) $found['char_count_estimate'],
+            'char_count_estimate must equal the character count of the extracted text.');
+        $this->assertNotSame(strlen($text), (int) $found['char_count_estimate'],
+            'char_count_estimate must count characters, not bytes.');
+    }
+
+    /**
+     * Test populate_course in replace mode keeps a quiz idempotent: the cmid and instance
+     * survive, question slots and attempts are preserved when questionids is omitted, and
+     * visible=0 from the schema is applied to course_modules.visible.
+     */
+    public function test_populate_course_quiz_replace_idempotent(): void {
+        global $DB, $USER;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->get_sample_xml(), 'Idempotent Quiz Visible Category')
+        );
+        $this->assertTrue($importres['success']);
+        $questionids = array_map('intval', (array) $importres['questionids']);
+        $this->assertCount(2, $questionids);
+
+        $buildsections = static function (int $visible, ?array $ids = null): array {
+            $module = [
+                'modname' => 'quiz',
+                'name' => 'Идемпотентный тест',
+                'intro' => '<p>v1</p>',
+                'maxgrade' => 10.0,
+                'visible' => $visible,
+            ];
+            if ($ids !== null) {
+                $module['questionids'] = $ids;
+            }
+            return [[
+                'sectionnum' => 1,
+                'modules' => [$module],
+            ]];
+        };
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections(1, $questionids))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]));
+
+        // Seed one attempt so the idempotent run cannot silently wipe it.
+        // The quiz foreign key is the "quiz" column; "layout" is NOT NULL (empty = no questions).
+        $now = time();
+        $DB->insert_record('quiz_attempts', [
+            'quiz' => $quizid,
+            'userid' => (int) $USER->id,
+            'attempt' => 1,
+            'uniqueid' => 0,
+            'layout' => '',
+            'currentpage' => 0,
+            'state' => 'finished',
+            'timestart' => $now,
+            'timefinish' => $now,
+            'timemodified' => $now,
+            'preview' => 0,
+        ]);
+        $attemptsbefore = (int) $DB->count_records('quiz_attempts', ['quiz' => $quizid]);
+        $this->assertSame(1, $attemptsbefore);
+
+        // Second run: same quiz, hidden, and without questionids.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections(0))
+        );
+        $this->assertTrue($second['success']);
+        $this->assertGreaterThanOrEqual(1, (int) $second['modulesupdated']);
+        $this->assertSame('updated', $second['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
+            'An idempotent quiz rebuild must preserve the course module id.');
+        $this->assertSame($quizid, (int) $DB->get_field('course_modules', 'instance',
+            ['id' => $cmid], MUST_EXIST),
+            'An idempotent quiz rebuild must preserve the quiz instance.');
+        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'An idempotent quiz rebuild must keep both question slots.');
+        $this->assertSame($attemptsbefore, (int) $DB->count_records('quiz_attempts', ['quiz' => $quizid]),
+            'An idempotent quiz rebuild must not delete existing attempts.');
+        $this->assertSame(0, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST),
+            'visible=0 from the schema must be applied to course_modules.visible.');
+    }
+
+    /**
+     * Issue #25: an unchanged label must be updated in place (same cmid), while a label whose
+     * content really changed is recreated with a new cmid.
+     */
+    public function test_populate_course_label_replace_preserves_cmid(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $buildsections = static function (string $intro): array {
+            return [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'label',
+                    'name' => 'Метка',
+                    'intro' => $intro,
+                    'visible' => 1,
+                ]],
+            ]];
+        };
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections('<p>v1</p>'))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $this->assertSame('created', $first['modules'][0]['action']);
+        $labelid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+
+        // An unchanged repeat run updates in place: same cmid, same label instance.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections('<p>v1</p>'))
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame('updated', $second['modules'][0]['action'],
+            'An unchanged label must be updated in place, not recreated.');
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'],
+            'An unchanged label must keep the same course module id.');
+        $this->assertSame($labelid, (int) $DB->get_field('course_modules', 'instance',
+            ['id' => $cmid], MUST_EXIST),
+            'An unchanged label must keep the same label instance.');
+
+        // A content change recreates the label with a new cmid.
+        $third = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections('<p>v2</p>'))
+        );
+        $this->assertTrue($third['success']);
+        $this->assertNotSame($cmid, (int) $third['modules'][0]['cmid'],
+            'A label whose content changed must be recreated with a new cmid.');
+    }
 }

@@ -64,7 +64,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` по файлу + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php` (после = до + `label_match_key`)
 
-- [ ] **Шаг 4:** PHPUnit — идемпотентность `replace` для quiz/label (#25) и оценка resource (#22).
+- [x] **Шаг 4:** PHPUnit — идемпотентность `replace` для quiz/label (#25) и оценка resource (#22).
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (append-only; `/split-file` не применяется)
   - **Точка правки:** новые методы перед финальной `}` класса.
