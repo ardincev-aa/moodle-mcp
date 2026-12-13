@@ -32,6 +32,9 @@ require_once($CFG->dirroot . '/course/lib.php');
  * The operation is idempotent: calling it twice with the same (name, parentname) pair
  * returns the same category record instead of creating a duplicate. Name comparison is
  * performed in PHP (not SQL) so behaviour stays identical on both PostgreSQL and MySQL.
+ * Exact raw-name matches win first; a second pass then mimics the utf8mb4_unicode_ci
+ * collation used by MySQL in production (case-insensitive, trailing spaces ignored,
+ * U+00A0 treated as a space, punctuation still significant).
  * Category creation goes through \core_course_category::create() which runs all core
  * validation, events and grade/competency hooks for us.
  *
@@ -108,11 +111,28 @@ class find_or_create_category extends external_api {
 
             $parentcat = null;
             if ($parentname !== '') {
+                // Pass 1: an exact raw-name match always wins over a collation-equivalent one.
+                $parentrow = null;
                 foreach ($allcategories as $row) {
-                    if (mb_strtolower(trim((string) $row->name)) === mb_strtolower(trim($parentname))) {
-                        $parentcat = \core_course_category::get((int) $row->id, IGNORE_MISSING);
+                    if (trim((string) $row->name) === $parentname) {
+                        $parentrow = $row;
                         break;
                     }
+                }
+
+                // Pass 2: fall back to the collation-equivalent comparison.
+                if ($parentrow === null) {
+                    $parentkey = self::category_name_key($parentname);
+                    foreach ($allcategories as $row) {
+                        if (self::category_name_key((string) $row->name) === $parentkey) {
+                            $parentrow = $row;
+                            break;
+                        }
+                    }
+                }
+
+                if ($parentrow !== null) {
+                    $parentcat = \core_course_category::get((int) $parentrow->id, IGNORE_MISSING);
                 }
 
                 if ($parentcat === null) {
@@ -132,15 +152,37 @@ class find_or_create_category extends external_api {
 
             // Resolve the target category by exact (name, parent) pair.
             $parentid = $parentcat !== null ? (int) $parentcat->id : 0;
+
+            // Pass 1: exact raw-name match within the requested parent.
+            $targetrow = null;
             foreach ($allcategories as $row) {
-                if (mb_strtolower(trim((string) $row->name)) === mb_strtolower(trim($name)) && (int) $row->parent === $parentid) {
-                    return [
-                        'success' => true,
-                        'categoryid' => (int) $row->id,
-                        'created' => false,
-                        'warnings' => [],
-                    ];
+                if ((int) $row->parent === $parentid && trim((string) $row->name) === $name) {
+                    $targetrow = $row;
+                    break;
                 }
+            }
+
+            // Pass 2: collation-equivalent match, only when no exact match was found.
+            if ($targetrow === null) {
+                $targetkey = self::category_name_key($name);
+                foreach ($allcategories as $row) {
+                    if (
+                        (int) $row->parent === $parentid
+                            && self::category_name_key((string) $row->name) === $targetkey
+                    ) {
+                        $targetrow = $row;
+                        break;
+                    }
+                }
+            }
+
+            if ($targetrow !== null) {
+                return [
+                    'success' => true,
+                    'categoryid' => (int) $targetrow->id,
+                    'created' => false,
+                    'warnings' => [],
+                ];
             }
 
             // Not found: create it. core_course_category::create() handles validation,
@@ -182,6 +224,22 @@ class find_or_create_category extends external_api {
                 get_string('categoryerror_accessdenied', 'local_mcp'),
             );
         }
+    }
+
+    /**
+     * Normalise a category name to the equality semantics of utf8mb4_unicode_ci.
+     *
+     * Verified on MySQL 8.4.13 against the collation of mdl_course_categories.name
+     * (utf8mb4_unicode_ci): equality ignores case and trailing spaces (PAD SPACE) and
+     * treats U+00A0 (NBSP) as a space, while punctuation, internal whitespace and all
+     * other characters remain significant ('C' != 'C++', 'e2e-staging' != 'e2e_staging').
+     * PostgreSQL 17 compares case-sensitively, so folding happens in PHP for parity.
+     *
+     * @param string $name Raw category name.
+     * @return string Comparison key matching the production collation.
+     */
+    protected static function category_name_key(string $name): string {
+        return \core_text::strtolower(trim(str_replace("\u{00A0}", ' ', $name)));
     }
 
     /**

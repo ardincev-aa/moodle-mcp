@@ -120,8 +120,9 @@
 
 
 ## Регистронезависимое сравнение имён категорий (`course_categories` / `question_categories`)
-- MySQL 8.4 (`utf8mb4_unicode_ci`) сравнивает имена без учёта регистра, PostgreSQL 17 — с учётом; PHP-`===` регистрозависим всегда. Поэтому сравнение имён в PHP делать через `mb_strtolower(trim(...))` с обеих сторон (паритет PostgreSQL/MySQL).
-- `local_mcp_find_or_create_category::execute()`: поиск родителя и идемпотентный поиск цели — `mb_strtolower(trim((string) $row->name)) === mb_strtolower(trim($name))` вместо строгого `===` по `name`.
+- MySQL 8.4 (`utf8mb4_unicode_ci`) сравнивает имена без учёта регистра, PostgreSQL 17 — с учётом; PHP-`===` регистрозависим всегда. Поэтому сравнение имён в PHP делать через `mb_strtolower(trim(...))` (или `core_text::strtolower`) с обеих сторон (паритет PostgreSQL/MySQL), не сворачивая пунктуацию.
+- **Проверено на MySQL 8.4.13** (колонка `mdl_course_categories.name` = `utf8mb4_unicode_ci`): эквивалентны регистр (`'ABC' = 'abc'`), хвостовые пробелы (`PAD SPACE`: `'a' = 'a   '`) и `U+00A0` ≡ пробел (`' ' = NBSP`). Пунктуация и внутренние пробелы **значимы**: `'C' != 'C++'`, `'e2e-staging' != 'e2e_staging'`, `'Python 3' != 'Python3'`, `'a-b' != 'a‐b'` (U+2010). Поэтому нельзя вырезать `\p{P}\p{Z}\p{C}` при нормализации — это склеивает разные категории.
+- `local_mcp_find_or_create_category::execute()`: двухпроходный поиск (родитель и цель) — сначала точное совпадение сырого имени `trim((string) $row->name) === $name`, и только затем совпадение по ключу `category_name_key()` = `\core_text::strtolower(trim(str_replace("\u{00A0}", ' ', $name)))`.
 - `local_mcp_import_xml::find_existing_category_id()`: категории-кандидаты выбирать по числовым `contextid` + `parent` (`$DB->get_records`), имя сегмента сравнивать в PHP через `mb_strtolower(trim(...))`; сравнение имени `top`-категории — тоже `mb_strtolower`.
 - Ядровый `qformat_default::create_category_path()` (`question/format.php:622-623`) ищет `$DB->get_record('question_categories', ['name' => $catname, ...])` — на PostgreSQL регистрозависимо. Регистронезависимая дедупликация плагина (`find_existing_category_id`) — первая линия защиты: при полном дубле `qformat` не запускается вовсе.
 

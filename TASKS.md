@@ -7,36 +7,35 @@
 
 ## PHP
 
-- [ ] **Шаг 1:** #33 — коллационно-эквивалентное сравнение имён категорий в `find_or_create_category`.
+- [x] **Шаг 1:** #33 — коллационно-эквивалентное сравнение имён категорий в `find_or_create_category`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_or_create_category.php` (203 строки)
-  - **Точка правки:** `find_or_create_category::execute()`, строки 109–144 (поиск родителя — сравнение на строке 112; поиск цели — сравнение на строке 136); новый хелпер `category_name_key()` перед `failure()`.
+  - **Точка правки:** `find_or_create_category::execute()`, строки 112–151 (двухпроходный поиск родителя) и 153–186 (двухпроходный поиск цели); новый хелпер `category_name_key()` перед `failure()` (229–243).
   - **Строк изменяется:** ~20 (≤150)
   - **Модель:** local
   - **Риск:** medium
   - **Контракт:**
-    - Новый `protected static function category_name_key(string $name): string` = `preg_replace('/[\p{P}\p{Z}\p{C}]+/u', '', \core_text::strtolower(trim($name)))` (сворачивает регистр и пунктуацию/пробелы/управляющие как `utf8mb4_unicode_ci`; акценты сохраняются — `_ci` акценто-чувствителен).
-    - Заменить сравнение родителя (строка 112) на `self::category_name_key((string) $row->name) === self::category_name_key($parentname)`.
-    - Заменить сравнение цели (строка 136) на `self::category_name_key((string) $row->name) === self::category_name_key($name) && (int) $row->parent === $parentid`.
-    - Уточнить docblock класса (строки 33–34): сравнение «коллационно-эквивалентно MySQL utf8mb4_unicode_ci», а не просто «mb_strtolower».
+    - Новый `protected static function category_name_key(string $name): string` = `\core_text::strtolower(trim(str_replace("\u{00A0}", ' ', $name)))` — воспроизводит проверенную на MySQL 8.4.13 эквивалентность `utf8mb4_unicode_ci`: регистр, `PAD SPACE`, `U+00A0` ≡ пробел. Пунктуация и внутренние пробелы значимы, поэтому `\p{P}\p{Z}\p{C}` НЕ вырезаются.
+    - Двухпроходный поиск (родитель 112–151, цель 153–186): сначала точное `trim((string) $row->name) === $name` (для цели — в пределах `$parentid`), затем `self::category_name_key(...)`.
+    - Уточнить docblock класса (строки 33–37) и `category_name_key()`: сравнение соответствует реальной коллации `utf8mb4_unicode_ci`, а не «mb_strtolower + strip пунктуации».
     - Без изменений: `execute_parameters()`/`execute_returns()`, warning-коды (PARAM_ALPHANUM), capabilities, сигнатура `execute()`.
   - **Ядро к проверке (`search_moodle_core`):** `core_text::strtolower()` (`lib/classes/text.php`); `core_course_category::get()`/`create()` (сигнатуры не меняются).
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/find_or_create_category.php` + `phpcbf --standard=moodle` + `phpcs --standard=moodle` (точечно) + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/find_or_create_category.php` (после = до + `category_name_key`)
 
-- [ ] **Шаг 2:** #33 — PHPUnit-тест на сворачивание `-`/`_`/пробелов при поиске категории.
+- [x] **Шаг 2:** #33 — PHPUnit-тест на коллационную эквивалентность имён (регистр, PAD SPACE, NBSP) и значимость пунктуации.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (3531 строка, append-only; `/split-file` не применяется)
-  - **Точка правки:** новый метод после `test_find_or_create_category_case_insensitive()` (строки 3240–3288).
-  - **Строк изменяется:** ~35 (≤150)
+  - **Точка правки:** новый метод `test_find_or_create_category_collation_equivalence()` после `test_find_or_create_category_case_insensitive()` (строки 3290–3360).
+  - **Строк изменяется:** ~45 (≤150)
   - **Модель:** local
   - **Риск:** low
   - **Контракт:**
-    - `test_find_or_create_category_collation_folds_punctuation()`: `setAdminUser()` + `resetAfterTest(true)`.
-    - `execute('E2E-Staging-MySQL84')` → `success=true`, `created=true`, `categoryid=X`.
-    - `execute('e2e_staging_mysql84')` (подчёркивания) → `created=false`, `categoryid === X`.
-    - `execute('e2e staging mysql84')` (пробелы) → `created=false`, `categoryid === X`.
-    - Ассерт: ровно 1 top-level строка `course_categories` с каноническим именем (дублей нет).
+    - `test_find_or_create_category_collation_equivalence()`: `setAdminUser()` + `resetAfterTest(true)`.
+    - `execute('Collation Probe Category')` → `success=true`, `created=true`, `categoryid=X`.
+    - Варианты `'collation probe category'` (регистр), `'Collation Probe Category   '` (хвостовые пробелы), `"Collation\u{00A0}Probe Category"` (NBSP) → `created=false`, `categoryid === X`.
+    - Негатив: `execute('C')` и `execute('C++')` → оба `created=true` и разные `categoryid` (пунктуация значима, как в `utf8mb4_unicode_ci`).
+    - Ассерт: ровно 1 top-level строка `course_categories` с каноническим именем.
   - **Ядро к проверке (`search_moodle_core`):** нет (проверяется только поведение плагина через `find_or_create_category::execute()`).
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`

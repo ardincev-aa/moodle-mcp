@@ -3288,6 +3288,78 @@ XML;
     }
 
     /**
+     * Issue #33: find_or_create_category must use the equality semantics of the production
+     * collation (MySQL 8.4, utf8mb4_unicode_ci) instead of raw byte equality.
+     *
+     * Collation-equivalent names (case, trailing spaces, NBSP instead of a space) must
+     * resolve the existing category, while punctuation stays significant: 'C' and 'C++'
+     * are two different categories on MySQL and must stay two categories here as well.
+     */
+    public function test_find_or_create_category_collation_equivalence(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // 1. First call creates the category (created=true).
+        $first = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('Collation Probe Category')
+        );
+        $this->assertTrue($first['success']);
+        $this->assertTrue((bool) $first['created'], 'First call must create the category.');
+        $categoryid = (int) $first['categoryid'];
+
+        // 2-4. Collation-equivalent variants must resolve the existing category.
+        $variants = [
+            'case' => 'collation probe category',
+            'trailing spaces' => 'Collation Probe Category   ',
+            'non-breaking space' => "Collation\u{00A0}Probe Category",
+        ];
+        foreach ($variants as $label => $variant) {
+            $result = external_api::clean_returnvalue(
+                find_or_create_category::execute_returns(),
+                find_or_create_category::execute($variant)
+            );
+            $this->assertTrue($result['success'], "Variant '{$label}' must succeed.");
+            $this->assertFalse((bool) $result['created'], "Variant '{$label}' must not recreate the category.");
+            $this->assertSame(
+                $categoryid,
+                (int) $result['categoryid'],
+                "Variant '{$label}' must resolve to the existing category."
+            );
+        }
+
+        // 5. Punctuation is significant: 'C' and 'C++' must remain two different categories.
+        $singlechar = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('C')
+        );
+        $this->assertTrue($singlechar['success']);
+        $this->assertTrue((bool) $singlechar['created'], "'C' must be created.");
+
+        $punctuated = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('C++')
+        );
+        $this->assertTrue($punctuated['success']);
+        $this->assertTrue((bool) $punctuated['created'], "'C++' must not reuse the 'C' category.");
+        $this->assertNotSame(
+            (int) $singlechar['categoryid'],
+            (int) $punctuated['categoryid'],
+            "'C' and 'C++' must be stored as two different categories."
+        );
+
+        // 6. Exactly one top-level row carries the canonical name, regardless of case.
+        $matches = 0;
+        foreach ($DB->get_records('course_categories', ['parent' => 0]) as $row) {
+            if (mb_strtolower(trim((string) $row->name)) === 'collation probe category') {
+                $matches++;
+            }
+        }
+        $this->assertSame(1, $matches, 'Exactly one top-level category must carry the name regardless of case.');
+    }
+
+    /**
      * Test get_course_structure reports char_count_estimate as the character count of the
      * extracted resource text, not the file size in bytes.
      */
