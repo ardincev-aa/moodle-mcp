@@ -10,7 +10,7 @@
 
 ## 2. Соответствие правилам AGENTS.md
 - **PHP-плагин (`moodle-code/public/local/mcp/`):** наличие `defined('MOODLE_INTERNAL') || die();`, использование `core_external\external_api` и `qformat_xml` (без прямых SQL-запросов в `mdl_question*`), отсутствие хардкода токенов/паролей.
-- **Стиль кода (`moodlehq/moodle-cs`):** для каждого изменённого `.php`-файла плагина прогнать `docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/<файл>`. Любые ошибки `phpcs` (exit code != 0) — **[CRITICAL]**. На ревью запускать только `phpcs` (read-only); `phpcbf` НЕ запускать (он перезаписывает файл).
+- **Стиль кода (`moodlehq/moodle-cs`):** для каждого изменённого `.php`-файла плагина прогнать `docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/<файл>`. **[CRITICAL]**: любые ошибки `phpcs` в **новом** `.php`-файле (exit code != 0) либо **новые** ошибки `phpcs` на изменённых строках существующего файла. Легаси-ошибки `phpcs` на нетронутых строках — не [CRITICAL] (фиксируются отдельной задачей). На ревью запускать только `phpcs` (read-only); `phpcbf` НЕ запускать (он перезаписывает файл).
 - **Python MCP-сервер (`mcp-server/`):** строгие type hints (нет `Any`), нет подавления ошибок через голый `try/except`, валидация XML, конфиги через `pydantic-settings` / `os.environ`.
 - **Безопасность и тесты:** нет захардкоженных секретов, для новых инструментов MCP есть тесты `pytest` с моками `httpx`.
 

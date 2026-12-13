@@ -28,7 +28,9 @@
    `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/<файл>`
    `docker compose exec -T -w /var/www/moodle moodle phpcbf --standard=moodle public/local/mcp/<файл>`
    `docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/<файл>`
-   `phpcbf` автофиксит и перезаписывает файл на месте; после него `phpcs` должен вернуть 0 ошибок (exit code 0). Запускать точечно по изменённым файлам, не по всему дереву (длинный вывод забивает контекст).
+   `phpcbf` автофиксит и перезаписывает файл на месте. Запускать точечно по изменённым файлам, не по всему дереву (длинный вывод забивает контекст).
+   - **Новый `.php`-файл:** `phpcs --standard=moodle <файл>` обязан вернуть **0 ошибок** (exit code 0).
+   - **Существующий `.php`-файл:** после `php -l` и `phpcbf` прогнать `phpcs --standard=moodle <файл>` и гарантировать **отсутствие новых ошибок на затронутых в диффе строках**. Легаси-ошибки в нетронутых частях файла в рамках обычной задачи не чинятся (выносятся в отдельную задачу/на облако).
 2. Проверить синтаксис всего плагина:
    `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 3. Если менялись `db/services.php`, `db/access.php` или `version.php` — обновить плагин и переинициализировать PHPUnit:
