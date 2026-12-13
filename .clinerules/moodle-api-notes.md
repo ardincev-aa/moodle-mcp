@@ -46,7 +46,7 @@
 - Тип сервиса: `read`; capability на уровне функции не декларируется, в `execute()` — `moodle/course:view` либо `is_enrolled()`; аргумент — только `courseid`.
 - Источники данных: метаданные курса (`get_course()`), `get_fast_modinfo($course)` + `$modinfo->get_section_info_all()`, модули из `$modinfo->get_cms` / секций; имена секций при пустом `name` — через `get_section_name()`.
 - Секция 0 («Общее») включается в ответ всегда.
-- Для каждого модуля: пропуск при `!$cm->uservisible`; точечная проверка `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info($cap)`), т.к. у `label` capability нет; `supported` и `char_count_estimate` вычисляются без чтения тяжёлых тел (для `resource` estimate = `filesize`).
+- Для каждого модуля: пропуск при `!$cm->uservisible`; точечная проверка `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info($cap)`), т.к. у `label` capability нет; `supported` и `char_count_estimate` вычисляются без чтения тяжёлых тел (для `resource` estimate = `mb_strlen(extract_resource_text()->text)`, `0` при `warning !== null`).
 
 ## Поиск курсов (`local_mcp_find_courses`)
 - Тип `read`, сервисной capability нет: `execute()` валидирует `context_system::instance()` (проверка токена), затем читает `course` через `$DB->get_records()` и фильтрует подстроку в PHP (`mb_stripos` по `shortname`/`fullname`) — кросс-БД без `LIKE`.
@@ -103,6 +103,7 @@
 
 ## Чтение вариантов `truefalse` и разметки в текстах (`get_module_content`)
 - `qtype_truefalse` не кладёт варианты в `question_definition->answers`: на определении только `trueanswerid`, `falseanswerid`, `rightanswer`; строки читать `$DB->get_records_list('question_answers', 'id', [$trueanswerid, $falseanswerid])`, fraction ставить по `rightanswer` (1 → true = 100%, иначе false = 100%).
+- Тексты ответов `truefalse` в Moodle XML должны быть строго `true`/`false` (после trim/lower): иначе Moodle угадывает правильный ответ по порядку, а не по `fraction` — `validate_quiz_xml` (Python) возвращает это как warning, не ошибку (#21).
 - `strip_tags()` склеивает слова, если разделителем был тег (`Термин<br>определение` → `Терминопределение`): заменять теги на пробел, затем `html_entity_decode(ENT_QUOTES | ENT_HTML5)`, NBSP/ZWSP → пробел и `preg_replace('/\s+/u', ' ', …)`.
 - В Moodle 4.0+ поля `question.category` нет: категория — `question_bank_entries.questioncategoryid`, связь через `question_versions.questionbankentryid`. После прямого `set_field('question', 'name', …)` в PHPUnit обязателен `\question_bank::notify_question_edited($qid)`, иначе `load_question()` вернёт закэшированное старое имя.
 

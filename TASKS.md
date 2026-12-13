@@ -132,7 +132,7 @@
 
 ## Docs
 
-- [ ] **Шаг 8:** CHANGELOG + версии + moodle-api-notes + README (#21 truefalse).
+- [x] **Шаг 8:** CHANGELOG + версии + moodle-api-notes + README (#21 truefalse).
   - **Слой:** Docs
   - **Файлы:** `CHANGELOG.md`, `moodle-code/public/local/mcp/version.php`, `mcp-server/pyproject.toml`, `mcp-server/src/moodle_mcp/__init__.py`, `.clinerules/moodle-api-notes.md`, `mcp-server/README.md`
   - **Точка правки:** новая секция `## [v0.4.2]`; bump версии; note о resource estimate; note о требовании `true`/`false`.

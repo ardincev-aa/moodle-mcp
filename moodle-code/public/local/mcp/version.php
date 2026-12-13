@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 $plugin->component = 'local_mcp';
-$plugin->version   = 2026121200;        // YYYYMMDDXX: v0.4.1 hotfix release (issues #12-#17).
+$plugin->version   = 2026121300;        // YYYYMMDDXX: v0.4.2 patch release (issues #21-#25).
 $plugin->requires  = 2025100600;        // Moodle 5.1+ (branch point of MOODLE_501_STABLE).
 $plugin->maturity  = MATURITY_ALPHA;    // Alpha stage plugin.
-$plugin->release   = '0.4.1';           // Human friendly version name.
+$plugin->release   = '0.4.2';           // Human friendly version name.
