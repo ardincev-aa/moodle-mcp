@@ -60,7 +60,12 @@ def php_methods(source: str) -> list[str]:
 
 
 def python_methods(source: str) -> list[str]:
-    """Полные имена функций/методов Python (через цепочку классов), в порядке исходника."""
+    """Полные имена функций/методов Python (через цепочку классов и функций).
+
+    Область видимости = цепочка классов и вложенных функций-обёрток. Поэтому
+    одноимённые вложенные хелперы в разных тестах (`test_a.handler` против
+    `test_b.handler`) — не дубли; модульные функции дают голое имя.
+    """
     tree = ast.parse(source)
     names: list[str] = []
 
@@ -76,13 +81,17 @@ def python_methods(source: str) -> list[str]:
         def _record(self, name: str) -> None:
             names.append(".".join([*self.scope, name]))
 
-        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-            self._record(node.name)
+        def _record_and_descend(self, node: ast.AST, name: str) -> None:
+            self._record(name)
+            self.scope.append(name)
             self.generic_visit(node)
+            self.scope.pop()
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self._record_and_descend(node, node.name)
 
         def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-            self._record(node.name)
-            self.generic_visit(node)
+            self._record_and_descend(node, node.name)
 
     _Collector().visit(tree)
     return names
