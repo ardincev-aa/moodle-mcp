@@ -56,7 +56,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/create_quiz.php` + `phpcbf --standard=moodle` + `phpcs --standard=moodle` (точечно) + `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/create_quiz.php` (после = до, новые методы не добавляются)
 
-- [ ] **Шаг 4:** #34 — PHPUnit-тест применения `maxgrade` при `populate_course(mode="replace")`.
+- [x] **Шаг 4:** #34 — PHPUnit-тест применения `maxgrade` при `populate_course(mode="replace")`.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (3531 строка, append-only)
   - **Точка правки:** новый метод после `test_populate_course_quiz_replace_idempotent()` (строки 3358–3457).

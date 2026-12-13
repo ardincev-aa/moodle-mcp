@@ -3529,6 +3529,85 @@ XML;
     }
 
     /**
+     * Issue #34: populate_course in replace mode must apply the requested maxgrade to an
+     * existing quiz: quiz.grade and the activity grade item grademax must follow the new value.
+     */
+    public function test_populate_course_quiz_replace_applies_maxgrade(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->get_sample_xml(), 'Maxgrade Replace Category')
+        );
+        $this->assertTrue($importres['success']);
+        $questionids = array_map('intval', (array) $importres['questionids']);
+        $this->assertCount(2, $questionids);
+
+        $buildsections = static function (float $maxgrade, ?array $ids = null): array {
+            $module = [
+                'modname' => 'quiz',
+                'name' => 'Тест с maxgrade',
+                'intro' => '<p>v1</p>',
+                'maxgrade' => $maxgrade,
+                'visible' => 1,
+            ];
+            if ($ids !== null) {
+                $module['questionids'] = $ids;
+            }
+            return [[
+                'sectionnum' => 1,
+                'modules' => [$module],
+            ]];
+        };
+
+        // First run: create the quiz with maxgrade=15.5 and both imported questions.
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections(15.5, $questionids))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $this->assertEqualsWithDelta(
+            15.5,
+            (float) $DB->get_field('quiz', 'grade', ['id' => $quizid], MUST_EXIST),
+            0.0001,
+            'The first run must persist the requested maxgrade on quiz.grade.'
+        );
+
+        // Second run: same quiz, maxgrade=20.0, without questionids.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections(20.0))
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame('updated', $second['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid']);
+        $this->assertEqualsWithDelta(
+            20.0,
+            (float) $DB->get_field('quiz', 'grade', ['id' => $quizid], MUST_EXIST),
+            0.0001,
+            'The replace run must apply the new maxgrade to quiz.grade.'
+        );
+        $this->assertEqualsWithDelta(
+            20.0,
+            (float) $DB->get_field(
+                'grade_items',
+                'grademax',
+                ['itemtype' => 'mod', 'itemmodule' => 'quiz', 'iteminstance' => $quizid],
+                MUST_EXIST
+            ),
+            0.0001,
+            'The activity grade item must be rescaled to the new maximum grade.'
+        );
+    }
+
+    /**
      * Issue #25: an unchanged label must be updated in place (same cmid), while a label whose
      * content really changed is recreated with a new cmid.
      */
