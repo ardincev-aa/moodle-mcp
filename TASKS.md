@@ -98,7 +98,7 @@
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
 
-- [ ] **Шаг 6:** #23 — `moodle_client` диагностирует redirect (301/302/303/307/308) как несовпадение `MOODLE_URL`/$CFG->wwwroot и 403 как вероятный `enablewebservices=0`.
+- [x] **Шаг 6:** #23 — `moodle_client` диагностирует redirect (301/302/303/307/308) как несовпадение `MOODLE_URL`/$CFG->wwwroot и 403 как вероятный `enablewebservices=0`.
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py`
   - **Точка правки:** `MoodleClient::_post_ws()`, строки 717–795 (ветка `status_code >= 400` на 768; не-JSON на 775–778).

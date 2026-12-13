@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import base64
+import re
 from pathlib import Path
 from typing import Literal, NotRequired, Self, TypedDict, cast
 from urllib.parse import urlparse
@@ -59,6 +60,19 @@ def normalize_ws_bool(value: object) -> object:
     if isinstance(value, (list, tuple)):
         return [normalize_ws_bool(item) for item in value]
     return value
+
+
+def _sanitize_error_body(text: str, limit: int = 200) -> str:
+    """Сократить тело HTTP-ошибки до безопасного сниппета (HTML → текст, ≤ limit симв.).
+
+    Теги HTML заменяются пробелами, повторы пробелов сворачиваются, а значения
+    ``wstoken``/``token``/``password`` маскируются (``token=***``), чтобы секреты
+    не попадали в сообщения об ошибках и логи.
+    """
+    cleaned = re.sub(r"<[^>]+>", " ", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = re.sub(r"(?i)\b(wstoken|token|password)=[^\s&;]+", r"\1=***", cleaned)
+    return cleaned[:limit]
 
 
 class MoodleApiError(Exception):
@@ -725,8 +739,8 @@ class MoodleClient:
         """Отправить POST-запрос к Moodle REST WS и разобрать ответ.
 
         Общая обработка ошибок для всех WS-функций клиента: валидация
-        конфигурации → POST → HTTP-check → JSON-парсинг → exception/errorcode
-        → success.
+        конфигурации → POST → HTTP-check (redirect 3xx и 403 диагностируются
+        отдельно) → JSON-парсинг → exception/errorcode → success.
 
         Args:
             wsfunction: имя WS-функции (для ``wsfunction`` и сообщений об ошибках).
@@ -765,10 +779,24 @@ class MoodleClient:
                 f"Не удалось выполнить запрос к {url}: {exc.__class__.__name__}"
             ) from exc
 
-        if response.status_code >= 400:
-            snippet = response.text[:300]
+        if response.status_code in (301, 302, 303, 307, 308):
+            location = response.headers.get("Location", "")
             raise MoodleHTTPError(
-                f"Moodle вернул HTTP {response.status_code} для {wsfunction}: {snippet}",
+                f"Moodle вернул HTTP {response.status_code} (Location: {location}) вместо JSON — "
+                "MOODLE_URL не совпадает с $CFG->wwwroot; проверьте http/https, www и слэш.",
+                status_code=response.status_code,
+            )
+
+        if response.status_code >= 400:
+            snippet = _sanitize_error_body(response.text)
+            hint = ""
+            if response.status_code == 403 and not snippet.lstrip().startswith(("{", "[")):
+                hint = (
+                    " Вероятно, $CFG->enablewebservices = 0: включите веб-сервисы,"
+                    " разрешите протокол REST (webservice/rest:use) и привяжите токен к сервису."
+                )
+            raise MoodleHTTPError(
+                f"Moodle вернул HTTP {response.status_code} для {wsfunction}: {snippet}{hint}",
                 status_code=response.status_code,
             )
 
