@@ -10,7 +10,7 @@
 
 ## PHP
 
-- [ ] **Шаг 1:** #22 — `char_count_estimate` для `mod_resource` = длина извлечённого текста, а не байты файла.
+- [x] **Шаг 1:** #22 — `char_count_estimate` для `mod_resource` = длина извлечённого текста, а не байты файла.
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php`
   - **Точка правки:** `get_course_structure::evaluate_module_content_support()`, ветка `case 'resource'` (возврат `[true, (int) $file->get_filesize()]`).

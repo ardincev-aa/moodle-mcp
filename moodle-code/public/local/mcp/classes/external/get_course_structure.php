@@ -296,6 +296,10 @@ class get_course_structure extends external_api {
      * it additionally requires question-bank visibility - without it
      * get_module_content() would refuse to return the body anyway.
      *
+     * The resource estimate is the character length of the extracted text, not the file
+     * size in bytes: extraction runs here too, at the same cost get_module_content()
+     * pays; caching the extracted text is out of scope.
+     *
      * @param cm_info $cm The module info object to inspect.
      * @return array{0: bool, 1: int} A pair of [supported, char_count_estimate].
      */
@@ -331,7 +335,14 @@ class get_course_structure extends external_api {
                 if (!content_helper::is_supported_file($file->get_filename())) {
                     return [false, 0];
                 }
-                return [true, (int) $file->get_filesize()];
+                // Estimate by extracted text length, not raw file size: a large binary
+                // (PDF, DOCX) can hold very little text. Unreadable content still counts
+                // as supported, with an unknown (0) length.
+                $extracted = content_helper::extract_resource_text($file);
+                if ($extracted['warning'] !== null) {
+                    return [true, 0];
+                }
+                return [true, mb_strlen($extracted['text'])];
 
             case 'quiz':
                 // Reading a quiz body requires question-bank visibility, not just mod/quiz:view
