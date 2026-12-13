@@ -22,6 +22,9 @@ $CFG->dataroot  = '/var/www/moodledata';
 $CFG->admin     = 'admin';
 $CFG->directorypermissions = 02777;
 
+$CFG->phpunit_prefix = 'phpu_';
+$CFG->phpunit_dataroot = '/var/www/phpunitdata';
+
 @error_reporting(E_ALL);
 @ini_set('display_errors', '0');
 $CFG->debug = 0; // DEBUG_NONE
