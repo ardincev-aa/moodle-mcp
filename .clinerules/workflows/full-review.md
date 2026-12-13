@@ -22,7 +22,7 @@
    - Обработка таймаутов, сетевых ошибок `httpx` (Moodle REST API) и некорректного XML.
    - Актуальность зависимостей в `pyproject.toml`.
 3. **Покрытие тестами (Обязательный прогон):**
-   - Запусти `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests` (весь каталог) и `cd mcp-server && uv run pytest`.
+   - Запусти `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite` (весь сьют плагина) и `cd mcp-server && uv run pytest`.
    - Проверь, что все публичные веб-сервисы и MCP-инструменты покрыты тестами (успешные сценарии, права доступа, ошибки валидации).
 4. **Согласованность и документация:**
    - Совпадение имен параметров и типов между Python-клиентом и PHP `external_function_parameters`.

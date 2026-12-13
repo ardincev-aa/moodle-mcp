@@ -49,8 +49,8 @@
    `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive`
    `docker compose exec -T -w /var/www/moodle moodle php admin/cli/purge_caches.php`
    `docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/cli/init.php`
-4. Запустить PHPUnit по **всем** тестам плагина (не только `external_test.php`; иначе новый тестовый файл молча пропускается):
-   `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests`
+4. Запустить PHPUnit по **всем** тестам плагина (весь сьют `local_mcp_testsuite`, иначе новый тестовый файл молча пропускается):
+   `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
 ### Если менялся Python MCP-сервер (`mcp-server/`):
 1. Прогнать линтер и тесты:
