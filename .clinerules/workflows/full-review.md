@@ -22,7 +22,7 @@
    - Обработка таймаутов, сетевых ошибок `httpx` (Moodle REST API) и некорректного XML.
    - Актуальность зависимостей в `pyproject.toml`.
 3. **Покрытие тестами (Обязательный прогон):**
-   - Запусти `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php` и `cd mcp-server && uv run pytest`.
+   - Запусти `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests` (весь каталог) и `cd mcp-server && uv run pytest`.
    - Проверь, что все публичные веб-сервисы и MCP-инструменты покрыты тестами (успешные сценарии, права доступа, ошибки валидации).
 4. **Согласованность и документация:**
    - Совпадение имен параметров и типов между Python-клиентом и PHP `external_function_parameters`.
@@ -57,4 +57,4 @@
 
 ## Гигиена памяти (финальный шаг)
 1. Проверь `NOTES.md`: перенеси **подтверждённые тестами** API-находки (Moodle 5.1 / MCP) в `.clinerules/moodle-api-notes.md`.
-2. Очисти `NOTES.md` — сбрось к чистому шаблону `NOTES.md.example` (лимит ≤ 150 строк, без кусков кода; только актуальные `файл:строки` — см. `.clinerules/db-and-workflow.md` §15).
+2. Сбрось `NOTES.md` к чистому шаблону `NOTES.md.example` **только если** промоушен выполнен **и** план в `TASKS.md` полностью завершён (все шаги `[x]`). Иначе **не сбрасывай** — сохрани состояние незавершённой задачи (лимит ≤ 150 строк, без кусков кода — см. `.clinerules/db-and-workflow.md` §15–§16).

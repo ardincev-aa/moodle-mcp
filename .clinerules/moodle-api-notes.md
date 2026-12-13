@@ -39,10 +39,7 @@
   ```
 - В Moodle 5.0+ банк вопросов привязан к модулю `mod_qbank` (экземпляру банка вопросов внутри курса) или контексту курса. Перед вызовом `$qformat->importprocess()` необходимо получить/создать категорию вопросов (`question_get_default_category($context->id, true)` или через `core_question\local\bank\question_edit_contexts`).
 - Временный XML-файл сохраняется через `make_request_directory()` + `file_put_contents()`, передаётся в `$qformat->setFilename($tmpfile)`, далее `$qformat->importpreprocess()`, `$qformat->importprocess()`, `$qformat->importpostprocess()`.
-- При сомнениях в сигнатурах методов ядра агенту следует прочитать:
-  - `moodle-code/public/question/format.php`
-  - `moodle-code/public/question/format/xml/format.php`
-  - `moodle-code/public/lib/questionlib.php`
+- При сомнениях в сигнатурах методов ядра сверяйся через `search_moodle_core(query)` (по одной функции/классу); прямое чтение ядра локальной моделью запрещено (§9). Целевые символы: `question/format.php:qformat_default`, `question/format/xml/format.php:qformat_xml`, `lib/questionlib.php:question_get_default_category`.
 
 ## Чтение структуры курса (`local_mcp_get_course_structure`)
 - Тип сервиса: `read`; capability на уровне функции не декларируется, в `execute()` — `moodle/course:view` либо `is_enrolled()`; аргумент — только `courseid`.
