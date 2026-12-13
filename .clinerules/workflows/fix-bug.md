@@ -11,11 +11,11 @@
 6. **`search_moodle_core` разрешён:** в `/fix-bug` (кодовый воркфлоу) запрещён только `github-tracker`; read-only `search_moodle_core` — обязательный инструмент для чтения ядра (§9/§12).
 
 ## Шаги выполнения
-1. **Собери контекст адресно:** прочитай стектрейс, вывод теста и диапазоны строк вокруг ошибки (не файл целиком). Сверься с `.clinerules/moodle-api-notes.md` и `NOTES.md`. Если стектрейс указывает на ядро `moodle-code/public/**` (вне `local/mcp`) — **не читай файл ядра напрямую**: вызови `search_moodle_core("<имя функции/класса из стектрейса>")`. Прямое чтение ядра — только если `search_moodle_core` не покрыл символ, и тогда это сигнал расширить `TARGET_PATHS` в `.tools/moodle-rag/indexer.py`.
+1. **Собери контекст адресно:** прочитай стектрейс, вывод теста и диапазоны строк вокруг ошибки (не файл целиком). Сверься с `.clinerules/moodle-api-notes.md` и `NOTES.md`. Если стектрейс указывает на ядро `moodle-code/public/**` (вне `local/mcp`) — **не читай файл ядра напрямую**: вызови `search_moodle_core("<имя функции/класса из стектрейса>")`. Если индекс не покрыл символ — **остановись**: запиши `TARGET_PATHS missing: <символ>` в `NOTES.md` и эскалируй по §8 (расширение индекса или `deepseek-chat`/`/split-file`); прямое чтение ядра в `/fix-bug` не выполняется.
 2. Сформулируй в 2–3 предложениях корневую причину бага до редактирования файлов.
 3. Внеси минимальное точечное исправление (для файлов > 250 строк — только `replace_in_file`). Сверь список методов до и после (§13 `db-and-workflow.md`).
 4. Запусти проверку воспроизведения и **вставь её реальный вывод в ответ**:
-   - Для PHP: `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
+   - Для PHP: `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests` (все тесты, не только `external_test.php`)
    - Для Python: `cd mcp-server && uv run ruff check . && uv run pytest`
 5. Если баг связан с неочевидным поведением Moodle 5.1 или MCP, зафиксируй выводы: в `.clinerules/moodle-api-notes.md` — только факты, подтверждённые прошедшим тестом; остальное — в `NOTES.md`.
 6. Выведи финальный отчёт строго по шаблону `.clinerules/db-and-workflow.md` §5 (секции `Что сделано`, `Результат проверок`, `Команда для коммита`). **`git commit` не выполнять.**
