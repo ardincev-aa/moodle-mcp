@@ -24,13 +24,18 @@
 ## 4. Обязательный чек-лист завершения задачи
 
 ### Если менялся PHP-плагин (`moodle-code/public/local/mcp/`):
-1. Проверить синтаксис:
+1. Стиль и синтаксис — **точечно по каждому изменённому PHP-файлу** (связка `php -l` → `phpcbf` → `phpcs`):
+   `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/<файл>`
+   `docker compose exec -T -w /var/www/moodle moodle phpcbf --standard=moodle public/local/mcp/<файл>`
+   `docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/<файл>`
+   `phpcbf` автофиксит и перезаписывает файл на месте; после него `phpcs` должен вернуть 0 ошибок (exit code 0). Запускать точечно по изменённым файлам, не по всему дереву (длинный вывод забивает контекст).
+2. Проверить синтаксис всего плагина:
    `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
-2. Если менялись `db/services.php`, `db/access.php` или `version.php` — обновить плагин и переинициализировать PHPUnit:
+3. Если менялись `db/services.php`, `db/access.php` или `version.php` — обновить плагин и переинициализировать PHPUnit:
    `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive`
    `docker compose exec -T -w /var/www/moodle moodle php admin/cli/purge_caches.php`
    `docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/cli/init.php`
-3. Запустить PHPUnit:
+4. Запустить PHPUnit:
    `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit public/local/mcp/tests/external_test.php`
 
 ### Если менялся Python MCP-сервер (`mcp-server/`):
@@ -85,7 +90,7 @@ git add <точные пути изменённых файлов> && git commit 
 - **Запрещён поисковый обход** через `run_commands`/`execute_command` (`grep`, `sed`, `find`, `rg`, `cat`), если путь к файлу известен. Используй только чтение файла с диапазоном строк.
 - **Ядро Moodle — только через `search_moodle_core`.** Прямое чтение `moodle-code/public/**` локальной моделью **запрещено**, кроме `moodle-code/public/local/mcp/**` (наш плагин) и его `tests/`. Единственный легитимный источник сигнатур/PHPDoc/примеров ядра — MCP-инструмент `search_moodle_core(query, limit)` (сервер `moodle-rag`, `.tools/moodle-rag/`).
 - `search_moodle_core` **не входит** в лимит «3 файла / 600 строк» и не считается «чтением файла» из пункта «Читай один раз». Правила вызова: (1) по одной конкретной функции/классу за раз, не «по файлу»; (2) результат сразу фиксируй в `NOTES.md` (`файл:строки + сигнатура`) и не повторяй тот же запрос; (3) если поиск не дал нужного символа — **остановись и расширь `TARGET_PATHS`** в `.tools/moodle-rag/indexer.py` (шаг Docs/Cloud), не читай ядро напрямую.
-- **Разрешены только фиксированные проверочные команды** из §4 плюс `git status --short`, `git --no-pager diff`, `git log -n 5 --oneline`, `wc -l <путь>` и скрипты сверки методов из §13. Список исчерпывающий.
+- **Разрешены только фиксированные проверочные команды** из §4 (включая `phpcbf`/`phpcs --standard=moodle`, точечно по изменённым PHP-файлам) плюс `git status --short`, `git --no-pager diff`, `git log -n 5 --oneline`, `wc -l <путь>` и скрипты сверки методов из §13. Список исчерпывающий.
 - **Читай один раз.** Файл целиком — максимум 1 раз; повторный диапазон — только после правки и падения проверки. Найденное фиксируй в `NOTES.md`.
 - **Лимит чтения кода:** не более **3 кодовых файлов и 600 строк суммарно** до начала правок. Файлы правил и воркфлоу (`AGENTS.md`, `.clinerules/*`, `TASKS.md`, `NOTES.md`) в этот лимит **не входят**.
 
