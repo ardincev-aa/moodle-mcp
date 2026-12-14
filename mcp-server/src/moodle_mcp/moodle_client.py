@@ -161,7 +161,8 @@ class ModuleMeta(TypedDict):
     cmid: int
     modname: str
     name: str
-    visible: bool
+    visible: int
+    url: str
     uservisible: bool
     supported: bool
     char_count_estimate: int
@@ -174,7 +175,7 @@ class Section(TypedDict):
     section: int
     name: str
     summary: str
-    visible: bool
+    visible: int
     available: bool
     modules: list[ModuleMeta]
 
@@ -586,7 +587,7 @@ class MoodleClient:
         sections: list[dict[str, object]],
         mode: Literal["replace", "append"] = "replace",
     ) -> PopulateCourseResult:
-        """Наполнить курс секциями и модулями (label/page/book/quiz/resource).
+        """Наполнить курс секциями и модулями (label/page/book/quiz/resource/url).
 
         Args:
             courseid: ID курса-приёмника.
@@ -628,6 +629,11 @@ class MoodleClient:
                 # в ветке modname=resource (populate_course.php), остальные типы их игнорируют.
                 if module.get("modname") == "resource":
                     payload[f"{base_m}[draftitemid]"] = module.get("draftitemid", 0)
+                    payload[f"{base_m}[display]"] = module.get("display", 0)
+                # externalurl/display актуальны только для url: PHP читает поля
+                # в ветке modname=url (populate_course.php), остальные типы их игнорируют.
+                if module.get("modname") == "url":
+                    payload[f"{base_m}[externalurl]"] = module.get("externalurl", "")
                     payload[f"{base_m}[display]"] = module.get("display", 0)
                 # maxgrade актуален только для quiz: PHP читает поле в ветке modname=quiz
                 # (populate_course.php), для остальных типов модулей оно игнорируется.

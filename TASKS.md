@@ -68,7 +68,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** `moodle_client.py` — типы `visible`/`url` и сериализация `externalurl` в `populate_course`
+- [x] **Шаг 5:** `moodle_client.py` — типы `visible`/`url` и сериализация `externalurl` в `populate_course`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (849 строк)
   - **Точка правки:** `ModuleMeta` (строки 158–167); `Section` (170–179); `populate_course()` (583–655, url-ветка после resource 629–631)
