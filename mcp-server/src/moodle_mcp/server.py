@@ -21,6 +21,8 @@
 
 from __future__ import annotations
 
+import argparse
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
@@ -1174,9 +1176,86 @@ def build_or_update_course(
     )
 
 
+# 15 МиБ файла → ≈20 МиБ base64 + JSON-конверт; выравнивание с post_max_size=25M.
+DEFAULT_STREAMABLE_HTTP_BODY_SIZE = 26_214_400
+
+_TRANSPORTS = ("stdio", "streamable-http", "sse")
+
+
+class TransportConfig(TypedDict):
+    """Конфигурация транспорта MCP-сервера (CLI-флаги + env-фолбэк)."""
+
+    transport: Literal["stdio", "streamable-http", "sse"]
+    host: str
+    port: int
+    streamable_http_path: str
+    max_request_body_size: int
+
+
+def parse_transport_args(argv: Sequence[str] | None = None) -> TransportConfig:
+    """Разбирает параметры транспорта: CLI-флаги приоритетнее переменных окружения.
+
+    Env-фолбэки: ``MCP_TRANSPORT``, ``MCP_HOST``, ``MCP_PORT``, ``MCP_PATH``,
+    ``MCP_MAX_REQUEST_BODY_SIZE``. Дефолты: ``stdio``, ``127.0.0.1:8000``,
+    путь ``/mcp``, размер тела запроса 25 МиБ.
+    """
+    parser = argparse.ArgumentParser(
+        prog="moodle-mcp",
+        description="Параметры транспорта MCP-сервера",
+    )
+    parser.add_argument(
+        "--transport",
+        default=None,
+        help="Тип транспорта: stdio | streamable-http | sse",
+    )
+    parser.add_argument("--host", default=None, help="Адрес привязки (streamable-http/sse)")
+    parser.add_argument("--port", type=int, default=None, help="Порт привязки")
+    parser.add_argument("--path", default=None, help="Путь streamable-http (по умолчанию /mcp)")
+    parser.add_argument(
+        "--max-request-body-size",
+        type=int,
+        default=None,
+        help="Максимальный размер тела запроса в байтах",
+    )
+    args = parser.parse_args(argv)
+
+    env = os.environ
+    transport = args.transport or env.get("MCP_TRANSPORT", "stdio")
+    if transport not in _TRANSPORTS:
+        expected = ", ".join(_TRANSPORTS)
+        raise ValueError(f"Неизвестный транспорт: {transport!r}; ожидается один из: {expected}")
+
+    host = args.host or env.get("MCP_HOST", "127.0.0.1")
+    port = args.port if args.port is not None else int(env.get("MCP_PORT", "8000"))
+    path = args.path or env.get("MCP_PATH", "/mcp")
+    max_body = (
+        args.max_request_body_size
+        if args.max_request_body_size is not None
+        else int(env.get("MCP_MAX_REQUEST_BODY_SIZE", str(DEFAULT_STREAMABLE_HTTP_BODY_SIZE)))
+    )
+    return TransportConfig(
+        transport=cast("Literal['stdio', 'streamable-http', 'sse']", transport),
+        host=host,
+        port=port,
+        streamable_http_path=path,
+        max_request_body_size=max_body,
+    )
+
+
 def main() -> None:
-    """Точка входа: запускает MCP-сервер по транспорту stdio."""
-    mcp.run(transport="stdio")
+    """Точка входа: запускает MCP-сервер на транспорте из CLI/env."""
+    config = parse_transport_args()
+    if config["transport"] == "streamable-http":
+        mcp.run(
+            transport=config["transport"],
+            host=config["host"],
+            port=config["port"],
+            streamable_http_path=config["streamable_http_path"],
+            max_request_body_size=config["max_request_body_size"],
+        )
+    else:
+        # stdio (и sse): без kwargs — обратная совместимость с прежним поведением.
+        mcp.run(transport=config["transport"])
 
 
 if __name__ == "__main__":
