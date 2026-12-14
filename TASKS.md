@@ -101,7 +101,7 @@
   - **Зависимости:** шаги 4–5
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 7:** Документация — схема курса, описание инструментов и явный вывод `visible`/`url` агенту
+- [x] **Шаг 7:** Документация — схема курса, описание инструментов и явный вывод `visible`/`url` агенту
   - **Слой:** Docs
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1366 строк, только docstring-и); `README.md`; `docs/ARCHITECTURE.md`
   - **Точка правки:** `_list_course_materials_impl()` (строки 444–472), docstring `list_course_materials()` (строки 1040–1048), `client.get_course_structure()` в `moodle_client.py` (строки 422–440, read-only проверка) — сквозной проброс без фильтрации; docstring `build_or_update_course()` (строки 1219–1260, пример схемы); `docs/ARCHITECTURE.md` (строки 150–153 модель схемы, 141–145 цикл); `README.md` — раздел инструментов

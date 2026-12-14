@@ -510,6 +510,11 @@ def validate_quiz_xml(xmlcontent: str) -> dict[str, object]:
 def list_course_materials(courseid: int | str) -> CourseStructureResult | ToolFailure:
     """Возвращает структуру курса Moodle: секции и модули без контента.
 
+    Каждая секция и каждый модуль несут поле ``visible`` (int ``0|1``; ``0`` — скрыто
+    от студентов). Модули типа ``url`` дополнительно несут поле ``url`` с внешней
+    ссылкой (у остальных модулей — ``''``). При инспекции курса агент обязан явно
+    сообщать пользователю о скрытых (``visible == 0``) элементах.
+
     @param courseid id курса Moodle либо его shortname (например ``my-course-2024``);
     @return CourseStructureResult с деревом sections[].modules[] (поддерживаемые
         модули помечены supported=true, объём контента — char_count_estimate) либо
@@ -695,17 +700,20 @@ def build_or_update_course(
     @param fullname полное название курса;
     @param category_name имя категории (родительской категории в Moodle 4.x нет);
     @param schema схема CourseSchema: shortname, fullname, summary, sections[] с
-        modules (label/page/book/resource/quiz); quiz принимает question_ids из банка или
+        modules (label/page/book/resource/url/quiz); quiz принимает question_ids из банка или
         inline xmlcontent (Moodle XML с корневым тегом <quiz>); resource принимает
         локальный file_path (≤ 15 МБ) — файл загружается в draft-зону перед
         populate_course, и display (0=auto, 1=embed, 2=frame, 3=new, 4=download,
-        5=open, 6=popup).
+        5=open, 6=popup); url принимает externalurl (http/https) и display.
+        Каждая секция и каждый модуль несут visible (0|1, дефолт 1) — видимость
+        независимо от видимости секции.
         Пример структуры schema:
         {
           "sections": [
             {
               "sectionnum": -1,  # -1: создать секцию в конце; 0: обновить нулевую секцию
               "name": "Общее",
+              "visible": 1,
               "modules": [
                 {"type": "label", "content": "Markdown текст"},
                 {"type": "page", "name": "Страница", "intro": "Intro", "content": "Markdown"},
@@ -713,6 +721,8 @@ def build_or_update_course(
                     {"title": "Глава", "content": "...", "subchapter": 0}
                 ]},
                 {"type": "resource", "name": "Файл", "file_path": "/tmp/file.pdf"},
+                {"type": "url", "name": "Ссылка", "externalurl": "https://example.com",
+                 "display": 0, "visible": 1},
                 {"type": "quiz", "name": "Тест", "xmlcontent": "<quiz>...</quiz>"}
               ]
             }

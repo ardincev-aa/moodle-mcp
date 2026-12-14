@@ -12,7 +12,7 @@
 - **Прямой импорт в Moodle 5.1 (`import_quiz_xml`):** загрузка вопросов в банк вопросов курса (`mod_qbank` / `CONTEXT_MODULE`) с дедупликацией и автоматическим созданием категорий.
 - **Автосоздание теста (`create_quiz`):** создание элемента «Тест» (`mod_quiz`) на странице курса с привязкой переданных ID вопросов и пересчётом баллов.
 - **Создание и наполнение курса (`build_or_update_course`, v0.3.0):** один вызов превращает Markdown-схему `CourseSchema` в категорию + курс + секции + модули `label`/`page`/`book`/`quiz`; повторный запуск идемпотентно обновляет тот же курс (поиск по `shortname`), тексты конвертируются Markdown -> очищенный HTML.
-- **Чтение структуры курса (`list_course_materials`):** дерево `sections[] -> modules[]` без контента — для выбора модулей по `char_count_estimate`.
+- **Чтение структуры курса (`list_course_materials`):** дерево `sections[] -> modules[]` без контента — для выбора модулей по `char_count_estimate`; каждая секция и модуль несут `visible` (0/1; `0` — скрыто от студентов), модули `url` — поле `url` с внешней ссылкой.
 - **Чтение материалов курса (`get_course_materials`):** пакетное извлечение очищенного текста/Markdown модулей `page`, `book`, `label`, `resource` (файлы `.txt/.md/.html/.docx/.pdf`) с обрезкой под бюджет контекста LLM.
 - **Поиск курсов (`find_courses`):** поиск курсов по подстроке `shortname`/`fullname` с фильтром по категории и лимитом выдачи (1..100); скрытые курсы отдаются только при наличии `moodle/course:viewhiddencourses`. Позволяет адресовать инструменты чтения и наполнения не только числовым `courseid`, но и `shortname`.
 - **Очистка пустых секций (`cleanup_empty_sections`, v0.4.0):** удаляет видимые секции курса без модулей (`dry_run=true` — только отчёт); секция 0 («Общее») и скрытые секции не трогаются. В `build_or_update_course` включается флагом схемы `remove_empty_sections=true` (число удалённых секций — в `sectionsdeleted`).
@@ -142,6 +142,7 @@ uv run moodle-mcp --transport streamable-http --host 0.0.0.0 --port 8000
         {"type": "page", "name": "Конспект: 1НФ-3НФ", "intro": "Кратко о теме", "content": "## 1НФ\n..."},
         {"type": "book", "name": "Практикум",
          "chapters": [{"title": "Глава 1", "content": "...", "subchapter": 0}]},
+        {"type": "url", "name": "Вики", "externalurl": "https://wiki.example.com", "display": 0},
         {"type": "quiz", "name": "Тест по нормализации", "xmlcontent": "<quiz>...</quiz>", "maxgrade": 25.5}
       ]
     }
@@ -151,7 +152,7 @@ uv run moodle-mcp --transport streamable-http --host 0.0.0.0 --port 8000
 
 Правила схемы:
 - **Markdown -> HTML:** все тексты (`summary`, `intro`, `content`, главы книги) задаются в Markdown и конвертируются в очищенный HTML (`markdown` с расширениями `extra`/`sane_lists` + `nh3.clean()` по whitelist тегов и атрибутов) до отправки в Moodle.
-- **Типы модулей:** `label` (`content`), `page` (`name`, `intro`, `content`), `book` (`name`, `intro`, `chapters[]`), `resource` (`name`, `file_path` — локальный файл ≤ 15 МБ грузится в draft-зону, `display` 0..6 — режим отображения), `quiz` (`name`, `intro`, `maxgrade`).
+- **Типы модулей:** `label` (`content`), `page` (`name`, `intro`, `content`), `book` (`name`, `intro`, `chapters[]`), `resource` (`name`, `file_path` — локальный файл ≤ 15 МБ грузится в draft-зону, `display` 0..6 — режим отображения), `url` (`name`, `externalurl` — http/https, `display` 0..6), `quiz` (`name`, `intro`, `maxgrade`). Каждая секция и модуль несут `visible` (0/1, дефолт 1).
 - **Источник вопросов quiz:** ровно один из `question_ids` (id из банка вопросов курса) **или** `xmlcontent` (inline Moodle XML, проверяется локально до сетевых вызовов); при одновременной передаче обоих — ошибка валидации, при отсутствии обоих — предупреждение `quizwithoutquestions`. Inline-XML импортируется в подкатегорию `"<fullname>/Quiz N"`.
 - **Секции:** `sectionnum = -1` — секция ищется по точному имени `name` и добавляется в конец курса, если не найдена.
 - **Очистка пустых секций:** флаг схемы `remove_empty_sections=true` удаляет после наполнения видимые секции без модулей (секция 0 и скрытые не трогаются); число удалённых возвращается в `sectionsdeleted`.
