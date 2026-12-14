@@ -580,7 +580,7 @@ XML;
         $this->assertNotNull($hiddensection, 'The hidden section itself must still be reported.');
         $this->assertSame('', $hiddensection['name'], 'A hidden section name must not leak to students.');
         $this->assertSame('', $hiddensection['summary'], 'A hidden section summary must not leak to students.');
-        $this->assertFalse($hiddensection['visible']);
+        $this->assertSame(0, $hiddensection['visible']);
         $this->assertNull(
             $this->find_structured_module($res, (int) $hiddenpage->cmid),
             'Modules of a hidden section must not be listed for a student.'
@@ -3925,5 +3925,216 @@ XML;
             (int) $third['modules'][0]['cmid'],
             'A label whose content changed must be recreated with a new cmid.'
         );
+    }
+
+    /**
+     * Test that populate_course creates a mod_url module and stores
+     * externalurl, display and printintro in the url table.
+     */
+    public function test_populate_course_url_create_stores_externalurl(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'url',
+                'name' => 'Test URL',
+                'intro' => 'URL module intro',
+                'externalurl' => 'https://example.com',
+                'display' => 1,
+                'visible' => 1,
+            ]],
+        ]];
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, $result['modulescreated']);
+        $this->assertSame('created', $result['modules'][0]['action']);
+
+        $cmid = (int) $result['modules'][0]['cmid'];
+        $this->assertGreaterThan(0, $cmid);
+
+        $cm = $DB->get_record('course_modules', ['id' => $cmid], '*', MUST_EXIST);
+        $this->assertSame(1, (int) $cm->visible);
+
+        $urlrecord = $DB->get_record('url', ['id' => $cm->instance], '*', MUST_EXIST);
+        $this->assertSame('https://example.com', $urlrecord->externalurl);
+        $this->assertSame(1, (int) $urlrecord->display);
+
+        $this->assertStringContainsString(
+            '"printintro";i:0;',
+            (string) $urlrecord->displayoptions,
+            'printintro must be stored as 0 in the serialised display options.'
+        );
+    }
+
+    /**
+     * Test that populate_course updates the externalurl of an existing
+     * mod_url module in replace mode.
+     */
+    public function test_populate_course_url_update_changes_externalurl(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $buildsections = static function (string $externalurl): array {
+            return [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'url',
+                    'name' => 'Test URL',
+                    'externalurl' => $externalurl,
+                    'display' => 1,
+                    'visible' => 1,
+                ]],
+            ]];
+        };
+
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections('https://example.com'))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $buildsections('https://example.org/updated'))
+        );
+
+        $this->assertTrue($second['success']);
+        $this->assertSame(1, $second['modulesupdated']);
+        $this->assertSame('updated', $second['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid']);
+
+        $cm = $DB->get_record('course_modules', ['id' => $cmid], '*', MUST_EXIST);
+        $urlrecord = $DB->get_record('url', ['id' => $cm->instance], '*', MUST_EXIST);
+        $this->assertSame('https://example.org/updated', $urlrecord->externalurl);
+    }
+
+    /**
+     * Test that populate_course applies visible=0 to a mod_url module.
+     */
+    public function test_populate_course_url_visible_zero_applied(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'url',
+                'name' => 'Hidden URL',
+                'externalurl' => 'https://example.com',
+                'display' => 1,
+                'visible' => 0,
+            ]],
+        ]];
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, $result['modulescreated']);
+
+        $cmid = (int) $result['modules'][0]['cmid'];
+        $cm = $DB->get_record('course_modules', ['id' => $cmid], '*', MUST_EXIST);
+        $this->assertSame(0, (int) $cm->visible);
+    }
+
+    /**
+     * Test that populate_course skips a mod_url module without externalurl
+     * and reports the populateurlrequired warning.
+     */
+    public function test_populate_course_url_missing_externalurl_warns(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'url',
+                'name' => 'Broken URL',
+                'display' => 1,
+                'visible' => 1,
+            ]],
+        ]];
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(0, $result['modulescreated']);
+        $this->assertCount(1, $result['warnings']);
+        $this->assertSame('populateurlrequired', $result['warnings'][0]['warningcode']);
+        $this->assertSame(0, $DB->count_records('url'));
+    }
+
+    /**
+     * Test that get_course_structure returns the url and visible fields
+     * for a mod_url module.
+     */
+    public function test_get_course_structure_url_module_reports_url_and_visible(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'url',
+                'name' => 'Test URL',
+                'externalurl' => 'https://example.com',
+                'display' => 1,
+                'visible' => 1,
+            ]],
+        ]];
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($result['success']);
+        $cmid = (int) $result['modules'][0]['cmid'];
+
+        $structure = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid)
+        );
+
+        $module = $this->find_structured_module($structure, $cmid);
+        $this->assertNotNull($module, 'The created url module must be listed in the structure.');
+        $this->assertSame('url', $module['modname']);
+        $this->assertSame('https://example.com', $module['url']);
+        $this->assertSame(1, $module['visible']);
     }
 }

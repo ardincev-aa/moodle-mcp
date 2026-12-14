@@ -18,7 +18,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle`; `find public/local/mcp -name '*.php' -exec php -l {} +`; затем PHPUnit по всему сьюту `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 2:** `get_course_structure.php` — возврат `url` (externalurl) и `visible` как `int` (0|1)
+- [x] **Шаг 2:** `get_course_structure.php` — возврат `url` (externalurl) и `visible` как `int` (0|1)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (474 строки)
   - **Точка правки:** `get_course_structure::section_structure()` (строка 98); `get_course_structure::module_structure()` (строки 112–127); `get_course_structure::execute()` (массив секции, строка 240); `get_course_structure::build_module_structure()` (строки 266–291); новый хелпер рядом с `get_resource_file()` (строка 410)
@@ -35,7 +35,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** та же связка `php -l` → `phpcbf` → `phpcs` по файлу + полный PHPUnit-сьют
 
-- [ ] **Шаг 3:** PHPUnit — `mod_url` создание/обновление, `visible`, возврат `url`/`visible`
+- [x] **Шаг 3:** PHPUnit — `mod_url` создание/обновление, `visible`, возврат `url`/`visible`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (3929 строк, append-mostly)
   - **Точка правки:** рядом с `test_populate_course_resource_replace()` (строка ~2787) и `test_get_course_structure_resource_char_estimate()` (строка ~3580)
