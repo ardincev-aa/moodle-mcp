@@ -401,7 +401,7 @@ def _get_course_materials_impl(
         "truncated": truncated,
         "omitted_cmids": omitted_cmids,
         "modules": resolved_modules,
-        "warnings": warnings,  # type: ignore[typeddict-item]
+        "warnings": warnings,
     }
 
 

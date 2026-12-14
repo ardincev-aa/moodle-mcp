@@ -229,7 +229,7 @@ def _upload_course_resource_impl(
     file_content_base64: str = "",
     moodle_transport: httpx.BaseTransport | None = None,
 ) -> PopulateCourseResult | ToolFailure:
-    """Загружает локальный файл в draft-зону и создаёт/обновляет resource-модуль курса.
+    """Загружает локальный файл в draft-зону и создаёт новый resource-модуль курса.
 
     Тонкая обёртка над двумя WS: ``local_mcp_upload_draft_file`` (файл → draft)
     и ``local_mcp_populate_course`` с ``mode=append`` (draft → ``mod_resource``).

@@ -97,7 +97,7 @@ class MoodleConnectionError(MoodleApiError):
 
 
 class MoodleHTTPError(MoodleApiError):
-    """Moodl вернул HTTP-код вне диапазона 2xx."""
+    """Moodle вернул HTTP-код вне диапазона 2xx."""
 
     def __init__(self, message: str, status_code: int) -> None:
         super().__init__(message)
