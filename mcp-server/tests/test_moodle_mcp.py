@@ -49,6 +49,7 @@ from moodle_mcp.server import (
     find_courses,
     get_course_materials,
     mcp,
+    parse_transport_args,
 )
 from moodle_mcp.server import validate_quiz_xml as tool_validate_quiz_xml
 
@@ -2254,6 +2255,144 @@ def test_build_or_update_course_resource_uploads_file(tmp_path: Path) -> None:
     assert captured["sections[0][modules][0][draftitemid]"] == "42"
 
 
+# === Удалённая передача файла: filename + file_content_base64 =====================
+
+
+def test_upload_course_resource_remote_file_success() -> None:
+    """Удалённая передача: base64 → декод → upload_draft_file → populate_course(mode=append)."""
+    content = b"remote content"
+    content_b64 = base64.b64encode(content).decode("ascii")
+    functions: list[str] = []
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form["wsfunction"]
+        functions.append(function)
+        if function == "local_mcp_upload_draft_file":
+            assert form["filename"] == "remote.txt"
+            assert form["contentbase64"] == content_b64
+            return httpx.Response(200, json={
+                "success": True, "draftitemid": 42, "filename": "remote.txt",
+                "filesize": len(content), "warnings": [],
+            })
+        assert function == "local_mcp_populate_course"
+        captured.update(form)
+        return httpx.Response(200, json={
+            "success": True, "courseid": 15, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [{"modname": "resource", "name": "Remote", "action": "created", "cmid": 99}],
+            "warnings": [],
+        })
+
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 2, "Remote", "",
+        filename="remote.txt", file_content_base64=content_b64,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert result["modules"][0]["cmid"] == 99
+    assert functions == ["local_mcp_upload_draft_file", "local_mcp_populate_course"]
+    assert captured["mode"] == "append"
+    assert captured["sections[0][sectionnum]"] == "2"
+    assert captured["sections[0][modules][0][draftitemid]"] == "42"
+
+
+def test_upload_course_resource_both_sources_rejected(tmp_path: Path) -> None:
+    """file_path + filename/base64 одновременно → invalidparameters без сетевых вызовов."""
+    file_path = tmp_path / "notes.txt"
+    file_path.write_bytes(b"content")
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 1, "Notes", str(file_path),
+        filename="remote.txt",
+        file_content_base64=base64.b64encode(b"content").decode("ascii"),
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert result["errorcode"] == "invalidparameters"
+    assert calls == []
+
+
+def test_upload_course_resource_no_source_rejected() -> None:
+    """Ни file_path, ни filename+base64 → invalidparameters без сетевых вызовов."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 1, "Notes", "",
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert result["errorcode"] == "invalidparameters"
+    assert calls == []
+
+
+def test_upload_course_resource_base64_invalid() -> None:
+    """Некорректный base64 → invalidbase64 без сетевых вызовов."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 1, "Notes", "",
+        filename="notes.txt", file_content_base64="not base64!!!",
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert result["errorcode"] == "invalidbase64"
+    assert calls == []
+
+
+def test_upload_course_resource_filename_path_traversal() -> None:
+    """Попытки Path Traversal в filename → invalidfilename без сетевых вызовов."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    content_b64 = base64.b64encode(b"content").decode("ascii")
+    for bad_name in ("../x", "a/b.txt", "evil\x00.txt", ".."):
+        result = _upload_course_resource_impl(
+            make_settings(), 15, 1, "Notes", "",
+            filename=bad_name, file_content_base64=content_b64,
+            moodle_transport=httpx.MockTransport(handler),
+        )
+        assert result["success"] is False
+        assert result["errorcode"] == "invalidfilename"
+    assert calls == []
+
+
+def test_upload_course_resource_remote_too_large() -> None:
+    """Контент > 15 МБ → filetoolarge без сетевых вызовов."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    huge = b"A" * (15 * 1024 * 1024 + 1)
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 1, "Notes", "",
+        filename="big.bin", file_content_base64=base64.b64encode(huge).decode("ascii"),
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert result["errorcode"] == "filetoolarge"
+    assert calls == []
+
+
 # === Issue #14: сериализация bool в form-data Moodle REST WS ======================
 
 
@@ -2323,4 +2462,66 @@ def test_cleanup_empty_sections_dry_run_form_value(dry_run: bool) -> None:
     assert result["success"] is True
     assert captured["dryrun"] == ("1" if dry_run else "0")
 
+def test_parse_transport_args_defaults_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Без CLI-флагов и env — дефолтный транспорт stdio с параметрами по умолчанию."""
+    for var in (
+        "MCP_TRANSPORT", "MCP_HOST", "MCP_PORT", "MCP_PATH", "MCP_MAX_REQUEST_BODY_SIZE",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    config = parse_transport_args([])
+
+    assert config["transport"] == "stdio"
+    assert config["host"] == "127.0.0.1"
+    assert config["port"] == 8000
+    assert config["streamable_http_path"] == "/mcp"
+    assert config["max_request_body_size"] == 26_214_400
+
+
+def test_parse_transport_args_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Env-переменные задают транспорт и параметры, когда CLI-флагов нет."""
+    monkeypatch.setenv("MCP_TRANSPORT", "streamable-http")
+    monkeypatch.setenv("MCP_HOST", "0.0.0.0")
+    monkeypatch.setenv("MCP_PORT", "9000")
+    monkeypatch.setenv("MCP_PATH", "/custom")
+    monkeypatch.setenv("MCP_MAX_REQUEST_BODY_SIZE", "1048576")
+
+    config = parse_transport_args([])
+
+    assert config["transport"] == "streamable-http"
+    assert config["host"] == "0.0.0.0"
+    assert config["port"] == 9000
+    assert config["streamable_http_path"] == "/custom"
+    assert config["max_request_body_size"] == 1_048_576
+
+
+def test_parse_transport_args_cli_overrides_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CLI-флаги приоритетнее переменных окружения."""
+    monkeypatch.setenv("MCP_TRANSPORT", "sse")
+    monkeypatch.setenv("MCP_HOST", "0.0.0.0")
+    monkeypatch.setenv("MCP_PORT", "9000")
+
+    config = parse_transport_args([
+        "--transport", "streamable-http",
+        "--host", "127.0.0.1",
+        "--port", "8000",
+    ])
+
+    assert config["transport"] == "streamable-http"
+    assert config["host"] == "127.0.0.1"
+    assert config["port"] == 8000
+
+
+def test_parse_transport_args_rejects_unknown_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Неизвестный транспорт отклоняется ValueError и через CLI, и через env."""
+    monkeypatch.delenv("MCP_TRANSPORT", raising=False)
+
+    with pytest.raises(ValueError, match="Неизвестный транспорт"):
+        parse_transport_args(["--transport", "grpc"])
+
+    monkeypatch.setenv("MCP_TRANSPORT", "grpc")
+    with pytest.raises(ValueError, match="Неизвестный транспорт"):
+        parse_transport_args([])
 
