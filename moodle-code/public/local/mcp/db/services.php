@@ -100,7 +100,7 @@ $functions = [
         'classname'     => \local_mcp\external\populate_course::class,
         'methodname'    => 'execute',
         'classpath'     => '',
-        'description'   => 'Populate course sections and modules (label/page/book/quiz) in replace or append mode.',
+        'description'   => 'Populate course sections and modules (label/page/book/quiz/resource/url) in replace or append mode.',
         'type'          => 'write',
         // No service-level capability on purpose: execute() checks moodle/course:manageactivities
         // for the whole run, and create_module() additionally checks mod/<modtype>:addinstance

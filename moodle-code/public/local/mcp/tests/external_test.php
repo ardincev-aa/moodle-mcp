@@ -986,6 +986,63 @@ XML;
     }
 
     /**
+     * Test find_or_create_category refuses callers lacking moodle/category:manage: neither an
+     * existing category name nor creation is allowed, so the caller cannot probe or create rows.
+     */
+    public function test_find_or_create_category_requires_capability(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // An existing category that the unprivileged user must not be able to resolve.
+        $existing = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Secret Category')
+        );
+        $this->assertTrue($existing['success']);
+        $existingid = (int) $existing['categoryid'];
+
+        // Role that explicitly prevents moodle/category:manage at system context.
+        $roleid = $this->getDataGenerator()->create_role(['shortname' => 'mcpnocatmanage']);
+        $systemcontext = \context_system::instance();
+        \assign_capability('moodle/category:manage', CAP_PREVENT, $roleid, $systemcontext->id);
+
+        $user = $this->getDataGenerator()->create_user();
+        \role_assign($roleid, $user->id, $systemcontext->id);
+        // A second role assignment is not needed: authenticated users may read the site,
+        // but the prevented capability blocks both lookup and creation.
+        $this->setUser($user);
+
+        // Probing an existing category name must fail without disclosing its id.
+        $found = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Secret Category')
+        );
+        $this->assertFalse($found['success']);
+        $this->assertSame(0, (int) $found['categoryid']);
+        $this->assertFalse((bool) $found['created']);
+        $this->assertSame('categoryaccessdenied', $found['warnings'][0]['warningcode']);
+
+        // Attempting to create a new category must also be denied and must not insert a row.
+        $created = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Forbidden New Category')
+        );
+        $this->assertFalse($created['success']);
+        $this->assertSame(0, (int) $created['categoryid']);
+        $this->assertFalse((bool) $created['created']);
+        $this->assertSame('categoryaccessdenied', $created['warnings'][0]['warningcode']);
+        $this->assertFalse(
+            $DB->record_exists('course_categories', ['name' => 'MCP Forbidden New Category']),
+            'A denied caller must not create categories.'
+        );
+        $this->assertTrue(
+            $DB->record_exists('course_categories', ['id' => $existingid]),
+            'The existing category must remain untouched.'
+        );
+    }
+
+    /**
      * Test populate_course creates modules in append mode and then wipes them when the same
      * section is repopulated in replace mode, verifying module counts on the course.
      */
