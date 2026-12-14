@@ -7,7 +7,7 @@
 ## 1. Общая схема взаимодействия
 
 ```text
-+-------------------+       MCP (stdio)       +-----------------------+
++-------------------+    MCP (stdio / http)   +-----------------------+
 |   AI Client       | <---------------------> |   Python MCP Server   |
 | (Cline / Harness) |   структурированные     |    (mcp >= 2.3)       |
 |  = LLM-контент    |   вопросы / XML         |   сборка + валидация  |
@@ -26,12 +26,14 @@
                                             +-----------------------------+
 ```
 
+> **Транспорт:** по умолчанию — `stdio` (локальный запуск). Для удалённого доступа или Docker поддерживается `streamable-http` (`MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT`/`MCP_PATH`/`MCP_MAX_REQUEST_BODY_SIZE`; подробности — README, раздел «Настройка и запуск MCP-сервера»).
+
 Содержание вопросов формирует агент-клиент (LLM на стороне клиента): MCP-сервер не вызывает внешнюю LLM, а только собирает из присланной структуры корректный XML (`generate_quiz_xml`) и валидирует его.
 
 ## 2. Компоненты системы
 
 ### 2.1. Python MCP-сервер (`mcp-server/`)
-Реализован на базе официального SDK `mcp` (`MCPServer`) с использованием асинхронного HTTP-клиента `httpx` и конфигурации через `pydantic-settings`.
+Реализован на базе официального SDK `mcp` (`MCPServer`) с использованием асинхронного HTTP-клиента `httpx` и конфигурации через `pydantic-settings`. Транспорт настраивается через `parse_transport_args()`: `stdio` (по умолчанию), `streamable-http` или `sse`; для streamable-http передаются `host`, `port`, `streamable_http_path` и `max_request_body_size` (по умолчанию 25 МиБ — под удалённую передачу файлов ≤ 15 МБ в base64).
 
 **Экспортируемые MCP-инструменты:**
 1. **`generate_quiz_xml`**
@@ -51,7 +53,7 @@
 7. **`build_or_update_course`** (v0.3.0) — идемпотентное создание и наполнение курса по Markdown-схеме `CourseSchema` за один вызов: `find_or_create_category` -> `ensure_course` -> импорт inline-Moodle XML вопросов quiz-модулей -> `populate_course`. Детали цикла, правила схемы и контракты трёх новых WS — в разделе 2.4.
 8. **`find_courses`** — поиск курсов по подстроке `shortname`/`fullname` (опционально в пределах категории) с лимитом выдачи 1..100. Механизм — WS `local_mcp_find_courses`: чтение `course` через DML API, регистронезависимый фильтр `mb_stripos` в PHP (кросс-БД, без `LIKE`), исключение `SITEID` и скрытых курсов без `moodle/course:viewhiddencourses`. Python-сторона (`FindCoursesResult`) использует его для резолва `shortname` -> `courseid` перед чтением/наполнением.
 9. **`cleanup_empty_sections`** (v0.4.0) — удаляет пустые секции курса (`dry_run=true` — только отчёт без удаления). Механизм — WS `local_mcp_delete_empty_sections`: `execute()` проверяет `moodle/course:update`, кандидаты ищутся через `get_fast_modinfo()` (видимые секции с номером > 0 без модулей), секция 0 и скрытые секции не удаляются, удаление — `course_delete_section()`.
-10. **`upload_course_resource`** (v0.4.0) — загружает локальный файл (≤ 15 МБ) в draft-зону пользователя (WS `local_mcp_upload_draft_file`) и создаёт/обновляет модуль `resource` в указанной секции через `populate_course(mode=append)`. `display` (0..6) и размер файла валидируются на стороне Python до сетевых вызовов.
+10. **`upload_course_resource`** (v0.4.0) — загружает файл (≤ 15 МБ) в draft-зону пользователя (WS `local_mcp_upload_draft_file`) и создаёт/обновляет модуль `resource` в указанной секции через `populate_course(mode=append)`. Источник — строго один: `file_path` (локальный путь) **или** `file_content_base64` + `filename` (удалённая передача, декодирование в память без временных файлов). `filename` валидируется на Path Traversal (`..`, `/`, `\`, `\x00`), размер — на лимит 15 МБ; обе проверки — до сетевых вызовов. `display` (0..6) передаётся в модуль.
 
 ---
 

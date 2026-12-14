@@ -33,7 +33,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 3:** pytest — транспорт `streamable-http`
+- [x] **Шаг 3:** pytest — транспорт `streamable-http`
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (2326 строк, append-mostly)
   - **Точка правки:** `test_parse_transport_args_*()` — новые тесты в конце файла; импорт `parse_transport_args` добавить в блок `from moodle_mcp.server import (...)` (строки 36–52)
@@ -45,7 +45,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 4:** pytest — удалённая передача файла
+- [x] **Шаг 4:** pytest — удалённая передача файла
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (2326 строк, append-mostly)
   - **Точка правки:** `test_upload_course_resource_remote_*()` — рядом с существующими тестами `test_upload_course_resource_*` (строки 2113–2255)
@@ -57,7 +57,7 @@
   - **Зависимости:** шаг 2
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** Документация транспорта и удалённой передачи
+- [x] **Шаг 5:** Документация транспорта и удалённой передачи
   - **Слой:** Docs
   - **Файлы:** `README.md` (14 992 байт), `docs/ARCHITECTURE.md`, `mcp-server/.env.example` (11 строк)
   - **Точка правки:** `README.md` — раздел «Настройка и запуск MCP-сервера» (строки 45–86) и «Загрузка ресурса-файла» (строка 19); `docs/ARCHITECTURE.md` — схема транспорта (строки 9–27), описание инструмента №10 (строка 54), «Python MCP-сервер» (строки 33–34)

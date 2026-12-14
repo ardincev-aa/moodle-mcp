@@ -16,7 +16,7 @@
 - **Чтение материалов курса (`get_course_materials`):** пакетное извлечение очищенного текста/Markdown модулей `page`, `book`, `label`, `resource` (файлы `.txt/.md/.html/.docx/.pdf`) с обрезкой под бюджет контекста LLM.
 - **Поиск курсов (`find_courses`):** поиск курсов по подстроке `shortname`/`fullname` с фильтром по категории и лимитом выдачи (1..100); скрытые курсы отдаются только при наличии `moodle/course:viewhiddencourses`. Позволяет адресовать инструменты чтения и наполнения не только числовым `courseid`, но и `shortname`.
 - **Очистка пустых секций (`cleanup_empty_sections`, v0.4.0):** удаляет видимые секции курса без модулей (`dry_run=true` — только отчёт); секция 0 («Общее») и скрытые секции не трогаются. В `build_or_update_course` включается флагом схемы `remove_empty_sections=true` (число удалённых секций — в `sectionsdeleted`).
-- **Загрузка ресурса-файла (`upload_course_resource`, v0.4.0):** загружает локальный файл (≤ 15 МБ) в draft-зону пользователя (`local_mcp_upload_draft_file`) и создаёт/обновляет модуль `resource` в указанной секции (`display` 0..6 задаёт режим отображения).
+- **Загрузка ресурса-файла (`upload_course_resource`, v0.4.0):** загружает файл (≤ 15 МБ) в draft-зону пользователя (`local_mcp_upload_draft_file`) и создаёт/обновляет модуль `resource` в указанной секции (`display` 0..6 задаёт режим отображения). Источник — строго один: локальный путь `file_path` **или** удалённая передача `file_content_base64` + `filename` (декодирование в память, без временных файлов на сервере MCP); `filename` проверяется на Path Traversal, размер — на лимит 15 МБ до сетевых вызовов.
 
 ## Архитектура
 Проект состоит из двух компонентов:
@@ -59,6 +59,27 @@ MOODLE_TOKEN=ваш_rest_токен_moodle
 # Имя зарегистрированного WS-сервиса плагина local_mcp (обычно mcp)
 MOODLE_SERVICE=mcp
 ```
+
+#### Транспорт MCP-сервера
+
+По умолчанию сервер работает через **stdio** (локальный запуск для MCP-клиентов). Для удалённого доступа или контейнеризации доступен транспорт **streamable-http** (настройка через переменные окружения или CLI-флаги):
+
+| Переменная | CLI-флаг | По умолчанию | Описание |
+|---|---|---|---|
+| `MCP_TRANSPORT` | `--transport` | `stdio` | `stdio`, `streamable-http` или `sse` |
+| `MCP_HOST` | `--host` | `127.0.0.1` | Хост (streamable-http) |
+| `MCP_PORT` | `--port` | `8000` | Порт (streamable-http) |
+| `MCP_PATH` | `--path` | `/mcp` | Путь endpoint (streamable-http) |
+| `MCP_MAX_REQUEST_BODY_SIZE` | `--max-request-body-size` | `26214400` | Лимит тела запроса, байт (25 МиБ — под файлы ≤ 15 МБ в base64) |
+
+```bash
+# через переменные окружения
+MCP_TRANSPORT=streamable-http MCP_HOST=0.0.0.0 MCP_PORT=8000 uv run moodle-mcp
+# через CLI-флаги
+uv run moodle-mcp --transport streamable-http --host 0.0.0.0 --port 8000
+```
+
+В Docker пробросьте порт (`-p 8000:8000`) и задайте `MCP_HOST=0.0.0.0`; клиент подключается к `http://<host>:<port>/mcp` вместо запуска stdio-команды.
 
 ### 3. Подключение к MCP-клиенту (Cline / Claude Desktop / Harness)
 Добавьте конфигурацию сервера в настройки вашего клиента:
