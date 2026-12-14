@@ -107,7 +107,10 @@ class upload_draft_file extends external_api {
         require_once($CFG->dirroot . '/lib/filelib.php');
 
         self::validate_context(context_system::instance());
-        require_capability('moodle/user:manageownfiles', context_system::instance());
+        // The draft area is the user's private file area: the capability is
+        // checked at the user context (its contextlevel is CONTEXT_USER), so
+        // non-admin users with the default authenticated role can upload.
+        require_capability('moodle/user:manageownfiles', context_user::instance($USER->id));
 
         if ($filename === '') {
             return self::failure('uploademptyname', 'uploaderror_emptyname');

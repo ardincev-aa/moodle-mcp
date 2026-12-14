@@ -79,6 +79,7 @@
 - `resource_update_instance()` сам делает `$data->revision++`; `insert_record('resource', $data)` отбрасывает лишние свойства (`modulename`, `course`), поэтому передача полного `$moduleinfo` безопасна.
 - `set_moduleinfo_defaults()` (`course/modlib.php`) НЕ задаёт `display`/`files`, а ветка `default` в `build_module_info()` их не даёт: обязателен явный `case 'resource'`, иначе `display = null` → warning.
 - Draft-зона: `local_mcp_upload_draft_file` кладёт файл в filearea `user`/`draft` (приватные файлы пользователя, `lib/filelib.php`); WS `local_mcp_populate_course` получает `draftitemid` + `display` и передаёт их в resource-модуль. Лимит файла — 15 МБ.
+- Capability `moodle/user:manageownfiles` объявлена с contextlevel `CONTEXT_USER`: `require_capability` на `context_system` отрезает не-админов, правильный гейт — `context_user::instance($USER->id)`; `validate_context(context_system::instance())` остаётся проверкой токена. Подтверждено PHPUnit (`test_upload_draft_file_non_admin_user`, #32).
 
 ## Идемпотентный курс (`local_mcp_ensure_course`)
 - Сервисная декларация `'capabilities' => ''`; в `execute()` — `moodle/course:create` при создании, `moodle/course:update` при обновлении, `moodle/course:changecategory` при фактическом переносе в другую категорию. Список через запятую в `db/services.php` трактуется `validate_context()` как И, поэтому его здесь не используют.

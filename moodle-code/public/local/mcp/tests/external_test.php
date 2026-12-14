@@ -2550,6 +2550,48 @@ XML;
         $this->assertSame('version 2', $firstfile->get_content());
     }
 
+    /**
+     * Test upload_draft_file accepts a non-admin user holding the
+     * manageownfiles capability at their own user context, and rejects the
+     * upload once the capability is removed from the default user role.
+     */
+    public function test_upload_draft_file_non_admin_user(): void {
+        $this->resetAfterTest(true);
+        global $CFG, $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        $res = upload_draft_file::execute('userfile.txt', base64_encode('hello user'), 0);
+        $res = external_api::clean_returnvalue(upload_draft_file::execute_returns(), $res);
+
+        $this->assertTrue($res['success']);
+        $this->assertGreaterThan(0, $res['draftitemid']);
+        $this->assertSame('userfile.txt', $res['filename']);
+        $this->assertSame(strlen('hello user'), $res['filesize']);
+        $this->assertEmpty($res['warnings']);
+
+        $files = get_file_storage()->get_area_files(
+            \context_user::instance($user->id)->id,
+            'user',
+            'draft',
+            $res['draftitemid'],
+            'itemid, filepath, filename',
+            false
+        );
+        $this->assertCount(1, $files);
+        $firstfile = reset($files);
+        $this->assertSame('hello user', $firstfile->get_content());
+
+        // Removing the capability makes the gate deny the upload before any I/O.
+        $authrole = $DB->get_record('role', ['id' => $CFG->defaultuserroleid]);
+        unassign_capability('moodle/user:manageownfiles', $authrole->id);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->expectException(\required_capability_exception::class);
+        upload_draft_file::execute('denied.txt', base64_encode('denied'), 0);
+    }
+
     // ---------------------------------------------------------------------
     // populate_course resource tests (Step 4).
     // ---------------------------------------------------------------------
