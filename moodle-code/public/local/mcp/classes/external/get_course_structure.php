@@ -95,7 +95,7 @@ class get_course_structure extends external_api {
             'section' => new external_value(PARAM_INT, 'The section number (0 for the general section)'),
             'name' => new external_value(PARAM_TEXT, 'The display name of the section'),
             'summary' => new external_value(PARAM_RAW, 'Cleaned plain text summary of the section'),
-            'visible' => new external_value(PARAM_BOOL, 'Whether the section is visible on the course page'),
+            'visible' => new external_value(PARAM_INT, 'Whether the section is visible on the course page (1 visible, 0 hidden)'),
             'available' => new external_value(PARAM_BOOL, 'Whether the section is available (restrictions met)'),
             'modules' => new external_multiple_structure(
                 self::module_structure(),
@@ -114,8 +114,9 @@ class get_course_structure extends external_api {
             'cmid' => new external_value(PARAM_INT, 'The id of the course module'),
             'modname' => new external_value(PARAM_ALPHAEXT, 'The machine name of the activity module type'),
             'name' => new external_value(PARAM_TEXT, 'The display name of the module'),
-            'visible' => new external_value(PARAM_BOOL, 'Whether the module is visible on the course page'),
+            'visible' => new external_value(PARAM_INT, 'Whether the module is visible on the course page (1 visible, 0 hidden)'),
             'uservisible' => new external_value(PARAM_BOOL, 'Whether the module is available to the current user'),
+            'url' => new external_value(PARAM_RAW, 'External URL for url modules (empty for other module types)'),
             'supported' => new external_value(
                 PARAM_BOOL,
                 'Whether the content of this module can be extracted for quiz generation'
@@ -237,7 +238,7 @@ class get_course_structure extends external_api {
                 'section' => $sectionnumber,
                 'name' => $sectionname,
                 'summary' => $summarytext,
-                'visible' => (bool) $sectioninfo->visible,
+                'visible' => (int) $sectioninfo->visible,
                 'available' => self::is_section_available($sectioninfo),
                 'modules' => $modules,
             ];
@@ -283,11 +284,26 @@ class get_course_structure extends external_api {
             'cmid' => (int) $cm->id,
             'modname' => (string) $cm->modname,
             'name' => format_string($cm->get_formatted_name(), true, ['context' => $cm->context]),
-            'visible' => (bool) $cm->visible,
+            'visible' => (int) $cm->visible,
             'uservisible' => (bool) $cm->uservisible,
+            'url' => self::get_module_external_url($cm),
             'supported' => $supported,
             'char_count_estimate' => $estimate,
         ];
+    }
+    /**
+     * Resolve the external URL stored by a url module.
+     *
+     * @param cm_info $cm The course modules record of the module.
+     * @return string The external URL, or an empty string for non-url modules.
+     */
+    protected static function get_module_external_url(\cm_info $cm): string {
+        if ($cm->modname !== 'url') {
+            return '';
+        }
+        global $DB;
+        $externalurl = $DB->get_field('url', 'externalurl', ['id' => $cm->instance], IGNORE_MISSING);
+        return is_string($externalurl) ? $externalurl : '';
     }
     /**
      * Determine whether a module's content is extractable and estimate its length.
