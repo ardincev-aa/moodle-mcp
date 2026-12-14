@@ -52,7 +52,7 @@
   - **Зависимости:** шаги 1–2
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 4:** `course_schema.py` — `UrlModule`, per-module `visible`, сериализация
+- [x] **Шаг 4:** `course_schema.py` — `UrlModule`, per-module `visible`, сериализация
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (222 строки)
   - **Точка правки:** модульные схемы (строки 39–106); `UrlModule` после `ResourceModule` (64–76); union `CourseModule` (103–106); `section_to_payload()` (143–216)
