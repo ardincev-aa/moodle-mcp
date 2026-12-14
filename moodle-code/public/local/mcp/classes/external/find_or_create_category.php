@@ -237,9 +237,10 @@ class find_or_create_category extends external_api {
      *
      * @param string $name Raw category name.
      * @return string Comparison key matching the production collation.
+     * @see \local_mcp\content_helper::collation_key()
      */
     protected static function category_name_key(string $name): string {
-        return \core_text::strtolower(trim(str_replace("\u{00A0}", ' ', $name)));
+        return \local_mcp\content_helper::collation_key($name);
     }
 
     /**

@@ -15,7 +15,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` + `phpcbf`/`phpcs --standard=moodle` (точечно) + `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 2 (фундамент):** единый ключ коллации `content_helper::collation_key()`
+- [x] **Шаг 2 (фундамент):** единый ключ коллации `content_helper::collation_key()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/content_helper.php` (305 строк), `moodle-code/public/local/mcp/classes/external/find_or_create_category.php` (261 строк)
   - **Точка правки:** новый метод `content_helper::collation_key()`; делегирование в `find_or_create_category::category_name_key()` — строки 241–243

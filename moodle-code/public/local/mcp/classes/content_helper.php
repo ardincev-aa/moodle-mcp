@@ -86,6 +86,21 @@ class content_helper {
     }
 
     /**
+     * Normalise a human readable name to the equality semantics of utf8mb4_unicode_ci.
+     *
+     * Single collation key shared by every name deduplication path (course categories,
+     * question categories, course shortnames) so the plugin behaves identically on
+     * MySQL 8.4 (case-insensitive, PAD SPACE, U+00A0 = space) and on case-sensitive
+     * PostgreSQL 17. Punctuation and internal whitespace stay significant.
+     *
+     * @param string $name Raw name to normalise.
+     * @return string Comparison key matching the production collation.
+     */
+    public static function collation_key(string $name): string {
+        return \core_text::strtolower(trim(str_replace("\u{00A0}", ' ', $name)));
+    }
+
+    /**
      * Extract paragraph text from a .docx file without any composer dependency.
      *
      * A docx is a ZIP archive; the main document body lives in word/document.xml where
