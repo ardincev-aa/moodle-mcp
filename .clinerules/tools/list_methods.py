@@ -26,11 +26,35 @@ import sys
 from pathlib import Path
 
 # PHP: объявление класса/интерфейса/трейта/энума и объявление функции.
+# Ключевое слово не должно быть частью обращения (`->class`, `::class`),
+# идентификатора или переменной — отсюда отрицательный lookbehind.
 PHP_CLASS_RE = re.compile(
-    r"\b(?:final\s+|abstract\s+|readonly\s+)*"
+    r"(?<![A-Za-z0-9_$\\>:])(?:final\s+|abstract\s+|readonly\s+)*"
     r"(?:class|interface|trait|enum)\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
 PHP_FUNC_RE = re.compile(r"\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+
+# Комментарии и строковые литералы PHP (line/block-комментарии, строки
+# в одинарных/двойных кавычках, heredoc/nowdoc). Вырезаются до разбора,
+# чтобы слова `class`/`interface`/`trait`/`enum`/`function` в docblock-тексте
+# или строке не давали ложных объявлений.
+PHP_NOISE_RE = re.compile(
+    r"//[^\n]*"
+    r"|/\*.*?\*/"
+    r"|'(?:\\.|[^'\\])*'"
+    r'|"(?:\\.|[^"\\])*"'
+    r"|<<<[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[ \t]*\n.*?\n[ \t]*\2;",
+    re.DOTALL,
+)
+
+
+def strip_php_noise(source: str) -> str:
+    """Заменяет комментарии и строковые литералы PHP пробелами (переводы строк сохраняются)."""
+
+    def _blank(match: re.Match[str]) -> str:
+        return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
+
+    return PHP_NOISE_RE.sub(_blank, source)
 
 
 def php_methods(source: str) -> list[str]:
@@ -42,10 +66,11 @@ def php_methods(source: str) -> list[str]:
     классов это корректно). Функции до первого класса — модульного уровня.
     Анонимные функции не попадают.
     """
+    cleaned = strip_php_noise(source)
     events: list[tuple[int, int, str]] = []
-    for match in PHP_CLASS_RE.finditer(source):
+    for match in PHP_CLASS_RE.finditer(cleaned):
         events.append((match.start(), 0, match.group(1)))
-    for match in PHP_FUNC_RE.finditer(source):
+    for match in PHP_FUNC_RE.finditer(cleaned):
         events.append((match.start(), 1, match.group(1)))
     events.sort(key=lambda item: item[0])
 
