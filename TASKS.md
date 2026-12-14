@@ -1,6 +1,6 @@
 # Текущий план: Этап 3 (финальный) релиза v0.5.0 — mod_url и управление видимостью visible
 
-- [ ] **Шаг 1:** `populate_course.php` — поддержка модуля `url` (`mod_url`) + строка локализации
+- [x] **Шаг 1:** `populate_course.php` — поддержка модуля `url` (`mod_url`) + строка локализации
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1340 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (107 строк)
   - **Точка правки:** `populate_course::SUPPORTED_MODS` (строка 49); `populate_course::execute_parameters()` (модульная структура, строки 53–88); `populate_course::create_module()` (проверка имени 787–792, resource-ветка 825–831); `populate_course::build_module_info()` (switch 944–976, добавить `case 'url'` после `resource` 968–975); `populate_course::update_module()` (проверка имени 1072–1077, else-if 1118–1145); `lang/en/local_mcp.php` (строка ~90, рядом с `populateerror_invalidmode`)
