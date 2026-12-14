@@ -45,7 +45,7 @@
 - Тип сервиса: `read`; capability на уровне функции не декларируется, в `execute()` — `moodle/course:view` либо `is_enrolled()`; аргумент — только `courseid`.
 - Источники данных: метаданные курса (`get_course()`), `get_fast_modinfo($course)` + `$modinfo->get_section_info_all()`, модули из `$modinfo->get_cms` / секций; имена секций при пустом `name` — через `get_section_name()`.
 - Секция 0 («Общее») включается в ответ всегда.
-- Для каждого модуля: пропуск при `!$cm->uservisible`; точечная проверка `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info($cap)`), т.к. у `label` capability нет; `supported` и `char_count_estimate` вычисляются без чтения тяжёлых тел (для `resource` estimate = `mb_strlen(extract_resource_text()->text)`, `0` при `warning !== null`).
+- Для каждого модуля: пропуск при `!$cm->uservisible`; точечная проверка `has_capability('mod/<modname>:view')` только если capability зарегистрирована (`get_capability_info($cap)`), т.к. у `label` capability нет; `supported` и `char_count_estimate` вычисляются без чтения тяжёлых тел. `char_count_estimate` — эвристика без извлечения: `page/label/book/quiz` — длины HTML/слотов, `resource` — `estimate_resource_chars()` (txt/md/html читаются `stored_file::get_content()` в процессе, docx/pdf → `0`, «неизвестно»; файл > `MAX_RESOURCE_FILE_BYTES` → `0`). `pdftotext` и temp-копии запускаются только в `local_mcp_get_module_content` (#22, W5).
 
 ## Поиск курсов (`local_mcp_find_courses`)
 - Тип `read`, сервисной capability нет: `execute()` валидирует `context_system::instance()` (проверка токена), затем читает `course` через `$DB->get_records()` и фильтрует подстроку в PHP (`mb_stripos` по `shortname`/`fullname`) — кросс-БД без `LIKE`.
@@ -72,6 +72,11 @@
 ## Наполнение курса (`local_mcp_populate_course`)
 - `create_module()` вызывает `require_capability('mod/' . $modtype . ':addinstance', \context_course::instance((int) $course->id))` для `label`/`page`/`book`/`quiz`: `add_moduleinfo()` эту capability не проверяет сам. `process_module()` перехватывает `\required_capability_exception` и пробрасывает её, чтобы отказ по правам не превращался в warning «DB error».
 - Матчинг существующих модулей в режиме `replace` идёт по ключу `mb_strtolower(modname) . '|' . mb_strtolower(trim(name))` — одинаково в `index_existing_modules()` и `process_module()`, чтобы регистр имени не вызывал лишнее пересоздание модуля (потеря `cmid`/попыток).
+
+## Модуль книги (`mod_book`) и сброс кэша курса
+- `book_update_instance()` (`mod/book/lib.php`) сам инкрементирует `book.revision` и вызывается из `update_moduleinfo()` внутри `update_module()` — ручной bump `book.revision` в плагине даёт двойной revision; дублировать его нельзя.
+- `rebuild_course_cache(int $courseid = 0, bool $clearonly = false, bool $partialrebuild = false): void` (`lib/modinfolib.php`) — сброс application + static кэшей курса; 2-й аргумент `true` = только очистка без перестроения.
+- `book_preload_chapters()` (`mod/book/locallib.php`) читает БД напрямую, MUC-кэша глав нет — инвалидация нужна для content-кэша `core/coursemodinfo`. `book_get_coursemodule_info()` в Moodle 5.1 отсутствует.
 
 ## Ресурс-файл (`mod_resource`, `local_mcp_upload_draft_file`)
 - `course/modlib.php` `add_moduleinfo()` передаёт `$moduleinfo` целиком в `resource_add_instance()`, поэтому `display`/`files`/`printintro`/`popupwidth`/`popupheight` должны быть выставлены до вызова.

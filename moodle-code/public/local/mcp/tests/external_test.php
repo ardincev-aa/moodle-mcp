@@ -1507,6 +1507,67 @@ XML;
     }
 
     /**
+     * Replace mode must bump the book revision exactly once: book_update_instance() inside
+     * update_moduleinfo() owns the bump, so the plugin-side manual bump must not double-count.
+     */
+    public function test_populate_course_book_replace_bumps_revision(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // First run creates the book from scratch.
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'book',
+                    'name' => 'Revision Book',
+                    'intro' => '<p>Intro v1</p>',
+                    'chapters' => [['title' => 'Ch1', 'content' => '<p>old</p>']],
+                ]],
+            ]])
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $bookid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $revisionaftercreate = (int) $DB->get_field('book', 'revision', ['id' => $bookid], MUST_EXIST);
+
+        // Second run updates the same book in place with a new chapter set.
+        $updated = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'book',
+                    'name' => 'Revision Book',
+                    'intro' => '<p>Intro v2</p>',
+                    'chapters' => [['title' => 'Ch1', 'content' => '<p>new</p>']],
+                ]],
+            ]])
+        );
+        $this->assertTrue($updated['success']);
+        $this->assertSame('updated', $updated['modules'][0]['action']);
+
+        // The revision must have advanced by exactly one: the core bump, not a double bump.
+        $revisionafterupdate = (int) $DB->get_field('book', 'revision', ['id' => $bookid], MUST_EXIST);
+        $this->assertSame(
+            $revisionaftercreate + 1,
+            $revisionafterupdate,
+            'A book replace must bump the revision exactly once (no double bump).'
+        );
+
+        // The chapter set was replaced in place.
+        $chapters = $DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC');
+        $this->assertCount(1, $chapters);
+        $chapter = reset($chapters);
+        $this->assertStringContainsString('new', (string) $chapter->content);
+    }
+
+    /**
      * Replace mode must create a brand new module (with a new cmid) when the requested name does
      * not match any existing module, deleting the stale one.
      */
@@ -3512,8 +3573,9 @@ XML;
     }
 
     /**
-     * Test get_course_structure reports char_count_estimate as the character count of the
-     * extracted resource text, not the file size in bytes.
+     * Test get_course_structure reports char_count_estimate heuristically: the character
+     * count of in-process readable text for plain formats, and 0 (unknown) for binary
+     * formats whose length is only known after extraction.
      */
     public function test_get_course_structure_resource_char_estimate(): void {
         global $USER;
@@ -3536,6 +3598,18 @@ XML;
             'filename' => 'resource.txt',
         ], $text);
 
+        // A binary resource stays supported, but its length must not be estimated by
+        // running the extractor (no pdftotext subprocess while listing the structure).
+        $binarydraftid = file_get_unused_draft_itemid();
+        $fs->create_file_from_string([
+            'contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => $binarydraftid,
+            'filepath' => '/',
+            'filename' => 'resource.pdf',
+        ], '%PDF-1.4 not a real document');
+
         $res = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute($courseid, 'replace', [[
@@ -3548,6 +3622,14 @@ XML;
                     'content' => '',
                     'visible' => 1,
                     'draftitemid' => $draftitemid,
+                    'display' => 0,
+                ], [
+                    'modname' => 'resource',
+                    'name' => 'Binary Estimate Resource',
+                    'intro' => '',
+                    'content' => '',
+                    'visible' => 1,
+                    'draftitemid' => $binarydraftid,
                     'display' => 0,
                 ]],
             ]])
@@ -3571,6 +3653,19 @@ XML;
             strlen($text),
             (int) $found['char_count_estimate'],
             'char_count_estimate must count characters, not bytes.'
+        );
+
+        $binarycmid = (int) $res['modules'][1]['cmid'];
+        $binaryfound = $this->find_structured_module($structure, $binarycmid);
+        $this->assertNotNull($binaryfound, 'The binary resource module must be listed in the structure.');
+        $this->assertTrue(
+            (bool) $binaryfound['supported'],
+            'A PDF resource must stay supported even when its length is unknown.'
+        );
+        $this->assertSame(
+            0,
+            (int) $binaryfound['char_count_estimate'],
+            'Binary resources must report an unknown (0) length while listing the structure.'
         );
     }
 

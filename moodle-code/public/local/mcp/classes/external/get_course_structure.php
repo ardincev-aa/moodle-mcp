@@ -298,9 +298,11 @@ class get_course_structure extends external_api {
      * it additionally requires question-bank visibility - without it
      * get_module_content() would refuse to return the body anyway.
      *
-     * The resource estimate is the character length of the extracted text, not the file
-     * size in bytes: extraction runs here too, at the same cost get_module_content()
-     * pays; caching the extracted text is out of scope.
+     * The resource estimate is heuristic and never extracts content: plain text formats
+     * are counted in-process, while binary formats (docx, pdf) report 0 because their
+     * real length is only known after extraction. Extraction - and with it the
+     * pdftotext subprocess and temporary file copies - happens in get_module_content(),
+     * so listing a course structure stays cheap.
      *
      * @param cm_info $cm The module info object to inspect.
      * @return array{0: bool, 1: int} A pair of [supported, char_count_estimate].
@@ -337,14 +339,10 @@ class get_course_structure extends external_api {
                 if (!content_helper::is_supported_file($file->get_filename())) {
                     return [false, 0];
                 }
-                // Estimate by extracted text length, not raw file size: a large binary
-                // (PDF, DOCX) can hold very little text. Unreadable content still counts
-                // as supported, with an unknown (0) length.
-                $extracted = content_helper::extract_resource_text($file);
-                if ($extracted['warning'] !== null) {
-                    return [true, 0];
-                }
-                return [true, mb_strlen($extracted['text'])];
+                // Estimate without extracting: a large binary (PDF, DOCX) can hold very
+                // little text, so its length is unknown (0) until get_module_content()
+                // actually runs the extractor. Plain text is counted in-process.
+                return [true, self::estimate_resource_chars($file)];
 
             case 'quiz':
                 // Reading a quiz body requires question-bank visibility, not just mod/quiz:view
@@ -373,6 +371,36 @@ class get_course_structure extends external_api {
                 return [false, 0];
         }
     }
+
+    /**
+     * Cheap character estimate for a resource file, without running any extractor.
+     *
+     * Plain text formats are read in-process (one storage read, no subprocess and no
+     * temporary copy). Binary formats are reported as unknown (0), because their real
+     * length is only known after extraction, and extraction is deferred to
+     * get_module_content().
+     *
+     * @param stored_file $file Content file attached to a resource module.
+     * @return int Estimated character count, or 0 when the length is unknown.
+     */
+    protected static function estimate_resource_chars(\stored_file $file): int {
+        $extension = strtolower((string) pathinfo((string) $file->get_filename(), PATHINFO_EXTENSION));
+        if (!in_array($extension, ['txt', 'md', 'markdown', 'html', 'htm'], true)) {
+            return 0;
+        }
+        if ((int) $file->get_filesize() > content_helper::MAX_RESOURCE_FILE_BYTES) {
+            // Extraction would reject such a file as 'filetoolarge', so no usable text exists.
+            return 0;
+        }
+
+        $content = (string) $file->get_content();
+        if ($extension === 'html' || $extension === 'htm') {
+            // Same cleaning step get_module_content() applies, minus the file handling.
+            $content = content_helper::html_to_clean_text($content);
+        }
+        return mb_strlen($content);
+    }
+
     /**
      * Resolve the primary file attached to a resource module.
      *

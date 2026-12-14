@@ -840,7 +840,7 @@ class populate_course extends external_api {
 
         // Insert chapters for book modules.
         if ($modtype === 'book' && isset($module['chapters']) && is_array($module['chapters'])) {
-            self::add_book_chapters((int) $cm->instance, $name, (array) $module['chapters'], $warnings);
+            self::add_book_chapters((int) $cm->instance, (int) $course->id, $name, (array) $module['chapters'], $warnings);
         }
 
         return ['cmid' => (int) $cm->coursemodule, 'instance' => (int) $cm->instance];
@@ -979,9 +979,21 @@ class populate_course extends external_api {
     }
 
     /**
-     * Insert chapters into a book and bump its revision number.
+     * Insert chapters into a book and reset the course cache.
+     *
+     * @param int $bookid Book instance id.
+     * @param int $courseid Course id used to reset the course cache after chapter changes.
+     * @param string $title Book title (used in warning messages).
+     * @param array $chapters Chapter definitions.
+     * @param array &$warnings Warning list, appended on recoverable failures.
      */
-    protected static function add_book_chapters(int $bookid, string $title, array $chapters, array &$warnings): void {
+    protected static function add_book_chapters(
+        int $bookid,
+        int $courseid,
+        string $title,
+        array $chapters,
+        array &$warnings
+    ): void {
         global $DB;
 
         try {
@@ -1012,12 +1024,10 @@ class populate_course extends external_api {
                 ]);
             }
 
-            // Bump the book revision so the new chapters are picked up immediately.
-            if ($pagenum > 0) {
-                // Same approach as core book_update_instance(): read the counter and write it back.
-                $book = $DB->get_record('book', ['id' => $bookid], 'id,revision', MUST_EXIST);
-                $DB->set_field('book', 'revision', (int) $book->revision + 1, ['id' => $book->id]);
-            }
+            // Reset the course cache so the freshly inserted chapters are visible immediately.
+            // book_preload_chapters() reads the DB directly, but the coursemodinfo cache must be
+            // invalidated after a content change (see rebuild_course_cache() docblock).
+            rebuild_course_cache($courseid, true);
         } catch (\moodle_exception $e) {
             // \dml_exception extends \moodle_exception, so this also covers database failures.
             error_log('MCPPopulateCourse add_book_chapters failure (book id=' . $bookid . '): ' . $e->getMessage());
@@ -1145,7 +1155,7 @@ class populate_course extends external_api {
 
         // Re-synchronise chapters for book modules after the instance update.
         if ($modtype === 'book' && isset($module['chapters']) && is_array($module['chapters'])) {
-            self::sync_book_chapters((int) $cm->instance, $name, (array) $module['chapters'], $warnings);
+            self::sync_book_chapters((int) $cm->instance, (int) $course->id, $name, (array) $module['chapters'], $warnings);
         }
 
         return ['action' => 'updated', 'cmid' => (int) $cm->id];
@@ -1221,9 +1231,24 @@ class populate_course extends external_api {
     }
 
     /**
-     * Replace all chapters of a book with the provided list and bump its revision number.
+     * Replace all chapters of a book and reset the course cache.
+     *
+     * The revision bump is handled by book_update_instance() inside update_moduleinfo();
+     * this method only rewrites the chapter rows and invalidates the coursemodinfo cache.
+     *
+     * @param int $bookid Book instance id.
+     * @param int $courseid Course id used to reset the course cache after chapter changes.
+     * @param string $title Book title (used in warning messages).
+     * @param array $chapters Chapter definitions.
+     * @param array &$warnings Warning list, appended on recoverable failures.
      */
-    protected static function sync_book_chapters(int $bookid, string $title, array $chapters, array &$warnings): void {
+    protected static function sync_book_chapters(
+        int $bookid,
+        int $courseid,
+        string $title,
+        array $chapters,
+        array &$warnings
+    ): void {
         global $DB;
 
         try {
@@ -1257,12 +1282,10 @@ class populate_course extends external_api {
                 ]);
             }
 
-            // Bump the book revision so the new chapters are picked up immediately.
-            if ($pagenum > 0) {
-                // Same approach as core book_update_instance(): read the counter and write it back.
-                $book = $DB->get_record('book', ['id' => $bookid], 'id,revision', MUST_EXIST);
-                $DB->set_field('book', 'revision', (int) $book->revision + 1, ['id' => $book->id]);
-            }
+            // Reset the course cache so the replaced chapter set is visible immediately.
+            // The revision bump itself is already done by book_update_instance() inside
+            // update_moduleinfo(); bumping it here again would double-count.
+            rebuild_course_cache($courseid, true);
         } catch (\moodle_exception $e) {
             // \dml_exception extends \moodle_exception, so this also covers database failures.
             error_log('MCPPopulateCourse sync_book_chapters failure (book id=' . $bookid . '): ' . $e->getMessage());

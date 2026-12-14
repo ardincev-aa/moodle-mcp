@@ -4,6 +4,17 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-14 → Этап 1 релиза v0.5.0 (#31, #32, W2, W3, W5, W6)
+
+- **Шаг 1 (#32, PHP):** `upload_draft_file::execute()` — гейт `moodle/user:manageownfiles` переведён на `context_user::instance($USER->id)` (capability объявлена на CONTEXT_USER); `validate_context` оставлен на `context_system` (гейт токена). Тест `test_upload_draft_file_non_admin_user()`.
+- **Шаг 2 (PHP):** единый ключ коллации `content_helper::collation_key()`; `find_or_create_category::category_name_key()` стал тонкой обёрткой. Тест `test_find_or_create_category_collation_equivalence()`.
+- **Шаг 3 (W3, PHP):** `import_xml::find_existing_category_id()` — сравнение имени `top` и сегментов пути через `collation_key()` (NBSP ≡ пробел, паритет регистра MySQL 8.4 / PostgreSQL 17). Тест `test_import_xml_category_nbsp_case_dedup()`.
+- **Шаг 4 (W2 + #31, PHP):** `ensure_course` — двухпроходный поиск `shortname` (точное совпадение → коллационное, кандидаты по числовым id, без регистрозависимого SQL) и перенос категории через `move_courses()` + `update_course()` без поля `category`. Тест `test_ensure_course_shortname_collation_parity()` + ассерт пути контекста.
+- **Шаг 5 (W5, PHP):** `get_course_structure` больше не извлекает контент ресурсов — новый `estimate_resource_chars()` (txt/md/html — прямой `stored_file::get_content()`, docx/pdf → `0`); `pdftotext` и temp-копии остались только в `get_module_content`. Тест `test_get_course_structure_resource_char_estimate()`.
+- **Шаг 6 (W6, PHP):** `populate_course` — удалён ручной bump `book.revision` (двойной: `book_update_instance()` уже бампит), в `add_book_chapters()`/`sync_book_chapters()` добавлен `rebuild_course_cache($courseid, true)`. Тест `test_populate_course_book_replace_bumps_revision()`.
+- **Ревью диффа шагов 5–6 (PHP):** исправлена сигнатура `rebuild_course_cache()` в заметках и перенесена в `moodle-api-notes.md`; добавлены пустые строки между методами (`get_course_structure.php`, `tests/external_test.php`); длинные сигнатуры `add_book_chapters()`/`sync_book_chapters()` перенесены по одному параметру на строку — phpcs WARNING 17 → 15, новых не появилось.
+- **Гейты:** dev (PostgreSQL 17) и staging (MySQL 8.4) — `OK (71 tests, 541 assertions)` на обеих; `php -l` OK; `phpcs --standard=moodle` — только легаси вне изменённых строк.
+
 ## 2026-12-13 → релиз v0.4.3 (#33, #34)
 
 - **Шаг 1 (#33, PHP):** `find_or_create_category::execute()` — двухпроходный поиск категорий (точное совпадение имени → ключ `category_name_key()`); хелпер `category_name_key()` = `core_text::strtolower(trim(str_replace(NBSP, ' ', $name)))`.
