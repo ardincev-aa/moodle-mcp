@@ -23,6 +23,7 @@ use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
 use core_question\local\bank\question_bank_helper;
+use local_mcp\content_helper;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -543,17 +544,22 @@ class import_xml extends external_api {
         foreach ($cleaned as $catname) {
             if ($parent === null) {
                 $topcategory = question_get_top_category($contextid, false);
-                if (!$topcategory || mb_strtolower(trim((string) $topcategory->name)) !== mb_strtolower(trim($catname))) {
+                if (
+                    !$topcategory
+                        || content_helper::collation_key((string) $topcategory->name) !== content_helper::collation_key($catname)
+                ) {
                     return null;
                 }
                 $parent = (int) $topcategory->id;
                 continue;
             }
-            // Case-insensitive match: MySQL 8.4 (utf8mb4_unicode_ci) compares names without
-            // case, PostgreSQL 17 does not. Fetch candidates by numeric keys, compare in PHP.
+            // Collation-parity match: MySQL 8.4 (utf8mb4_unicode_ci) compares names without
+            // case and treats NBSP like a space, PostgreSQL 17 does neither. Fetch candidates
+            // by numeric keys, compare in PHP through the shared collation key.
             $existing = null;
+            $catnamekey = content_helper::collation_key($catname);
             foreach ($DB->get_records('question_categories', ['contextid' => $contextid, 'parent' => $parent]) as $candidate) {
-                if (mb_strtolower(trim((string) $candidate->name)) === mb_strtolower(trim($catname))) {
+                if (content_helper::collation_key((string) $candidate->name) === $catnamekey) {
                     $existing = $candidate;
                     break;
                 }

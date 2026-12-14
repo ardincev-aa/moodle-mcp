@@ -27,7 +27,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` + `phpcbf`/`phpcs` (точечно) + `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 3 (W3):** NBSP-нормализация категорий в `import_xml`
+- [x] **Шаг 3 (W3):** NBSP-нормализация категорий в `import_xml`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/import_xml.php` (621 строк)
   - **Точка правки:** `import_xml::find_existing_category_id()` — строки 523–567 (сравнения `mb_strtolower(trim(...))` на строках 546 и 556)
@@ -39,7 +39,7 @@
   - **Зависимости:** шаг 2
   - **Проверка:** `php -l` + `phpcbf`/`phpcs` (точечно) + `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 4 (W2 + #31):** коллационный паритет `shortname` + перенос категории в `ensure_course`
+- [x] **Шаг 4 (W2 + #31):** коллационный паритет `shortname` + перенос категории в `ensure_course`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/ensure_course.php` (259 строк)
   - **Точка правки:** `ensure_course::execute()` — поиск (строка 153) и ветка обновления/переноса (строки 190–206)

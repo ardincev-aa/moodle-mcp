@@ -21,6 +21,7 @@ use core_external\external_function_parameters;
 use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
+use local_mcp\content_helper;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -36,6 +37,10 @@ require_once($CFG->dirroot . '/course/lib.php');
  * all core validation and events; updates go through update_course(). The visible flag
  * is intentionally never modified for an existing course: visibility changes are left
  * to explicit admin actions only.
+ *
+ * The single exception is the category move: when the target category is hidden, the
+ * core move_courses() call sets visible = 0 on the moved course (this is core behaviour,
+ * not an explicit visibility change made by this service).
  *
  * @package    local_mcp
  * @copyright  2026 onwards
@@ -149,10 +154,12 @@ class ensure_course extends external_api {
                 );
             }
 
-            // Idempotency check: shortname is a unique column, so this read never returns more than one row.
-            $existing = $DB->get_record('course', ['shortname' => $shortname], '*', IGNORE_MISSING);
+            // Idempotency check. shortname is a unique column, but its comparison collation differs
+            // between databases, so the matching row is resolved in PHP (exact match first, then the
+            // collation key). SITEID is never returned: the front page must not be updated here.
+            $existing = self::find_course_by_shortname($shortname);
 
-            if ($existing === false) {
+            if ($existing === null) {
                 // Not found: create it inside the target category context.
                 self::validate_context($category->get_context());
                 require_capability(self::CREATE_CAPABILITY, $category->get_context());
@@ -188,19 +195,33 @@ class ensure_course extends external_api {
             }
 
             // Found: update metadata on the existing course context. The visible flag is left untouched.
-            $cctx = \context_course::instance((int) $existing->id);
+            $courseid = (int) $existing->id;
+            $targetcategoryid = (int) $categoryid;
+            $cctx = \context_course::instance($courseid);
             self::validate_context($cctx);
             require_capability(self::UPDATE_CAPABILITY, $cctx);
 
             // Moving a course between categories is gated by a separate core capability, so a user
             // allowed to edit the course summary must not implicitly gain the right to move it.
-            if ((int) $existing->category !== (int) $categoryid) {
+            $categorychanged = (int) $existing->category !== $targetcategoryid;
+            if ($categorychanged) {
                 require_capability(self::CHANGECATEGORY_CAPABILITY, $cctx);
             }
 
             try {
+                if ($categorychanged) {
+                    // Move through move_courses(): it rewrites course.category, keeps sortorder
+                    // consistent, relocates the course context and triggers course_updated.
+                    // update_course() alone only writes the category column and leaves the
+                    // context path pointing at the old category.
+                    if (!move_courses([$courseid], $targetcategoryid)) {
+                        throw new \moodle_exception('courseerror_categoryinvalid', 'local_mcp');
+                    }
+                    // Reload so the metadata write below starts from the row move_courses() produced.
+                    $existing = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
+                }
                 $existing->fullname = $fullname;
-                $existing->category = (int) $categoryid;
+                $existing->category = $targetcategoryid;
                 $existing->summary = $summary;
                 $existing->summaryformat = FORMAT_HTML;
                 update_course($existing);
@@ -237,6 +258,46 @@ class ensure_course extends external_api {
                 get_string('courseerror_accessdenied', 'local_mcp'),
             );
         }
+    }
+
+    /**
+     * Find a course by shortname using explicit collation rules.
+     *
+     * The shortname column is unique, but its comparison collation depends on the database: MySQL
+     * (utf8mb4_unicode_ci) matches case-insensitively and ignores trailing spaces, PostgreSQL 17
+     * compares exactly. Candidates are therefore resolved in PHP: an exact trimmed match wins,
+     * otherwise the collation key decides (case and NBSP insensitive, punctuation significant).
+     * The front page (SITEID) is excluded in the SQL query because this service must not
+     * update it.
+     *
+     * @param string $shortname Trimmed shortname to look for.
+     * @return \stdClass|null Full course record, or null when no course matches.
+     */
+    protected static function find_course_by_shortname(string $shortname): ?\stdClass {
+        global $DB;
+
+        $key = content_helper::collation_key($shortname);
+        $exactid = null;
+        $collatedid = null;
+        $candidates = $DB->get_records_select('course', 'id <> :siteid', ['siteid' => SITEID], '', 'id, shortname');
+        foreach ($candidates as $candidate) {
+            $candidateid = (int) $candidate->id;
+            if (trim((string) $candidate->shortname) === $shortname) {
+                $exactid = $candidateid;
+                break;
+            }
+            if ($collatedid === null && content_helper::collation_key((string) $candidate->shortname) === $key) {
+                $collatedid = $candidateid;
+            }
+        }
+
+        $courseid = $exactid ?? $collatedid;
+        if ($courseid === null) {
+            return null;
+        }
+
+        $course = $DB->get_record('course', ['id' => $courseid], '*', IGNORE_MISSING);
+        return $course === false ? null : $course;
     }
 
     /**

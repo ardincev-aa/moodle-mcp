@@ -1273,6 +1273,16 @@ XML;
             (int) $DB->get_field('course', 'category', ['id' => $courseid]),
             'ensure_course must move the course into the requested category.'
         );
+
+        // The course context must be relocated under the target category context as well: only
+        // move_courses() calls context::update_moved(), update_course() leaves the path stale.
+        $targetctx = \context_coursecat::instance((int) $targetcat['categoryid']);
+        $movedpath = \context_course::instance($courseid)->path;
+        $this->assertSame(
+            $targetctx->path . '/',
+            substr($movedpath, 0, strlen($targetctx->path) + 1),
+            'ensure_course must relocate the course context under the target category.'
+        );
     }
 
     /**
@@ -1344,6 +1354,53 @@ XML;
             (int) $DB->get_field('course', 'category', ['id' => $courseid]),
             'A denied category change must not move the course.'
         );
+    }
+
+    /**
+     * Test ensure_course resolves shortnames through the shared collation key: a course stored as
+     * 'MCPCollationShort' is reused when the caller sends 'mcpCOLLATIONshort'. PostgreSQL compares
+     * shortname case-sensitively while MySQL does not, so the matching row must be picked in PHP.
+     */
+    public function test_ensure_course_shortname_collation_parity(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $category = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('MCP Collation Category')
+        );
+        $this->assertTrue($category['success']);
+        $categoryid = (int) $category['categoryid'];
+
+        $course = $this->getDataGenerator()->create_course([
+            'shortname' => 'MCPCollationShort',
+            'fullname' => 'MCP Collation Original',
+            'category' => $categoryid,
+        ]);
+        $courseid = (int) $course->id;
+
+        // Same category, different letter case: the existing course must be reused, not duplicated.
+        $result = external_api::clean_returnvalue(
+            ensure_course::execute_returns(),
+            ensure_course::execute('mcpCOLLATIONshort', 'MCP Collation Renamed', $categoryid, '', 1)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertFalse((bool) $result['created'], 'A collation-equal shortname must not create a course.');
+        $this->assertSame($courseid, (int) $result['courseid']);
+        $this->assertSame(
+            1,
+            (int) $DB->count_records_select(
+                'course',
+                $DB->sql_like('shortname', ':needle', false, false),
+                ['needle' => '%collationshort%']
+            ),
+            'The collation-equal lookup must not insert a second course.'
+        );
+
+        // The stored shortname keeps its original spelling, metadata is updated.
+        $this->assertSame('MCPCollationShort', (string) $DB->get_field('course', 'shortname', ['id' => $courseid]));
+        $this->assertSame('MCP Collation Renamed', (string) $DB->get_field('course', 'fullname', ['id' => $courseid]));
     }
 
     /**
@@ -3272,6 +3329,59 @@ XML;
             }
         }
         $this->assertSame(1, $matches, 'Exactly one category must carry the name regardless of case.');
+    }
+
+    /**
+     * W3: category names written by MySQL may contain NBSP where a space is expected, and
+     * utf8mb4 collations treat both as equal. A repeat import must therefore resolve the
+     * existing category by its collation key instead of creating a duplicate.
+     */
+    public function test_import_xml_category_nbsp_case_dedup(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $xml = $this->get_sample_xml();
+
+        // 1. First import creates the category and both questions.
+        $first = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute((int) $course->id, $xml, 'NBSP Import Case')
+        );
+        $this->assertTrue($first['success']);
+        $this->assertSame(2, $first['imported']);
+        $categoryid = (int) $first['categoryid'];
+
+        // 2. Simulate the legacy MySQL representation: NBSP instead of plain spaces.
+        $DB->set_field('question_categories', 'name', "NBSP\u{00A0}Import\u{00A0}Case", ['id' => $categoryid]);
+
+        // 3. A case- and whitespace-variant name must resolve the stored category.
+        $second = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute((int) $course->id, $xml, 'nbsp import case')
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(0, $second['imported'], 'No question must be stored twice.');
+        $this->assertSame(2, $second['skipped'], 'Both questions must be reported as duplicates.');
+        $this->assertSame(
+            $categoryid,
+            (int) $second['categoryid'],
+            'An NBSP/case-variant category name must resolve to the existing category.'
+        );
+
+        // 4. Exactly one category in the bank context is collation-equivalent to the name.
+        $cm = \core_question\local\bank\question_bank_helper::get_default_open_instance_system_type($course, true);
+        $this->assertNotNull($cm, 'The question bank module must exist after the first import.');
+        $contextid = \context_module::instance($cm->id)->id;
+        $topid = (int) question_get_top_category($contextid, true)->id;
+        $matches = 0;
+        foreach ($DB->get_records('question_categories', ['contextid' => $contextid, 'parent' => $topid]) as $candidate) {
+            if (\local_mcp\content_helper::collation_key((string) $candidate->name) === 'nbsp import case') {
+                $matches++;
+            }
+        }
+        $this->assertSame(1, $matches, 'Exactly one category must carry the collation-equivalent name.');
     }
 
     /**
