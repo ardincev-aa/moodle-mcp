@@ -22,6 +22,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import os
 from collections.abc import Sequence
 from pathlib import Path
@@ -135,9 +137,12 @@ _QUIZ_CATEGORY_PREFIX = "Quiz "
 # Инструкции больше не нужны: содержание вопросов формирует агент-клиент.
 
 
-def _failure(message: str) -> ToolFailure:
-    """Строит стандартный результат ошибки инструмента."""
-    return {"success": False, "error": message}
+def _failure(message: str, errorcode: str = "") -> ToolFailure:
+    """Строит стандартный результат ошибки инструмента (опционально с errorcode)."""
+    result: ToolFailure = {"success": False, "error": message}
+    if errorcode:
+        result["errorcode"] = errorcode
+    return result
 
 
 def _resolve_course_id(client: MoodleClient, course_id: int | str) -> int:
@@ -200,6 +205,90 @@ def _read_resource_file(file_path: str) -> tuple[str, bytes] | ToolFailure:
     except OSError as exc:
         return _failure(f"Не удалось прочитать файл ресурса {file_path}: {exc}")
     return path.name, content
+
+
+def _decode_resource_content(
+    filename: str,
+    content_base64: str,
+) -> tuple[str, bytes] | ToolFailure:
+    """Валидирует имя файла и декодирует base64-контент в памяти (без temp-файлов).
+
+    Защита от Path Traversal: имя должно быть «голым» именем файла —
+    без ``/``, ``\\``, NUL-байта, сегментов ``..`` и абсолютных путей.
+
+    @param filename имя файла с расширением (после strip() — голое имя);
+    @param content_base64 содержимое файла в base64 (строгий decode, validate=True);
+    @return ``(имя файла, содержимое)`` либо ToolFailure:
+        invalidfilename / invalidbase64 / filetoolarge (> 15 МБ).
+    """
+    trimmed = filename.strip()
+    if not trimmed:
+        return _failure("filename не может быть пустым", errorcode="invalidfilename")
+    if "\x00" in trimmed:
+        return _failure(
+            "filename не может содержать NUL-байты", errorcode="invalidfilename"
+        )
+    if "/" in trimmed or "\\" in trimmed:
+        return _failure(
+            "filename не может содержать разделители пути (/ или \\)",
+            errorcode="invalidfilename",
+        )
+    if ".." in Path(trimmed).parts:
+        return _failure(
+            "filename не может содержать сегменты '..'", errorcode="invalidfilename"
+        )
+    if Path(trimmed).is_absolute():
+        return _failure(
+            "filename не может быть абсолютным путём", errorcode="invalidfilename"
+        )
+    if Path(trimmed).name != trimmed:
+        return _failure(
+            "filename должен быть «голым» именем файла", errorcode="invalidfilename"
+        )
+    try:
+        decoded = base64.b64decode(content_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        return _failure(
+            f"file_content_base64 не является корректным base64: {exc}",
+            errorcode="invalidbase64",
+        )
+    if len(decoded) > MAX_DRAFT_FILE_SIZE:
+        return _failure(
+            f"Файл '{trimmed}' больше 15 МБ ({len(decoded)} байт) — "
+            "загрузка отменена до отправки в Moodle",
+            errorcode="filetoolarge",
+        )
+    return trimmed, decoded
+
+
+def _prepare_resource_source(
+    file_path: str,
+    filename: str,
+    file_content_base64: str,
+) -> tuple[str, bytes] | ToolFailure:
+    """Определяет ровно один источник ресурса: file_path XOR (filename + base64).
+
+    @param file_path путь к локальному файлу на машине MCP-сервера (опционально);
+    @param filename имя файла для удалённой передачи (опционально);
+    @param file_content_base64 содержимое файла в base64 (опционально);
+    @return ``(имя файла, содержимое)`` либо ToolFailure invalidparameters,
+        если заданы оба источника или не задан ни один.
+    """
+    has_path = bool(file_path.strip())
+    has_remote = bool(filename.strip()) or bool(file_content_base64.strip())
+    if has_path and has_remote:
+        return _failure(
+            "Укажи только один источник ресурса: file_path или filename + file_content_base64",
+            errorcode="invalidparameters",
+        )
+    if not has_path and not has_remote:
+        return _failure(
+            "Укажи источник ресурса: file_path или filename + file_content_base64",
+            errorcode="invalidparameters",
+        )
+    if has_path:
+        return _read_resource_file(file_path)
+    return _decode_resource_content(filename, file_content_base64)
 
 
 def _generate_quiz_xml_impl(
@@ -624,10 +713,12 @@ def _upload_course_resource_impl(
     course_id: int | str,
     section: int | str,
     name: str,
-    file_path: str,
+    file_path: str = "",
     intro: str = "",
     display: int = 0,
     *,
+    filename: str = "",
+    file_content_base64: str = "",
     moodle_transport: httpx.BaseTransport | None = None,
 ) -> PopulateCourseResult | ToolFailure:
     """Загружает локальный файл в draft-зону и создаёт/обновляет resource-модуль курса.
@@ -640,10 +731,13 @@ def _upload_course_resource_impl(
     @param course_id id курса Moodle либо его shortname (резолвится через find_courses);
     @param section номер секции курса (-1 — новая секция в конце);
     @param name название модуля-ресурса;
-    @param file_path путь к локальному файлу (≤ 15 МБ);
+    @param file_path путь к локальному файлу на машине MCP-сервера (≤ 15 МБ;
+        опционален, взаимоисключен с filename + file_content_base64);
     @param intro необязательное описание модуля (Markdown → HTML);
     @param display режим отображения ресурса: 0=auto, 1=embed, 2=frame, 3=new,
         4=download, 5=open, 6=popup;
+    @param filename имя файла для удалённой передачи (keyword-only);
+    @param file_content_base64 содержимое файла в base64 (keyword-only);
     @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
     @return PopulateCourseResult с modules[].cmid либо ToolFailure при ошибке.
     """
@@ -660,11 +754,11 @@ def _upload_course_resource_impl(
     if not 0 <= display_num <= 6:
         return _failure("display должен быть в диапазоне 0..6")
 
-    # Локальные проверки файла — до любого обращения к Moodle.
-    prepared = _read_resource_file(file_path)
+    # Проверки источника (локальный файл или удалённый base64) — до любого обращения к Moodle.
+    prepared = _prepare_resource_source(file_path, filename, file_content_base64)
     if isinstance(prepared, dict):
         return prepared
-    filename, content = prepared
+    resource_name, content = prepared
 
     try:
         settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
@@ -675,7 +769,7 @@ def _upload_course_resource_impl(
         # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
         with build_client(settings, transport=moodle_transport, timeout=TIMEOUT_UPLOAD) as client:
             resolved = _resolve_course_id(client, course_id)
-            uploaded: UploadDraftFileResult = client.upload_draft_file(filename, content)
+            uploaded: UploadDraftFileResult = client.upload_draft_file(resource_name, content)
             data: PopulateCourseResult = client.populate_course(
                 resolved,
                 [
@@ -1075,22 +1169,29 @@ def upload_course_resource(
     course_id: int | str,
     section: int | str,
     name: str,
-    file_path: str,
+    file_path: str = "",
     intro: str = "",
     display: int = 0,
+    filename: str = "",
+    file_content_base64: str = "",
 ) -> PopulateCourseResult | ToolFailure:
-    """Загружает локальный файл и создаёт модуль-ресурс (resource) в курсе Moodle.
+    """Загружает файл и создаёт модуль-ресурс (resource) в курсе Moodle.
 
     Два WS за один вызов: ``local_mcp_upload_draft_file`` (файл → draft-зона
     пользователя) и ``local_mcp_populate_course`` (draft → ``mod_resource``).
+    Источник — ровно один: локальный ``file_path`` либо удалённый
+    ``filename`` + ``file_content_base64`` (base64 декодируется в памяти).
 
     @param course_id id курса Moodle либо его shortname (например ``my-course-2024``);
     @param section номер секции курса (-1 — новая секция в конце);
     @param name название модуля-ресурса;
-    @param file_path путь к локальному файлу на машине MCP-сервера (лимит 15 МБ);
+    @param file_path путь к локального файлу на машине MCP-сервера (лимит 15 МБ;
+        опционален, взаимоисключен с filename + file_content_base64);
     @param intro необязательное описание модуля (Markdown → HTML);
     @param display режим отображения ресурса: 0=auto, 1=embed, 2=frame, 3=new,
         4=download, 5=open, 6=popup;
+    @param filename имя файла для удалённой передачи (с расширением);
+    @param file_content_base64 содержимое файла в base64 (лимит 15 МБ после декодирования);
     @return PopulateCourseResult (modules[].cmid созданного ресурса) либо ToolFailure.
     """
     return _upload_course_resource_impl(
@@ -1101,6 +1202,8 @@ def upload_course_resource(
         file_path,
         intro=intro,
         display=display,
+        filename=filename,
+        file_content_base64=file_content_base64,
     )
 
 

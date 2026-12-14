@@ -16,7 +16,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 2:** `upload_course_resource` — удалённая передача `file_content_base64`
+- [x] **Шаг 2:** `upload_course_resource` — удалённая передача `file_content_base64`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1184 строки)
   - **Точка правки:** `_upload_course_resource_impl()` — якорь; строки 620–706; `upload_course_resource()` (`@mcp.tool()`) — строки 1071–1102; новый `_decode_resource_content()` рядом с `_read_resource_file()` — строки 175–200
