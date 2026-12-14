@@ -83,7 +83,7 @@
   - **Зависимости:** шаг 4
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 6:** pytest — валидация схемы, `section_to_payload`, сериализация `externalurl`/`visible`, форматирование `get_course_structure`
+- [x] **Шаг 6:** pytest — валидация схемы, `section_to_payload`, сериализация `externalurl`/`visible`, форматирование `get_course_structure`
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (2527 строк, append-mostly)
   - **Точка правки:** импорт `UrlModule` в блок `from moodle_mcp.course_schema import (...)` (строки 21–26); новые тесты рядом с `test_resource_module_in_schema()` (строка ~2050) и `test_course_schema_valid_parses()` (~1473)

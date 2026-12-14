@@ -21,6 +21,7 @@ from moodle_mcp.course_schema import (
     CourseSchema,
     QuizModule,
     ResourceModule,
+    UrlModule,
     markdown_to_html,
     section_to_payload,
 )
@@ -2066,6 +2067,131 @@ def test_resource_module_in_schema() -> None:
     assert resource["name"] == "F"
     assert resource["draftitemid"] == 0  # подставляется сервером после upload_draft_file
     assert resource["display"] == 4
+
+
+# === url-модуль и per-module visible (шаги 4–5) ===============================
+
+def test_url_module_in_schema() -> None:
+    """CourseSchema принимает url-модуль; payload отдаёт modname/externalurl/display/visible."""
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"modules": [
+            {"type": "url", "name": "Wiki", "externalurl": "https://wiki.example.com/Page",
+             "display": 2, "visible": 0},
+        ]}],
+    })
+    module = schema.sections[0].modules[0]
+    assert isinstance(module, UrlModule)
+    assert module.externalurl == "https://wiki.example.com/Page"
+    assert module.display == 2
+    assert module.visible == 0
+
+    payload = section_to_payload(schema.sections[0])
+    url = payload["modules"][0]
+    assert url["modname"] == "url"
+    assert url["name"] == "Wiki"
+    assert url["externalurl"] == "https://wiki.example.com/Page"
+    assert url["display"] == 2
+    assert url["visible"] == 0
+
+
+def test_url_module_invalid_externalurl_rejected() -> None:
+    """Не-URL в externalurl отклоняется валидатором схемы."""
+    with pytest.raises(ValidationError, match=r"externalurl must be a valid http\(s\) URL"):
+        CourseSchema.model_validate({
+            "shortname": "c-1", "fullname": "Курс",
+            "sections": [{"modules": [
+                {"type": "url", "name": "Broken", "externalurl": "not a url"},
+            ]}],
+        })
+
+
+def test_module_visible_serialized() -> None:
+    """visible модуля (0/1) попадает в payload; visible секции не перетирается модулями."""
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{
+            "sectionnum": 1, "name": "S1", "visible": 1,
+            "modules": [
+                {"type": "page", "name": "P", "content": "text", "visible": 0},
+                {"type": "label", "content": "Приветствие"},
+            ],
+        }],
+    })
+    payload = section_to_payload(schema.sections[0])
+    assert payload["visible"] == 1
+    assert payload["modules"][0]["visible"] == 0
+    assert payload["modules"][1]["visible"] == 1  # дефолт модуля, не секции
+
+
+def test_populate_course_serializes_url_fields() -> None:
+    """populate_course шлёт externalurl/display/visible url-модуля и visible секции раздельно."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(200, json={
+            "success": True, "courseid": 2, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [], "warnings": [],
+        })
+
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{
+            "sectionnum": 1, "name": "S1", "visible": 1,
+            "modules": [
+                {"type": "url", "name": "Wiki", "externalurl": "https://wiki.example.com/Page",
+                 "display": 4, "visible": 0},
+            ],
+        }],
+    })
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.populate_course(2, [section_to_payload(schema.sections[0])])
+
+    assert result["success"] is True
+    assert captured["wsfunction"] == "local_mcp_populate_course"
+    assert captured["sections[0][visible]"] == "1"
+    assert captured["sections[0][modules][0][modname]"] == "url"
+    assert captured["sections[0][modules][0][externalurl]"] == "https://wiki.example.com/Page"
+    assert captured["sections[0][modules][0][display]"] == "4"
+    assert captured["sections[0][modules][0][visible]"] == "0"
+
+
+def test_get_course_structure_visible_int_and_url() -> None:
+    """Ответ структуры с visible int (0|1) и url у url-модуля проходит без изменений."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        assert form["wsfunction"] == "local_mcp_get_course_structure"
+        return httpx.Response(200, json={
+            "success": True, "courseid": 2, "fullname": "Курс", "shortname": "K",
+            "idnumber": "", "warnings": [],
+            "sections": [{
+                "sectionid": 1, "section": 1, "name": "S1", "summary": "",
+                "visible": 0, "available": True,
+                "modules": [{
+                    "cmid": 10, "modname": "url", "name": "Wiki", "visible": 0,
+                    "url": "https://wiki.example.com/Page", "uservisible": True,
+                    "supported": True, "char_count_estimate": 0,
+                }],
+            }],
+        })
+
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.get_course_structure(2)
+
+    section = result["sections"][0]
+    assert section["visible"] == 0
+    assert not isinstance(section["visible"], bool)  # строго int, не bool
+    module = section["modules"][0]
+    assert module["visible"] == 0
+    assert not isinstance(module["visible"], bool)
+    assert module["url"] == "https://wiki.example.com/Page"
 
 
 def test_upload_draft_file_client() -> None:
