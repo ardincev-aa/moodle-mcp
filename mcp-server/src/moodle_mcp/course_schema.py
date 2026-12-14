@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal, Union
+from urllib.parse import urlparse
 
 import markdown
 import nh3
@@ -41,6 +42,7 @@ class LabelModule(BaseModel):
 
     type: Literal["label"]
     content: str = ""
+    visible: int = Field(1, ge=0, le=1)
 
 
 class PageModule(BaseModel):
@@ -50,6 +52,7 @@ class PageModule(BaseModel):
     name: str
     intro: str = ""
     content: str = ""
+    visible: int = Field(1, ge=0, le=1)
 
 
 class BookModule(BaseModel):
@@ -59,6 +62,7 @@ class BookModule(BaseModel):
     name: str
     intro: str = ""
     chapters: list[BookChapterSchema] = []
+    visible: int = Field(1, ge=0, le=1)
 
 
 class ResourceModule(BaseModel):
@@ -74,6 +78,27 @@ class ResourceModule(BaseModel):
     intro: str = ""
     file_path: str
     display: int = Field(default=0, ge=0, le=6)
+    visible: int = Field(1, ge=0, le=1)
+
+
+class UrlModule(BaseModel):
+    """Внешняя ссылка (url) с проверкой схемы http/https."""
+
+    type: Literal["url"]
+    name: str
+    intro: str = ""
+    externalurl: str = Field(min_length=1)
+    display: int = Field(default=0, ge=0, le=6)
+    visible: int = Field(1, ge=0, le=1)
+
+    @field_validator("externalurl")
+    @classmethod
+    def validate_external_url(cls, value: str) -> str:
+        """Проверяет, что externalurl — http/https-ссылка с непустым hostname."""
+        parsed = urlparse(value.strip())
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("externalurl must be a valid http(s) URL")
+        return value.strip()
 
 
 class QuizModule(BaseModel):
@@ -85,6 +110,7 @@ class QuizModule(BaseModel):
     question_ids: list[int] = []
     xmlcontent: str = ""
     maxgrade: float = Field(10.0, gt=0)
+    visible: int = Field(1, ge=0, le=1)
 
     @model_validator(mode="after")
     def check_question_source(self) -> QuizModule:
@@ -101,7 +127,7 @@ class QuizModule(BaseModel):
 
 
 CourseModule = Annotated[
-    Union[LabelModule, PageModule, BookModule, ResourceModule, QuizModule],  # noqa: UP007 (3.11+: Union допустим)
+    Union[LabelModule, PageModule, BookModule, ResourceModule, UrlModule, QuizModule],  # noqa: UP007 (3.11+: Union допустим)
     Field(discriminator="type"),
 ]
 
@@ -157,7 +183,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "name": name,
                 "intro": text,
                 "content": "",
-                "visible": section.visible,
+                "visible": int(module.visible),
             })
         elif isinstance(module, PageModule):
             modules.append({
@@ -165,7 +191,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "name": module.name,
                 "intro": markdown_to_html(module.intro),
                 "content": markdown_to_html(module.content),
-                "visible": section.visible,
+                "visible": int(module.visible),
             })
         elif isinstance(module, BookModule):
             chapters = [
@@ -181,7 +207,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "name": module.name,
                 "intro": markdown_to_html(module.intro),
                 "content": "",
-                "visible": section.visible,
+                "visible": int(module.visible),
                 "chapters": chapters,
             })
         elif isinstance(module, ResourceModule):
@@ -190,8 +216,18 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "name": module.name,
                 "intro": markdown_to_html(module.intro),
                 "content": "",
-                "visible": section.visible,
+                "visible": int(module.visible),
                 "draftitemid": 0,
+                "display": int(module.display),
+            })
+        elif isinstance(module, UrlModule):
+            modules.append({
+                "modname": "url",
+                "name": module.name,
+                "intro": markdown_to_html(module.intro),
+                "content": "",
+                "visible": int(module.visible),
+                "externalurl": module.externalurl,
                 "display": int(module.display),
             })
         elif isinstance(module, QuizModule):
@@ -200,7 +236,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "name": module.name,
                 "intro": markdown_to_html(module.intro),
                 "content": "",
-                "visible": section.visible,
+                "visible": int(module.visible),
                 "questionids": list(module.question_ids),
                 "maxgrade": float(module.maxgrade),
             })
