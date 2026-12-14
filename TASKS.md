@@ -1,72 +1,121 @@
-# Текущий план: Этап 2 релиза v0.5.0 — streamable-http и удалённая передача файлов
+# Текущий план: Этап 3 (финальный) релиза v0.5.0 — mod_url и управление видимостью visible
 
-- [x] **Шаг 1:** Транспорт `streamable-http` (конфиг + точка входа)
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1184 строки)
-  - **Точка правки:** `main()` — якорь; строки 1177–1183 — подсказка; добавить `parse_transport_args()` и `TransportConfig` непосредственно перед `main()`
-  - **Строк изменяется:** ~60 (≤150)
+- [ ] **Шаг 1:** `populate_course.php` — поддержка модуля `url` (`mod_url`) + строка локализации
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1340 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (107 строк)
+  - **Точка правки:** `populate_course::SUPPORTED_MODS` (строка 49); `populate_course::execute_parameters()` (модульная структура, строки 53–88); `populate_course::create_module()` (проверка имени 787–792, resource-ветка 825–831); `populate_course::build_module_info()` (switch 944–976, добавить `case 'url'` после `resource` 968–975); `populate_course::update_module()` (проверка имени 1072–1077, else-if 1118–1145); `lang/en/local_mcp.php` (строка ~90, рядом с `populateerror_invalidmode`)
+  - **Строк изменяется:** ~80 (≤150)
+  - **Модель:** local
+  - **Риск:** medium
+  - **Контракт:**
+    - `SUPPORTED_MODS` += `'url'`.
+    - В модульную структуру `execute_parameters()` добавить `'externalurl' => new external_value(PARAM_URL, 'External URL (url modules only)', VALUE_DEFAULT, '')`; описание `display` расширить до `resource|url` (дефолт `0`).
+    - `create_module()`: после проверки `name` добавить — `if ($modtype === 'url' && trim((string)($module['externalurl'] ?? '')) === '')` → warning `populateurlrequired` (строго alphanumeric, без `_`) + `return false`. После `build_module_info()` добавить url-ветку по образцу resource (825–831): `$moduleinfo->externalurl = (string)($module['externalurl'] ?? ''); $moduleinfo->display = max(0, min(6, (int)($module['display'] ?? 0))); $moduleinfo->printintro = 0;`
+    - `build_module_info()` `case 'url':` — `$moduleinfo->popupwidth = 620; $moduleinfo->popupheight = 450;` (url_add_instance читает их при `RESOURCELIB_DISPLAY_POPUP`, иначе PHP Warning).
+    - `update_module()`: та же проверка непустого `externalurl` после проверки `name`; в else-if после resource-ветки (1138–1145) добавить url-ветку: `$data->externalurl = (string)($module['externalurl'] ?? ''); $data->display = max(0, min(6, (int)($module['display'] ?? 0))); $data->printintro = 0; $data->popupwidth = 620; $data->popupheight = 450;`
+    - `lang/en/local_mcp.php`: `$string['populateerror_urlrequired'] = 'The external URL cannot be empty for a url activity.';` и обновить текст `populateerror_unsupportedmod` (добавить `url`).
+  - **Ядро к проверке (`search_moodle_core`):** `add_moduleinfo()` / `update_moduleinfo()` (`course/modlib.php`) — уже применяют `visible`; `url_add_instance()`/`url_update_instance()` (`mod/url/lib.php`) и `url_fix_submitted_url()` (`mod/url/locallib.php`) — индекс RAG не покрывает (`mod/url` вне `TARGET_PATHS`); сигнатуры сверены в плане: `url_add_instance($data, $mform)` читает `externalurl` (через `url_fix_submitted_url`), `display`, `popupwidth`/`popupheight` (при POPUP), `printintro` (при AUTO/EMBED/FRAME); `url_update_instance($data, $mform)` — `$data->id = $data->instance` и `update_record('url', $data)`. Расширить `TARGET_PATHS` на `mod/url` — отдельной Docs/Cloud-задачей.
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle`; `find public/local/mcp -name '*.php' -exec php -l {} +`; затем PHPUnit по всему сьюту `vendor/bin/phpunit --testsuite local_mcp_testsuite`
+
+- [ ] **Шаг 2:** `get_course_structure.php` — возврат `url` (externalurl) и `visible` как `int` (0|1)
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (474 строки)
+  - **Точка правки:** `get_course_structure::section_structure()` (строка 98); `get_course_structure::module_structure()` (строки 112–127); `get_course_structure::execute()` (массив секции, строка 240); `get_course_structure::build_module_structure()` (строки 266–291); новый хелпер рядом с `get_resource_file()` (строка 410)
+  - **Строк изменяется:** ~30 (≤150)
   - **Модель:** local
   - **Риск:** low
   - **Контракт:**
-    - `class TransportConfig(TypedDict)`: `transport: Literal["stdio","streamable-http","sse"]`, `host: str`, `port: int`, `streamable_http_path: str`, `max_request_body_size: int`.
-    - `parse_transport_args(argv: Sequence[str] | None = None) -> TransportConfig` — argparse + фолбэк на env (`MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `MCP_PATH`, `MCP_MAX_REQUEST_BODY_SIZE`); CLI-флаги `--transport/--host/--port/--path/--max-request-body-size`. Дефолты: `transport="stdio"`, `host="127.0.0.1"`, `port=8000`, `path="/mcp"`, `max_request_body_size=26_214_400` (25 МиБ).
-    - `main()`: `config = parse_transport_args()`; `mcp.run(transport=config["transport"], ...)`; для `streamable-http` пробрасывать `host`, `port`, `streamable_http_path`, `max_request_body_size`; для `stdio` — без kwargs (обратная совместимость).
-    - Новая константа `DEFAULT_STREAMABLE_HTTP_BODY_SIZE = 26_214_400` (комментарий: 15 МБ файла → ≈20 МиБ base64 + JSON-конверт; выравнивание с `post_max_size=25M`).
+    - `section_structure()`: `'visible' => new external_value(PARAM_INT, 'Whether the section is visible (0|1)')`.
+    - `module_structure()`: `'visible' => new external_value(PARAM_INT, ...)`; добавить `'url' => new external_value(PARAM_RAW, 'External URL for url modules (empty for other module types)')`.
+    - `execute()` (массив секции): `'visible' => (int) $sectioninfo->visible` (вместо `(bool)`).
+    - `build_module_structure()`: `'visible' => (int) $cm->visible` (вместо `(bool)`); добавить `'url' => self::get_module_external_url($cm)`.
+    - Новый `protected static function get_module_external_url(\cm_info $cm): string` — для `modname === 'url'` возвращает `$DB->get_field('url', 'externalurl', ['id' => $cm->instance])` (IGNORE_MISSING → `''`), иначе `''`.
+  - **Ядро к проверке (`search_moodle_core`):** нет (только DML-чтение колонки `url.externalurl`; `get_fast_modinfo()`/`cm_info` уже используются).
+  - **Зависимости:** шаг 1
+  - **Проверка:** та же связка `php -l` → `phpcbf` → `phpcs` по файлу + полный PHPUnit-сьют
+
+- [ ] **Шаг 3:** PHPUnit — `mod_url` создание/обновление, `visible`, возврат `url`/`visible`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (3929 строк, append-mostly)
+  - **Точка правки:** рядом с `test_populate_course_resource_replace()` (строка ~2787) и `test_get_course_structure_resource_char_estimate()` (строка ~3580)
+  - **Строк изменяется:** ~150 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:**
+    - `test_populate_course_url_create()` — создание `url` (externalurl `https://wiki.example.com/Page`, display 0) → в БД `url.externalurl`/`url.display` верны, `course_modules.visible == 1`.
+    - `test_populate_course_url_replace_updates_in_place()` — replace-режим: обновить externalurl/display/visible=0 у существующего url, `cmid` сохранён, `course_modules.visible == 0`.
+    - `test_populate_course_url_requires_externalurl()` — пустой `externalurl` → warning `populateurlrequired`, модуль не создан.
+    - `test_populate_course_visible_section_and_module()` — `visible=0` для секции и модуля → `course_sections.visible == 0` и `course_modules.visible == 0` (создание и replace).
+    - `test_get_course_structure_returns_url_and_visible_int()` — `visible` возвращается как `int` (строго `0`/`1`, не bool), для url-модуля поле `url` == `externalurl`, для остальных `''`.
+  - **Ядро к проверке (`search_moodle_core`):** нет (фикстуры через `$this->getDataGenerator()->create_module('url', ...)`, ассерты через `$DB`).
+  - **Зависимости:** шаги 1–2
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
+
+- [ ] **Шаг 4:** `course_schema.py` — `UrlModule`, per-module `visible`, сериализация
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (222 строки)
+  - **Точка правки:** модульные схемы (строки 39–106); `UrlModule` после `ResourceModule` (64–76); union `CourseModule` (103–106); `section_to_payload()` (143–216)
+  - **Строк изменяется:** ~70 (≤150)
+  - **Модель:** local
+  - **Риск:** medium (валидация URL + смена источника `visible` для модулей)
+  - **Контракт:**
+    - `class UrlModule(BaseModel)`: `type: Literal["url"]`, `name: str`, `intro: str = ""`, `externalurl: str = Field(min_length=1)`, `display: int = Field(default=0, ge=0, le=6)`, `visible: int = Field(1, ge=0, le=1)`; `field_validator("externalurl")` — `urlparse()` → scheme `http`/`https` и непустой `hostname`, иначе `ValueError`.
+    - Добавить `visible: int = Field(1, ge=0, le=1)` в `LabelModule`/`PageModule`/`BookModule`/`ResourceModule`/`QuizModule`.
+    - `CourseModule` union += `UrlModule`.
+    - `section_to_payload()`: во всех ветках заменить `"visible": section.visible` → `"visible": int(module.visible)`; добавить ветку `elif isinstance(module, UrlModule):` → `{"modname": "url", "name": module.name, "intro": markdown_to_html(module.intro), "content": "", "visible": int(module.visible), "externalurl": module.externalurl, "display": int(module.display)}`.
   - **Ядро к проверке (`search_moodle_core`):** нет
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 2:** `upload_course_resource` — удалённая передача `file_content_base64`
+- [ ] **Шаг 5:** `moodle_client.py` — типы `visible`/`url` и сериализация `externalurl` в `populate_course`
   - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1184 строки)
-  - **Точка правки:** `_upload_course_resource_impl()` — якорь; строки 620–706; `upload_course_resource()` (`@mcp.tool()`) — строки 1071–1102; новый `_decode_resource_content()` рядом с `_read_resource_file()` — строки 175–200
-  - **Строк изменяется:** ~130 (≤150)
-  - **Модель:** local
-  - **Риск:** medium (безопасность: Path Traversal + лимит размера)
-  - **Контракт:**
-    - Сигнатура инструмента: `upload_course_resource(course_id, section, name, file_path: str = "", intro: str = "", display: int = 0, filename: str = "", file_content_base64: str = "")` — `file_path` становится необязательным, добавляются `filename` и `file_content_base64`.
-    - `_upload_course_resource_impl(..., file_path="", intro="", display=0, *, filename="", file_content_base64="", moodle_transport=None)` — новые параметры keyword-only (не ломают существующие позиционные вызовы в тестах).
-    - Новый `_prepare_resource_source(file_path, filename, file_content_base64) -> tuple[str, bytes] | ToolFailure`: строго один источник — `file_path` XOR (`filename` + `file_content_base64`); оба/ни одного → `_failure(..., errorcode="invalidparameters")`.
-    - Новый `_decode_resource_content(filename, content_base64) -> tuple[str, bytes] | ToolFailure`: 1) `filename` после `strip()` непустой; защита Path Traversal — отклонять `\x00`, `/`, `\`, сегменты `..`, абсолютные пути; `Path(filename).name` обязан совпадать со входом после trim (иначе `invalidfilename`); 2) строгий `base64.b64decode(content, validate=True)` → `binascii.Error`/`ValueError` → `invalidbase64`; 3) `len(decoded) > MAX_DRAFT_FILE_SIZE` (15 МБ) → `filetoolarge`.
-    - Декодированный `bytes` передаётся напрямую в `client.upload_draft_file(filename, bytes)` **без создания временного файла** (общая ФС с сервером не предполагается). Если реализация когда-либо материализует temp-файл — он обязан создаваться в приватной `tempfile`-директории и удаляться в `finally` после отправки в Moodle.
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 1
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
-
-- [x] **Шаг 3:** pytest — транспорт `streamable-http`
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (2326 строк, append-mostly)
-  - **Точка правки:** `test_parse_transport_args_*()` — новые тесты в конце файла; импорт `parse_transport_args` добавить в блок `from moodle_mcp.server import (...)` (строки 36–52)
-  - **Строк изменяется:** ~60 (≤150)
+  - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (849 строк)
+  - **Точка правки:** `ModuleMeta` (строки 158–167); `Section` (170–179); `populate_course()` (583–655, url-ветка после resource 629–631)
+  - **Строк изменяется:** ~20 (≤150)
   - **Модель:** local
   - **Риск:** low
-  - **Контракт:** `test_parse_transport_args_defaults_stdio()` (дефолт `stdio`, `127.0.0.1`, `8000`, `/mcp`, 25 МиБ); `test_parse_transport_args_env_vars()` (`MCP_TRANSPORT=streamable-http`, `MCP_HOST`, `MCP_PORT`, `MCP_PATH`, `MCP_MAX_REQUEST_BODY_SIZE`); `test_parse_transport_args_cli_overrides_env()`; `test_parse_transport_args_rejects_unknown_transport()`.
+  - **Контракт:**
+    - `ModuleMeta.visible: bool` → `int`; добавить `url: str` в `ModuleMeta` (PHP всегда отдаёт поле, для не-url — `''`).
+    - `Section.visible: bool` → `int`.
+    - `populate_course()`: добавить `if module.get("modname") == "url": payload[f"{base_m}[externalurl]"] = module.get("externalurl", ""); payload[f"{base_m}[display]"] = module.get("display", 0)`.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 1
+  - **Зависимости:** шаг 4
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 4:** pytest — удалённая передача файла
+- [ ] **Шаг 6:** pytest — валидация схемы, `section_to_payload`, сериализация `externalurl`/`visible`, форматирование `get_course_structure`
   - **Слой:** Python
-  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (2326 строк, append-mostly)
-  - **Точка правки:** `test_upload_course_resource_remote_*()` — рядом с существующими тестами `test_upload_course_resource_*` (строки 2113–2255)
+  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (2527 строк, append-mostly)
+  - **Точка правки:** импорт `UrlModule` в блок `from moodle_mcp.course_schema import (...)` (строки 21–26); новые тесты рядом с `test_resource_module_in_schema()` (строка ~2050) и `test_course_schema_valid_parses()` (~1473)
   - **Строк изменяется:** ~120 (≤150)
   - **Модель:** local
-  - **Риск:** medium
-  - **Контракт:** `test_upload_course_resource_remote_file_success()` (base64 → декод → `local_mcp_upload_draft_file` с верным `contentbase64` round-trip → `populate_course(mode=append)` с `draftitemid`); `test_upload_course_resource_both_sources_rejected()`; `test_upload_course_resource_no_source_rejected()`; `test_upload_course_resource_base64_invalid()`; `test_upload_course_resource_filename_path_traversal()` (`../x`, `a/b.txt`, `\x00`); `test_upload_course_resource_remote_too_large()` (>15 МБ → `filetoolarge`). Все негативные кейсы — без сетевых вызовов (`MockTransport`, `calls == []`).
+  - **Риск:** medium (существующие тесты `section_to_payload` могут ассертить `visible == section.visible`)
+  - **Контракт:**
+    - `test_url_module_in_schema()` — `UrlModule` парсится, `externalurl`/`display` валидируются; `section_to_payload` отдаёт `modname=url`, `externalurl`, `display`.
+    - `test_url_module_invalid_externalurl_rejected()` — не-URL (`"not a url"`) → `ValidationError`.
+    - `test_module_visible_serialized()` — per-module `visible=0` в payload, секция `visible` отдельно.
+    - `test_populate_course_serializes_url_fields()` — MockTransport ловит `sections[0][modules][0][externalurl]` и `[display]` и `[visible]`.
+    - `test_get_course_structure_visible_int_and_url()` — ответ с `visible: 0/1` (int) и `url` у url-модуля проходит в `CourseStructureResult`.
+    - При необходимости обновить существующие ассерты, где `visible` модуля ожидался равным `section.visible` (теперь дефолт `1` от модуля).
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 2
+  - **Зависимости:** шаги 4–5
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 5:** Документация транспорта и удалённой передачи
+- [ ] **Шаг 7:** Документация — схема курса, описание инструментов и явный вывод `visible`/`url` агенту
   - **Слой:** Docs
-  - **Файлы:** `README.md` (14 992 байт), `docs/ARCHITECTURE.md`, `mcp-server/.env.example` (11 строк)
-  - **Точка правки:** `README.md` — раздел «Настройка и запуск MCP-сервера» (строки 45–86) и «Загрузка ресурса-файла» (строка 19); `docs/ARCHITECTURE.md` — схема транспорта (строки 9–27), описание инструмента №10 (строка 54), «Python MCP-сервер» (строки 33–34)
-  - **Строк изменяется:** ~90 (≤150)
+  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1366 строк, только docstring-и); `README.md`; `docs/ARCHITECTURE.md`
+  - **Точка правки:** `_list_course_materials_impl()` (строки 444–472), docstring `list_course_materials()` (строки 1040–1048), `client.get_course_structure()` в `moodle_client.py` (строки 422–440, read-only проверка) — сквозной проброс без фильтрации; docstring `build_or_update_course()` (строки 1219–1260, пример схемы); `docs/ARCHITECTURE.md` (строки 150–153 модель схемы, 141–145 цикл); `README.md` — раздел инструментов
+  - **Строк изменяется:** ~70 (≤150)
   - **Модель:** local
   - **Риск:** low
-  - **Контракт:** описать запуск `streamable-http` (env + CLI + проброс порта в Docker, `max_request_body_size`); обновить описание `upload_course_resource` (взаимоисключающие `file_path` vs `file_content_base64`+`filename`, Path Traversal, лимит); `.env.example` — добавить `MCP_TRANSPORT/MCP_HOST/MCP_PORT/MCP_PATH/MCP_MAX_REQUEST_BODY_SIZE`.
+  - **Контракт:**
+    - **Проверка сквозного вывода (обязательно):** убедиться, что `_list_course_materials_impl()` (444–472) и `client.get_course_structure()` (`moodle_client.py:422–440`) НЕ фильтруют поля ответа — `data` возвращается «как есть» (добавляется только `success`). Тогда `visible` (int `0|1`, на секциях и модулях) и `url` (externalurl у `mod_url`, `''` у прочих) автоматически попадают агенту в JSON-ответе `list_course_materials`. Если обнаружится фильтр/маппинг полей — расширить его, не срезая `visible`/`url`.
+    - Обновить docstring тула `list_course_materials()` (1040–1048): явно описать, что каждая секция и модуль несут поле `visible` (int `0|1`; `0` — скрыто от студентов), а модули типа `url` несут поле `url` с внешней ссылкой (у остальных — `''`); агент обязан явно сообщать пользователю о скрытых (`visible == 0`) элементах при инспекции курса.
+    - Обновить docstring `build_or_update_course()` (1219–1260): пример схемы дополнить `{"type": "url", "name": "...", "externalurl": "https://...", "display": 0, "visible": 1}` и пояснить per-module `visible` (`0|1`, дефолт 1) для секций и модулей.
+    - `docs/ARCHITECTURE.md` (150–153, 141–145): в список моделей добавить `UrlModule` (`externalurl`, `display` 0..6, `visible`), описать per-module `visible` (`0|1`, дефолт 1) вместо наследования видимости секции; в шаге 7 цикла — упомянуть поддержку `url`.
+    - `README.md`: раздел инструментов — `list_course_materials` возвращает `visible` и `url`; схема `build_or_update_course` — модуль `url`.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаги 1–4
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (регрессия после правки документации)
+  - **Зависимости:** шаги 1–6
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (регрессия после правки docstring)
 
-> **Релизная мета вне плана:** бамп версии (`pyproject.toml`, `__init__.py`) и `CHANGELOG.md` обновляются в финальном `/release` после Этапа 3 (параметр `visible`), а не в Шаге 5.
+> **Релизная мета вне плана:** бамп версии (`pyproject.toml`, `moodle-code/public/local/mcp/version.php`, `__init__.py`) и `CHANGELOG.md` — в финальном `/release` после этого этапа.

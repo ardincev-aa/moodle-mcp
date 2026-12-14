@@ -4,6 +4,16 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-14 → Этап 2 релиза v0.5.0 (streamable-http, удалённая передача файлов)
+
+- **Шаг 1 (Python):** транспорт `streamable-http` — `TransportConfig`/`parse_transport_args()` (argparse + env `MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT`/`MCP_PATH`/`MCP_MAX_REQUEST_BODY_SIZE`), `main()` пробрасывает kwargs; `DEFAULT_STREAMABLE_HTTP_BODY_SIZE = 26_214_400` (25 МиБ, т.к. дефолт SDK 4 МиБ не пропустит файл 15 МБ в base64).
+- **Шаг 2 (Python):** `upload_course_resource` — удалённая передача `file_content_base64`+`filename` (строго XOR с `file_path`), `_decode_resource_content()` (Path Traversal, строгий base64, лимит 15 МБ), `_prepare_resource_source()`, `_failure(..., errorcode=...)`; декодированный `bytes` идут в `client.upload_draft_file()` без temp-файла.
+- **Шаг 3 (Python):** pytest — `parse_transport_args` (дефолты/env/CLI-override/неизвестный транспорт).
+- **Шаг 4 (Python):** pytest — удалённая передача (успех, оба/ни одного источника, невалидный base64, Path Traversal, >15 МБ) через `httpx.MockTransport`.
+- **Шаг 5 (Docs):** README (подраздел «Транспорт MCP-сервера» + upload_course_resource), `docs/ARCHITECTURE.md` (транспорт, tool #10), `mcp-server/.env.example` (5 переменных).
+- **Гейты:** `cd mcp-server && uv run ruff check .` → All checks passed; `uv run pytest` → 118 passed.
+
+
 ## 2026-12-14 → Этап 1 релиза v0.5.0 (#31, #32, W2, W3, W5, W6)
 
 - **Шаг 1 (#32, PHP):** `upload_draft_file::execute()` — гейт `moodle/user:manageownfiles` переведён на `context_user::instance($USER->id)` (capability объявлена на CONTEXT_USER); `validate_context` оставлен на `context_system` (гейт токена). Тест `test_upload_draft_file_non_admin_user()`.
