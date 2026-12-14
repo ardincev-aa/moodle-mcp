@@ -79,7 +79,7 @@ $string['populateerror_db'] = 'A database error occurred while populating the co
 $string['populateerror_namerequired'] = 'The activity module name cannot be empty.';
 $string['populateerror_modcreatefailed'] = 'The activity module could not be created. Check the server logs for details.';
 $string['populateerror_moddeletefailed'] = 'An existing module in the replaced section could not be deleted. Check the server logs for details.';
-$string['populateerror_unsupportedmod'] = 'This activity type is not supported by the course population web service (supported: label, page, book, quiz, resource).';
+$string['populateerror_unsupportedmod'] = 'This activity type is not supported by the course population web service (supported: label, page, book, quiz, resource, url).';
 $string['populateerror_quizcreationfailed'] = 'The quiz could not be created. Check the server logs for details.';
 $string['populateerror_bookchaptersfailed'] = 'Book chapters could not be written into the newly created book instance. Check the server logs for details.';
 $string['populateerror_sectionnotfound'] = 'The requested section number could not be created in this course; the whole section entry was skipped.';
@@ -88,6 +88,7 @@ $string['populateerror_bookchapterssyncfailed'] = 'Book chapters could not be sy
 $string['populateerror_quizattempts'] = 'The quiz has existing attempts, so its question slots were not rebuilt; only the quiz settings were updated.';
 $string['populateerror_quizupdatefailed'] = 'The quiz could not be updated in place. Check the server logs for details.';
 $string['populateerror_invalidmode'] = 'Unsupported population mode: only "replace" and "append" are accepted.';
+$string['populateerror_urlrequired'] = 'The external URL is required for url activities and cannot be empty.';
 
 // Course search web service error strings (find_courses). The lang key mirrors the alphanumeric warning code.
 $string['findcourseserror_db'] = 'A database error occurred while searching for courses. Check the server logs for details.';

@@ -46,12 +46,12 @@ class populate_course extends external_api {
     /**
      * Module types this web service is able to create.
      */
-    protected const SUPPORTED_MODS = ['label', 'page', 'book', 'quiz', 'resource'];
+    protected const SUPPORTED_MODS = ['label', 'page', 'book', 'quiz', 'resource', 'url'];
 
     /** @return external_function_parameters Function parameters definition. */
     public static function execute_parameters(): external_function_parameters {
         $modulestructure = new external_single_structure([
-            'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource'),
+            'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource|url'),
             'name' => new external_value(PARAM_TEXT, 'Activity name', VALUE_DEFAULT, ''),
             'intro' => new external_value(PARAM_RAW, 'Activity description text', VALUE_DEFAULT, ''),
             'content' => new external_value(PARAM_RAW, 'Activity HTML content (label/page body)', VALUE_DEFAULT, ''),
@@ -81,9 +81,15 @@ class populate_course extends external_api {
             ),
             'display' => new external_value(
                 PARAM_INT,
-                'Display mode for resource: 0=auto, 1=embed, 2=frame, 3=new, 4=download, 5=open, 6=popup',
+                'Display mode for resource/url: 0=auto, 1=embed, 2=frame, 3=new, 4=download, 5=open, 6=popup',
                 VALUE_DEFAULT,
                 0,
+            ),
+            'externalurl' => new external_value(
+                PARAM_URL,
+                'External URL for url activities',
+                VALUE_DEFAULT,
+                ''
             ),
         ], 'Activity module definition');
 
@@ -791,6 +797,13 @@ class populate_course extends external_api {
             return false;
         }
 
+        if ($modtype === 'url' && trim((string) ($module['externalurl'] ?? '')) === '') {
+            // The url_add_instance() function stores externalurl as-is; an empty URL breaks the link.
+            $warnings[] = ['warningcode' => 'populateurlrequired', 'item' => $name,
+                'message' => get_string('populateerror_urlrequired', 'local_mcp')];
+            return false;
+        }
+
         // Defence in depth: db/services.php only gates the whole service with
         // moodle/course:manageactivities, while add_moduleinfo() does not check the per-activity
         // capability on its own (course/modedit.php performs it before calling add_moduleinfo()).
@@ -828,6 +841,13 @@ class populate_course extends external_api {
                 $moduleinfo->files = (int) ($module['draftitemid'] ?? 0);
                 $moduleinfo->display = max(0, min(6, (int) ($module['display'] ?? 0)));
                 $moduleinfo->showexpanded = 1;
+            }
+            if ($modtype === 'url') {
+                // The url_add_instance() function reads externalurl and display; url_fix_submitted_url()
+                // normalises the value, so the raw URL is safe to pass through.
+                $moduleinfo->externalurl = (string) ($module['externalurl'] ?? '');
+                $moduleinfo->display = max(0, min(6, (int) ($module['display'] ?? 0)));
+                $moduleinfo->printintro = 0;
             }
             // add_moduleinfo() signature: ($moduleinfo, $course, $mform = null).
             $cm = add_moduleinfo($moduleinfo, $course);
@@ -973,6 +993,14 @@ class populate_course extends external_api {
                 $moduleinfo->popupwidth = 620;
                 $moduleinfo->popupheight = 450;
                 break;
+
+            case 'url':
+                // The url_add_instance() function reads popupwidth/popupheight when display is POPUP,
+                // so pre-seed the form defaults like the resource case does.
+                $moduleinfo->printintro = 0;
+                $moduleinfo->popupwidth = 620;
+                $moduleinfo->popupheight = 450;
+                break;
         }
 
         return $moduleinfo;
@@ -1075,6 +1103,12 @@ class populate_course extends external_api {
                 'message' => get_string('populateerror_namerequired', 'local_mcp')];
             return false;
         }
+        if ($modtype === 'url' && trim((string) ($module['externalurl'] ?? '')) === '') {
+            // The url_update_instance() function stores externalurl as-is; an empty URL breaks the link.
+            $warnings[] = ['warningcode' => 'populateurlrequired', 'item' => $name,
+                'message' => get_string('populateerror_urlrequired', 'local_mcp')];
+            return false;
+        }
 
         // Per-module metadata is read from the validated payload: execute_parameters() declares
         // defaults for every optional field, so the array keys are always present here.
@@ -1140,6 +1174,14 @@ class populate_course extends external_api {
                 // existing content survives; the cmid is preserved and the core increments revision.
                 $data->files = (int) ($module['draftitemid'] ?? 0);
                 $data->display = max(0, min(6, (int) ($module['display'] ?? 0)));
+                $data->popupwidth = 620;
+                $data->popupheight = 450;
+            } else if ($modtype === 'url') {
+                // The url_update_instance() function reads externalurl and display; url_fix_submitted_url()
+                // normalises the value, so the raw URL is safe to pass through.
+                $data->externalurl = (string) ($module['externalurl'] ?? '');
+                $data->display = max(0, min(6, (int) ($module['display'] ?? 0)));
+                $data->printintro = 0;
                 $data->popupwidth = 620;
                 $data->popupheight = 450;
             }
