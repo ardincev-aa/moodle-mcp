@@ -245,12 +245,17 @@ def _build_materials_text(
 
 
 def _list_course_materials_impl(
-    settings: Settings, courseid: int | str, *, moodle_transport: httpx.BaseTransport | None = None
+    settings: Settings,
+    courseid: int | str,
+    *,
+    include_system: bool = False,
+    moodle_transport: httpx.BaseTransport | None = None,
 ) -> CourseStructureResult | ToolFailure:
     """Читает структуру курса (реализация инструмента; тестируется через MockTransport).
 
     @param settings конфигурация приложения;
     @param courseid id курса Moodle либо его shortname (резолвится через find_courses);
+    @param include_system включать системные модули (например, qbank);
     @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
     @return CourseStructureResult либо ToolFailure с описанием ошибки.
     """
@@ -263,7 +268,7 @@ def _list_course_materials_impl(
         # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
         with build_client(settings, transport=moodle_transport) as client:
             resolved = _resolve_course_id(client, courseid)
-            data = client.get_course_structure(resolved)
+            data = client.get_course_structure(resolved, include_system=include_system)
     except MoodleApiError as exc:
         result: ToolFailure = {"success": False, "error": str(exc)}
         if exc.errorcode:
@@ -507,20 +512,25 @@ def validate_quiz_xml(xmlcontent: str) -> dict[str, object]:
 
 
 @mcp.tool()
-def list_course_materials(courseid: int | str) -> CourseStructureResult | ToolFailure:
+def list_course_materials(
+    courseid: int | str, include_system: bool = False
+) -> CourseStructureResult | ToolFailure:
     """Возвращает структуру курса Moodle: секции и модули без контента.
 
     Каждая секция и каждый модуль несут поле ``visible`` (int ``0|1``; ``0`` — скрыто
-    от студентов). Модули типа ``url`` дополнительно несут поле ``url`` с внешней
-    ссылкой (у остальных модулей — ``''``). При инспекции курса агент обязан явно
-    сообщать пользователю о скрытых (``visible == 0``) элементах.
+    от студентов) и ``idnumber`` (строка; ``''`` если не задан). Модули типа ``url``
+    дополнительно несут поле ``url`` с внешней ссылкой (у остальных модулей — ``''``).
+    При инспекции курса агент обязан явно сообщать пользователю о скрытых
+    (``visible == 0``) элементах.
 
     @param courseid id курса Moodle либо его shortname (например ``my-course-2024``);
+    @param include_system включить системные модули (например, банк вопросов ``qbank``),
+        которые по умолчанию скрыты из структуры;
     @return CourseStructureResult с деревом sections[].modules[] (поддерживаемые
         модули помечены supported=true, объём контента — char_count_estimate) либо
         ToolFailure при ошибке.
     """
-    return _list_course_materials_impl(Settings(), courseid)
+    return _list_course_materials_impl(Settings(), courseid, include_system=include_system)
 
 
 @mcp.tool()

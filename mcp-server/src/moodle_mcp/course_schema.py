@@ -43,6 +43,7 @@ class LabelModule(BaseModel):
     type: Literal["label"]
     content: str = ""
     visible: int = Field(1, ge=0, le=1)
+    idnumber: str | None = Field(default=None, max_length=100)
 
 
 class PageModule(BaseModel):
@@ -53,6 +54,7 @@ class PageModule(BaseModel):
     intro: str = ""
     content: str = ""
     visible: int = Field(1, ge=0, le=1)
+    idnumber: str | None = Field(default=None, max_length=100)
 
 
 class BookModule(BaseModel):
@@ -63,6 +65,7 @@ class BookModule(BaseModel):
     intro: str = ""
     chapters: list[BookChapterSchema] = []
     visible: int = Field(1, ge=0, le=1)
+    idnumber: str | None = Field(default=None, max_length=100)
 
 
 class ResourceModule(BaseModel):
@@ -79,6 +82,7 @@ class ResourceModule(BaseModel):
     file_path: str
     display: int = Field(default=0, ge=0, le=6)
     visible: int = Field(1, ge=0, le=1)
+    idnumber: str | None = Field(default=None, max_length=100)
 
 
 class UrlModule(BaseModel):
@@ -90,6 +94,7 @@ class UrlModule(BaseModel):
     externalurl: str = Field(min_length=1)
     display: int = Field(default=0, ge=0, le=6)
     visible: int = Field(1, ge=0, le=1)
+    idnumber: str | None = Field(default=None, max_length=100)
 
     @field_validator("externalurl")
     @classmethod
@@ -111,6 +116,7 @@ class QuizModule(BaseModel):
     xmlcontent: str = ""
     maxgrade: float = Field(10.0, gt=0)
     visible: int = Field(1, ge=0, le=1)
+    idnumber: str | None = Field(default=None, max_length=100)
 
     @model_validator(mode="after")
     def check_question_source(self) -> QuizModule:
@@ -184,6 +190,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "intro": text,
                 "content": "",
                 "visible": int(module.visible),
+                "idnumber": module.idnumber or "",
             })
         elif isinstance(module, PageModule):
             modules.append({
@@ -192,6 +199,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "intro": markdown_to_html(module.intro),
                 "content": markdown_to_html(module.content),
                 "visible": int(module.visible),
+                "idnumber": module.idnumber or "",
             })
         elif isinstance(module, BookModule):
             chapters = [
@@ -208,6 +216,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "intro": markdown_to_html(module.intro),
                 "content": "",
                 "visible": int(module.visible),
+                "idnumber": module.idnumber or "",
                 "chapters": chapters,
             })
         elif isinstance(module, ResourceModule):
@@ -217,6 +226,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "intro": markdown_to_html(module.intro),
                 "content": "",
                 "visible": int(module.visible),
+                "idnumber": module.idnumber or "",
                 "draftitemid": 0,
                 "display": int(module.display),
             })
@@ -227,6 +237,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "intro": markdown_to_html(module.intro),
                 "content": "",
                 "visible": int(module.visible),
+                "idnumber": module.idnumber or "",
                 "externalurl": module.externalurl,
                 "display": int(module.display),
             })
@@ -237,6 +248,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "intro": markdown_to_html(module.intro),
                 "content": "",
                 "visible": int(module.visible),
+                "idnumber": module.idnumber or "",
                 "questionids": list(module.question_ids),
                 "maxgrade": float(module.maxgrade),
             })

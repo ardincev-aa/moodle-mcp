@@ -166,6 +166,8 @@ class ModuleMeta(TypedDict):
     uservisible: bool
     supported: bool
     char_count_estimate: int
+    idnumber: str
+    is_system: bool
 
 
 class Section(TypedDict):
@@ -420,11 +422,14 @@ class MoodleClient:
             ),
         )
 
-    def get_course_structure(self, courseid: int) -> CourseStructureResult:
+    def get_course_structure(
+        self, courseid: int, include_system: bool = False
+    ) -> CourseStructureResult:
         """Прочитать метаданные курса и дерево секций с модулями.
 
         Args:
             courseid: ID курса.
+            include_system: ``True`` — включить системные модули (например, ``qbank``).
 
         Returns:
             Dict от WS: ``{success, courseid, fullname, shortname, idnumber, sections, warnings}``.
@@ -436,7 +441,7 @@ class MoodleClient:
             MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
                 чтение структуры курса завершилось с ``success=false``.
         """
-        payload = {"courseid": courseid}
+        payload = {"courseid": courseid, "include_system": 1 if include_system else 0}
         return cast(
             CourseStructureResult,
             self._post_ws(
@@ -633,6 +638,7 @@ class MoodleClient:
                 payload[f"{base_m}[intro]"] = module.get("intro", "")
                 payload[f"{base_m}[content]"] = module.get("content", "")
                 payload[f"{base_m}[visible]"] = module.get("visible", 1)
+                payload[f"{base_m}[idnumber]"] = module.get("idnumber", "")
                 # draftitemid/display актуальны только для resource: PHP читает поля
                 # в ветке modname=resource (populate_course.php), остальные типы их игнорируют.
                 if module.get("modname") == "resource":

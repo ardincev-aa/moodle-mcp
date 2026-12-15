@@ -2899,3 +2899,117 @@ def test_parse_transport_args_rejects_unknown_transport(
     with pytest.raises(ValueError, match="Неизвестный транспорт"):
         parse_transport_args([])
 
+
+
+# === idnumber модулей (шаг 4, v0.7.0) ========================================
+
+def test_course_schema_idnumber_validates() -> None:
+    """idnumber: None допустим, 100 символов ок, 101 символ -> ValidationError."""
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"modules": [
+            {"type": "label", "content": "Текст"},
+            {"type": "page", "name": "P", "content": "x"},
+            {"type": "book", "name": "B"},
+            {"type": "resource", "name": "R", "file_path": "/tmp/a.txt"},
+            {"type": "url", "name": "U", "externalurl": "https://e.com/"},
+            {"type": "quiz", "name": "Q", "question_ids": [1]},
+        ]}],
+    })
+    for module in schema.sections[0].modules:
+        assert module.idnumber is None
+
+    long_ok = "a" * 100
+    ok_schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"modules": [
+            {"type": "page", "name": "P", "idnumber": long_ok},
+        ]}],
+    })
+    assert section_to_payload(ok_schema.sections[0])["modules"][0]["idnumber"] == long_ok
+
+    with pytest.raises(ValidationError):
+        CourseSchema.model_validate({
+            "shortname": "c-1", "fullname": "Курс",
+            "sections": [{"modules": [
+                {"type": "page", "name": "P", "idnumber": "a" * 101},
+            ]}],
+        })
+
+
+def test_section_to_payload_emits_idnumber() -> None:
+    """section_to_payload кладёт idnumber во все типы модулей (пустая строка по умолчанию)."""
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"modules": [
+            {"type": "label", "content": "Метка", "idnumber": "L1"},
+            {"type": "page", "name": "P", "content": "x", "idnumber": "P1"},
+            {"type": "book", "name": "B", "idnumber": "B1"},
+            {"type": "resource", "name": "R", "file_path": "/tmp/a.txt", "idnumber": "R1"},
+            {"type": "url", "name": "U", "externalurl": "https://e.com/", "idnumber": "U1"},
+            {"type": "quiz", "name": "Q", "question_ids": [1], "idnumber": "Q1"},
+            {"type": "page", "name": "NoId", "content": "y"},
+        ]}],
+    })
+    payload = section_to_payload(schema.sections[0])
+    idnumbers = [module["idnumber"] for module in payload["modules"]]
+    assert idnumbers == ["L1", "P1", "B1", "R1", "U1", "Q1", ""]
+
+
+
+# === include_system и idnumber (шаг 5, v0.7.0) ===============================
+
+def test_get_course_structure_passes_include_system() -> None:
+    """include_system уходит в форму как 1/0 и пробрасывается из impl-функции."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.clear()
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(200, json={
+            "success": True,
+            "courseid": 2,
+            "fullname": "Курс",
+            "shortname": "K",
+            "idnumber": "",
+            "sections": [],
+        })
+
+    transport = httpx.MockTransport(handler)
+    for flag, expected in ((False, "0"), (True, "1")):
+        result = _list_course_materials_impl(
+            make_settings(), 2, include_system=flag, moodle_transport=transport,
+        )
+        assert result["success"] is True
+        assert captured["wsfunction"] == "local_mcp_get_course_structure"
+        assert captured["include_system"] == expected
+
+
+def test_populate_course_serializes_idnumber() -> None:
+    """idnumber модуля уходит в форму populate_course (пустая строка по умолчанию)."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # keep_blank_values: пустой idnumber тоже должен быть виден в форме.
+        captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
+        return httpx.Response(200, json={
+            "success": True, "courseid": 2, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [], "warnings": [],
+        })
+
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"sectionnum": 1, "modules": [
+            {"type": "page", "name": "Страница", "content": "Текст", "idnumber": "Q1"},
+            {"type": "page", "name": "Без номера", "content": "Текст"},
+        ]}],
+    })
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        client.populate_course(2, [section_to_payload(schema.sections[0])])
+
+    assert captured["sections[0][modules][0][idnumber]"] == "Q1"
+    assert captured["sections[0][modules][1][idnumber]"] == ""
+
