@@ -4,6 +4,17 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-16 → Этап 3 релиза v0.7.0 — shortanswer, закрытие #8/#9, модульный рефакторинг
+
+- **Шаг 1 (Python):** `quiz_builder.py` — тип `shortanswer`: `ShortAnswerSpec` (`text`, `fraction`, `feedback`), union-ответы `QuizAnswerSpec | ShortAnswerSpec | str`, поле `usecase` в `QuizQuestionSpec`, `_render_shortanswer_answers()` (`<usecase>0|1</usecase>`, ≥ 1 ответ с `fraction == 100`); pytest на генерацию, usecase/fraction, отсутствие 100-fraction и wildcard/дефисы.
+- **Шаг 2 (Python):** `quiz_xml.py` — структурная проверка `shortanswer`: константы `SHORTANSWER_TYPE`/`SHORTANSWER_CORRECT_FRACTION`, `_check_shortanswer()` (обязательный `<usecase>` 0|1, непустой ответ с `fraction="100"`); pytest ok/missing-usecase/no-100-fraction.
+- **Шаг 3 (Python, #8):** `course_schema.py::sanitize_html_fragment()` (`nh3.clean()` по whitelist) + вызов в `server.py::_create_quiz_impl()` для `intro`; `import_quiz_xml` не затронут; тест `test_create_quiz_sanitizes_intro`.
+- **Шаг 4 (Python, #9):** `Field(default_factory=list)` в 4 моделях (`BookModule.chapters`, `QuizModule.question_ids`, `CourseSectionSchema.modules`, `CourseSchema.sections`); негативные pytest (`MoodleHTTPError.status_code`, изолированный `populate_course`, границы `idnumber`).
+- **Шаг 5 (PHP, [CLOUD], #9):** `populate_course.php` — методы вынесены в `local_mcp\external\populate\{module_processor,book_helper,quiz_helper}`, публичный WS-контракт и warning-коды сохранены; `list_methods.py` сверен.
+- **Шаг 6 (PHP, [CLOUD], #9):** `external_test.php` разбит на 5 файлов (`populate_course_test.php`, `quiz_test.php`, `content_test.php`, `course_query_test.php`, `category_test.php`); состав и имена тестов сохранены.
+- **Шаг 7 (PHP, #9):** `find_or_create_category::execute()` — точечные выборки `find_category_row_exact()` + fallback `find_category_row_by_key()` по `collation_key()`; негативные PHPUnit (`importerror_emptyxml`, `noquestions`, `categoryemptyname`, отказ доступа, `unsupportedfile`, `filetoolarge`).
+- **Гейты:** `php -l` по всем `*.php` плагина без ошибок; `phpcs --standard=moodle` — 0 ошибок в новых файлах (в `populate/*` 2 warning `MoodleInternalNotNeeded`), без новых ошибок на изменённых строках legacy-файлов; PHPUnit `local_mcp_testsuite` → `OK (100 tests, 724 assertions)`; `ruff check .` → All checks passed; `pytest` → green.
+
 ## 2026-12-15 → Этап 2 релиза v0.7.0 — идемпотентность по course_modules.idnumber + фильтрация qbank
 
 - **Шаг 1 (PHP):** `get_course_structure` — параметр `include_system` (по умолчанию системный `qbank` скрыт), поля `idnumber`/`is_system` на модуле; тест `test_get_course_structure_hides_qbank_by_default()`.

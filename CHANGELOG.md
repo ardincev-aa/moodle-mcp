@@ -2,6 +2,34 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.7.0] - 2026-12-16
+
+Минорный релиз (Этапы 1–3): вопросы типа `shortanswer`, санитизация `intro` в `create_quiz`, идемпотентная адресация модулей по `course_modules.idnumber`, фильтрация системного `qbank` в чтении структуры курса, исправления #6/#7/#8/#9/#10/#35 и модульный рефакторинг наполнения курса и PHPUnit.
+
+### Добавлено
+- **Вопросы `shortanswer` в `generate_quiz_xml`:** `QuizQuestionSpec.type` поддерживает `"shortanswer"`, новая модель `ShortAnswerSpec` (`text`, `fraction`, `feedback`) и union-ответы (строки допустимы как ответы на 100%); рендер `_render_shortanswer_answers()` выставляет `<usecase>` (0 — регистронезависимый, 1 — регистрозависимый), требует ≥ 1 ответа с `fraction == 100` и сохраняет дословно wildcard (`*`) и дефисы.
+- **Валидация `shortanswer` в `validate_quiz_xml`:** `_check_shortanswer()` требует тег `<usecase>` со значением `0|1` и хотя бы один ответ с `fraction="100"` и непустым `<text>`.
+- **Санитизация `intro` в `create_quiz` (#8):** `course_schema.sanitize_html_fragment()` (через `nh3.clean()` по whitelist тегов/атрибутов) очищает `intro` перед отправкой в Moodle; `<script>`, `on*` и теги вне whitelist вырезаются. `import_quiz_xml` — доверенный канал, не изменяется.
+- **Адресация модулей по `course_modules.idnumber`:** `populate_course` принимает поле `idnumber` у модуля (`apply_idnumber()`, лимит 100 символов → warning `populateidnumbertoolong`), матчит модули двухступенчато — по `idnumber`, затем по `modname|name`; при дубликатах `idnumber` — warning `populateidnumberdup`; модуль с совпавшим `idnumber` переносится между секциями через `moveto_module()` с сохранением `cmid`. В `course_schema.py` поле `idnumber` добавлено во все 6 моделей модулей.
+- **Фильтрация системного `qbank` в структуре курса:** `get_course_structure`/`list_course_materials` получили параметр `include_system` (по умолчанию системный банк вопросов скрыт), поля модуля `idnumber` и `is_system`.
+
+### Исправлено
+- **`visible = 0` для новой секции (#7):** `populate_course::resolve_and_prepare_section()` больше не форсирует `visible = 1` у вновь созданной секции.
+- **Синхронизация глав книги (#6):** `populate_course::sync_book_chapters()` очищает filearea `mod_book/chapter` и генерирует события `chapter_deleted`/`chapter_created`; ручной bump `book.revision` не выполняется (ядро инкрементит его само).
+- **Экранирование в ответах чтения (#10):** `find_courses` отдаёт `categoryname` через `format_string(..., true)`, `get_course_structure` — `idnumber` курса и `idnumber` модулей через `format_string(..., true, ['context' => $context])`.
+- **Гигиена `version.php` (#35):** добавлены файловый docblock и `defined('MOODLE_INTERNAL') || die();` — `phpcs --standard=moodle` без ошибок.
+- **Изменяемые дефолты Pydantic (#9):** `= []` заменены на `Field(default_factory=list)` в `BookModule.chapters`, `QuizModule.question_ids`, `CourseSectionSchema.modules`, `CourseSchema.sections`.
+
+### Изменено
+- **Модульный рефакторинг `populate_course` (#9):** методы вынесены в `local_mcp\external\populate\{module_processor,book_helper,quiz_helper}` (`SUPPORTED_MODS` в `module_processor`), публичный WS-контракт `local_mcp_populate_course` не изменён.
+- **Разбиение `external_test.php` (#9):** монолитный тест-файл разделён на 5 логических файлов (`populate_course_test.php`, `quiz_test.php`, `content_test.php`, `course_query_test.php`, `category_test.php`); набор тестов и их имена сохранены.
+- **Оптимизация `find_or_create_category` (#9):** вместо полной выгрузки `course_categories` — точечные выборки (`find_category_row_exact()` по SQL `name = ?` / `parent = ?`) с fallback по `collation_key()`; добавлены негативные PHPUnit-покрытия (`importerror_emptyxml`, `noquestions`, `categoryemptyname`, отказ доступа, `unsupportedfile`, `filetoolarge`).
+- **Негативные pytest (#9):** `MoodleHTTPError.status_code`, изолированный `populate_course` на `httpx.MockTransport`, негатив `shortanswer` без `fraction == 100`, границы/дубликаты `idnumber` на Python-слое.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121601`, `$plugin->release = '0.7.0'`.
+- Python MCP-сервер: версия `0.7.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
 ## [0.6.0] - 2026-12-15
 
 Минорный релиз: санитайзер плейсхолдеров и HTML в генерации вопросов, защита от случайного усечения теста при `replace`, единая нормализация `mod_url` и приоритет человекочитаемых ошибок WS.

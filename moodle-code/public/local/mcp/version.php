@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_mcp';
-$plugin->version   = 2026121501;        // YYYYMMDDXX: v0.6.0 minor release (sanitizer, allow_shrink, #43, #44).
+$plugin->version   = 2026121601;        // YYYYMMDDXX: v0.7.0 minor release (shortanswer, idnumber, qbank filtering, refactor).
 $plugin->requires  = 2025100600;        // Moodle 5.1+ (branch point of MOODLE_501_STABLE).
 $plugin->maturity  = MATURITY_ALPHA;    // Alpha stage plugin.
-$plugin->release   = '0.6.0';           // Human friendly version name.
+$plugin->release   = '0.7.0';           // Human friendly version name.
