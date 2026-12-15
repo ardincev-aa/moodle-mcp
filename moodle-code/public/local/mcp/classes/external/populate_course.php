@@ -591,6 +591,19 @@ class populate_course extends external_api {
             // A capability rejection must abort the whole request (issue #12), not be downgraded to
             // a "DB error" failure that silently loses the affected module.
             throw $e;
+        } catch (\moodle_exception $e) {
+            if ($e->errorcode === 'quizshrinkblocked') {
+                // The truncation gate is a hard refusal (issue #43): let it propagate as-is so the
+                // caller sees the real reason and the allow_shrink hint instead of a generic DB error.
+                throw $e;
+            }
+            error_log('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
+                ']: ' . $e->getMessage());
+            return self::failure(
+                'populatedb',
+                'sections[' . $index . '][modules][' . $mindex . ']',
+                get_string('populateerror_db', 'local_mcp')
+            );
         } catch (\Throwable $e) {
             error_log('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
                 ']: ' . $e->getMessage());

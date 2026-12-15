@@ -4050,11 +4050,17 @@ XML;
         $this->assertSame(20, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]));
 
         // Second run: only 6 of the 20 questions, allow_shrink not set.
-        $second = external_api::clean_returnvalue(
-            populate_course::execute_returns(),
-            populate_course::execute($courseid, 'replace', $this->build_quiz_sections($questionids, 6))
-        );
-        $this->assertFalse($second['success'], 'A shrinking replace without allow_shrink must be rejected.');
+        // Issue #43: the truncation gate must surface as the real quizshrinkblocked error with the
+        // question counts and the allow_shrink hint, not as a generic populatedb failure.
+        try {
+            populate_course::execute($courseid, 'replace', $this->build_quiz_sections($questionids, 6));
+            $this->fail('A shrinking replace without allow_shrink must raise quizshrinkblocked.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('quizshrinkblocked', $e->errorcode);
+            $this->assertStringContainsString('20', $e->getMessage());
+            $this->assertStringContainsString('6', $e->getMessage());
+            $this->assertStringContainsString('allow_shrink', $e->getMessage());
+        }
         $this->assertSame(
             20,
             (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
