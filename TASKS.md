@@ -1,6 +1,6 @@
 # Текущий план: Этап 2 релиза v0.7.0 — идемпотентность по course_modules.idnumber + фильтрация qbank
 
-- [ ] **Шаг 1:** `get_course_structure` — вернуть `idnumber`/`is_system` на модуль + фильтр системного `qbank`
+- [x] **Шаг 1:** `get_course_structure` — вернуть `idnumber`/`is_system` на модуль + фильтр системного `qbank`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (505 строк), `moodle-code/public/local/mcp/tests/external_test.php` (~4600 строк)
   - **Точка правки:** `get_course_structure::execute_parameters()` (стр. 62–66), `get_course_structure::module_structure()` (стр. 112–129), `get_course_structure::execute()` (стр. 136, цикл 209–223), `get_course_structure::build_module_structure()` (стр. 283–292)
@@ -18,7 +18,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/get_course_structure.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по этому файлу; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 2:** `populate_course` — параметр `idnumber` модуля + запись через `set_coursemodule_idnumber()`
+- [x] **Шаг 2:** `populate_course` — параметр `idnumber` модуля + запись через `set_coursemodule_idnumber()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1458 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (110 строк), `moodle-code/public/local/mcp/tests/external_test.php` (~4600 строк)
   - **Точка правки:** `populate_course::execute_parameters()` (модульная структура, стр. 53–94), `populate_course::process_module()` (ветки update 529–566 / create 567–589) + новый helper `apply_idnumber()`

@@ -62,6 +62,12 @@ class get_course_structure extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'The course id to read the structure from'),
+            'include_system' => new external_value(
+                PARAM_BOOL,
+                'Include system modules such as qbank',
+                VALUE_DEFAULT,
+                false
+            ),
         ]);
     }
     /**
@@ -125,19 +131,29 @@ class get_course_structure extends external_api {
                 PARAM_INT,
                 'Approximate number of characters in the module content (0 when unknown)'
             ),
+            'idnumber' => new external_value(
+                PARAM_TEXT,
+                'Course module idnumber (empty string if not set)'
+            ),
+            'is_system' => new external_value(
+                PARAM_BOOL,
+                'Whether the module is a system module (qbank)'
+            ),
         ]);
     }
     /**
      * Read the metadata, sections and modules of a course.
      *
      * @param int $courseid The course id to read the structure from.
+     * @param bool $includingsystem Whether system modules such as qbank are included.
      * @return array The result structure as defined by execute_returns().
      */
-    public static function execute(int $courseid): array {
+    public static function execute(int $courseid, bool $includingsystem = false): array {
         global $DB;
 
         $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => $courseid,
+            'include_system' => $includingsystem,
         ]);
         try {
             $course = get_course($params['courseid']);
@@ -216,7 +232,12 @@ class get_course_structure extends external_api {
                 if (!empty($cm->deletioninprogress) || !$cm->uservisible) {
                     continue;
                 }
-                $builtmodule = self::build_module_structure($cm);
+                // System modules (qbank) are hidden from the structure by default so the
+                // agent sees only the course's own learning content.
+                if ($cm->modname === 'qbank' && !$includingsystem) {
+                    continue;
+                }
+                $builtmodule = self::build_module_structure($cm, $includingsystem);
                 if ($builtmodule !== null) {
                     $modules[] = $builtmodule;
                 }
@@ -262,9 +283,10 @@ class get_course_structure extends external_api {
      * section listing entirely.
      *
      * @param cm_info $cm The module info object of a course modules record.
+     * @param bool $includingsystem Whether system modules (qbank) are included in the result.
      * @return array|null Structure for this module, or null when it should be skipped.
      */
-    protected static function build_module_structure(\cm_info $cm): ?array {
+    protected static function build_module_structure(\cm_info $cm, bool $includingsystem = false): ?array {
         if (!$cm->uservisible) {
             return null;
         }
@@ -280,6 +302,10 @@ class get_course_structure extends external_api {
             return null;
         }
         [$supported, $estimate] = self::evaluate_module_content_support($cm);
+        global $DB;
+        // Idnumber is not part of the cached cm_info payload, so read it from the
+        // course_modules record (DML API, cross-DB safe).
+        $idnumber = (string) $DB->get_field('course_modules', 'idnumber', ['id' => $cm->id], IGNORE_MISSING);
         return [
             'cmid' => (int) $cm->id,
             'modname' => (string) $cm->modname,
@@ -289,6 +315,8 @@ class get_course_structure extends external_api {
             'url' => self::get_module_external_url($cm),
             'supported' => $supported,
             'char_count_estimate' => $estimate,
+            'idnumber' => $idnumber,
+            'is_system' => $cm->modname === 'qbank' && $includingsystem,
         ];
     }
     /**

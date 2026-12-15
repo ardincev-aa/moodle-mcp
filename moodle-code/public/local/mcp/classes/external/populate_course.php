@@ -91,6 +91,7 @@ class populate_course extends external_api {
                 VALUE_DEFAULT,
                 ''
             ),
+            'idnumber' => new external_value(PARAM_RAW_TRIMMED, 'Optional course module idnumber', VALUE_DEFAULT, ''),
         ], 'Activity module definition');
 
         $sectionstructure = new external_single_structure([
@@ -555,6 +556,7 @@ class populate_course extends external_api {
                 }
                 if (is_array($updated) && !empty($updated['cmid'])) {
                     $modulesupdated++;
+                    self::apply_idnumber((int) $updated['cmid'], $module, $warnings);
                     // The preserved cmid is reported by update_module() itself.
                     $orderedcmids[] = (int) $updated['cmid'];
                     $modulereport[] = ['modname' => $modname, 'name' => $modulename,
@@ -581,6 +583,7 @@ class populate_course extends external_api {
                 }
                 if (is_array($created) && !empty($created['cmid'])) {
                     $modulescreated++;
+                    self::apply_idnumber((int) $created['cmid'], $module, $warnings);
                     // create_module() reports the course module id of the new activity.
                     $orderedcmids[] = (int) $created['cmid'];
                     $modulereport[] = ['modname' => $modname, 'name' => $modulename,
@@ -615,6 +618,31 @@ class populate_course extends external_api {
         }
 
         return null;
+    }
+
+    /**
+     * Apply the optional course module idnumber from the schema definition.
+     *
+     * An empty idnumber is ignored so a repeated population run never wipes an existing value.
+     * The core storage column is char(100), so an over-long value is reported as a warning and
+     * skipped instead of failing the whole module handling.
+     *
+     * @param int $cmid Course module id to tag.
+     * @param array $module Schema definition of the module.
+     * @param array &$warnings Warning list, appended when the idnumber is too long.
+     */
+    protected static function apply_idnumber(int $cmid, array $module, array &$warnings): void {
+        $idnumber = trim((string) ($module['idnumber'] ?? ''));
+        if ($idnumber === '') {
+            // Never overwrite an existing idnumber with an empty value.
+            return;
+        }
+        if (\core_text::strlen($idnumber) > 100) {
+            $warnings[] = ['warningcode' => 'populateidnumbertoolong', 'item' => (string) ($module['name'] ?? ''),
+                'message' => get_string('populateerror_idnumbertoolong', 'local_mcp')];
+            return;
+        }
+        set_coursemodule_idnumber($cmid, $idnumber);
     }
 
     /**

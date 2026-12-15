@@ -514,6 +514,59 @@ XML;
     }
 
     /**
+     * Test get_course_structure hides system qbank modules by default and exposes
+     * them with is_system=true when include_system is requested.
+     */
+    public function test_get_course_structure_hides_qbank_by_default(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // Create the system module explicitly: PHPUnit courses have newsitems=0, so
+        // section 0 has no auto-created modules.
+        $qbankcm = $this->getDataGenerator()->create_module(
+            'qbank',
+            ['course' => $courseid, 'section' => 0, 'idnumber' => 'QBANK-1']
+        );
+        $qbankcmid = (int) $qbankcm->cmid;
+
+        // Default call: the qbank module must be filtered out of the structure.
+        $res = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid)
+        );
+        $this->assertTrue($res['success']);
+        $this->assertNull(
+            $this->find_structured_module($res, $qbankcmid),
+            'The qbank module must be hidden from the structure by default.'
+        );
+
+        // Explicit include_system: the module appears with is_system=true and its idnumber.
+        $res2 = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid, true)
+        );
+        $this->assertTrue($res2['success']);
+        $found = $this->find_structured_module($res2, $qbankcmid);
+        $this->assertNotNull($found, 'The qbank module must appear when include_system is set.');
+        $this->assertSame('qbank', $found['modname']);
+        $this->assertTrue($found['is_system']);
+        $this->assertSame('QBANK-1', $found['idnumber']);
+
+        // A regular module reports is_system=false and its own idnumber.
+        $page = $this->create_page_module($course);
+        $res3 = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid, true)
+        );
+        $foundpage = $this->find_structured_module($res3, (int) $page->cmid);
+        $this->assertNotNull($foundpage, 'The page module must appear in the structure.');
+        $this->assertFalse($foundpage['is_system']);
+    }
+
+    /**
      * Test get_course_structure hides modules that are not uservisible for a student.
      */
     public function test_get_course_structure_hides_unavailable(): void {
@@ -4748,6 +4801,65 @@ XML;
             mb_strlen('https://docs.example.com/guide'),
             (int) $module['char_count_estimate'],
             'The estimate must equal the external URL length.'
+        );
+    }
+
+    /**
+     * Test that an explicit module idnumber is persisted and never wiped by a later run.
+     */
+    public function test_populate_course_idnumber_persisted(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'page',
+                'name' => 'Tagged Page',
+                'content' => '<p>Body</p>',
+                'idnumber' => 'Q1',
+                'visible' => 1,
+            ]],
+        ]];
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, $result['modulescreated']);
+        $cmid = (int) $result['modules'][0]['cmid'];
+        $this->assertSame(
+            'Q1',
+            $DB->get_field('course_modules', 'idnumber', ['id' => $cmid]),
+            'The module idnumber must be stored on the course module.'
+        );
+
+        // A repeated run without the idnumber must keep the stored value.
+        $norun = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'page',
+                'name' => 'Tagged Page',
+                'content' => '<p>Body</p>',
+                'visible' => 1,
+            ]],
+        ]];
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $norun)
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid']);
+        $this->assertSame(
+            'Q1',
+            $DB->get_field('course_modules', 'idnumber', ['id' => $cmid]),
+            'An empty idnumber must not overwrite the stored value.'
         );
     }
 }
