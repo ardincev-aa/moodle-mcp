@@ -33,6 +33,60 @@ NAME_PREVIEW_CHARS = 80
 
 _TAG_PATTERN = re.compile(r"<[^>]+>")
 
+# Разрешённые HTML-теги в текстах вопросов (формат html Moodle XML).
+ALLOWED_HTML_TAGS: frozenset[str] = frozenset(
+    {"b", "strong", "i", "em", "u", "code", "pre", "br", "p", "ul", "ol", "li", "sub", "sup"}
+)
+
+# Валидные HTML/XML-сущности: ``&`` внутри них не экранируется повторно.
+_VALID_ENTITY_PATTERN = re.compile(r"&(?:amp|lt|gt|quot|apos|#\d+|#[xX][0-9a-fA-F]+);")
+
+_ANGLE_BRACKET_PATTERN = re.compile(r"<[^>]*>")
+_ALLOWED_OPENING_TAG_PATTERN = re.compile(r"<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>")
+_ALLOWED_CLOSING_TAG_PATTERN = re.compile(r"</([a-zA-Z][a-zA-Z0-9]*)\s*>")
+
+
+def _is_allowed_tag(raw: str) -> bool:
+    """True, если ``raw`` — открывающий/закрывающий тег из ``ALLOWED_HTML_TAGS``."""
+    for pattern in (_ALLOWED_OPENING_TAG_PATTERN, _ALLOWED_CLOSING_TAG_PATTERN):
+        match = pattern.fullmatch(raw)
+        if match and match.group(1).lower() in ALLOWED_HTML_TAGS:
+            return True
+    return False
+
+
+def sanitize_html(text: str) -> str:
+    """Экранирует «голые» ``&`` и теги вне ``ALLOWED_HTML_TAGS``.
+
+    Открывающий/закрывающий тег из ``ALLOWED_HTML_TAGS`` остаётся реальным
+    тегом; любой другой ``<...>`` (включая плейсхолдеры вида ``<порт>``)
+    заменяется на ``&lt;...&gt;``. Голый ``&`` (не входящий в валидную
+    сущность) заменяется на ``&amp;``.
+
+    Args:
+        text: исходный текст вопроса/варианта/feedback.
+
+    Returns:
+        Текст, безопасный для вставки в CDATA Moodle XML.
+    """
+    entities: list[str] = []
+
+    def _protect(match: re.Match[str]) -> str:
+        entities.append(match.group(0))
+        return f"\x00{len(entities) - 1}\x00"
+
+    result = _VALID_ENTITY_PATTERN.sub(_protect, text)
+    result = result.replace("&", "&amp;")
+    result = re.sub(r"\x00(\d+)\x00", lambda m: entities[int(m.group(1))], result)
+
+    def _escape(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        if _is_allowed_tag(raw):
+            return raw
+        return raw.replace("<", "&lt;").replace(">", "&gt;")
+
+    return _ANGLE_BRACKET_PATTERN.sub(_escape, result)
+
 
 class QuizBuildError(ValueError):
     """Ошибка сборки XML по переданной агентом структуре вопросов."""
@@ -123,14 +177,14 @@ def _render_answers(spec: QuizQuestionSpec) -> list[str]:
         "    <answernumbering>abc</answernumbering>",
     ]
     for answer in spec.answers:
-        text = answer.text.strip()
+        text = sanitize_html(answer.text.strip())
         if not text:
             raise QuizBuildError("текст варианта ответа не может быть пустым")
         fraction = "100" if answer.correct else "0"
         default_feedback = (
             CORRECT_FEEDBACK_DEFAULT if answer.correct else INCORRECT_FEEDBACK_DEFAULT
         )
-        feedback = answer.feedback.strip() or default_feedback
+        feedback = sanitize_html(answer.feedback.strip()) or default_feedback
         lines.extend(
             [
                 f'    <answer fraction="{fraction}" format="html">',
@@ -151,8 +205,8 @@ def _render_truefalse_answers(spec: QuizQuestionSpec) -> list[str]:
 
     correct_text = "true" if spec.truefalse_answer else "false"
     wrong_text = "false" if spec.truefalse_answer else "true"
-    correct_feedback = spec.correct_feedback.strip() or CORRECT_FEEDBACK_DEFAULT
-    wrong_feedback = spec.incorrect_feedback.strip() or INCORRECT_FEEDBACK_DEFAULT
+    correct_feedback = sanitize_html(spec.correct_feedback.strip()) or CORRECT_FEEDBACK_DEFAULT
+    wrong_feedback = sanitize_html(spec.incorrect_feedback.strip()) or INCORRECT_FEEDBACK_DEFAULT
 
     return [
         '    <answer fraction="100" format="html">',
@@ -168,7 +222,7 @@ def _render_truefalse_answers(spec: QuizQuestionSpec) -> list[str]:
 
 def _render_question(spec: QuizQuestionSpec) -> list[str]:
     """Собирает один элемент ``<question>`` по структуре агента."""
-    questiontext = spec.questiontext.strip()
+    questiontext = sanitize_html(spec.questiontext.strip())
     if not questiontext:
         raise QuizBuildError("questiontext не может быть пустым")
     name = spec.name.strip() or _question_name(questiontext)

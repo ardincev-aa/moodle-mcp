@@ -17,6 +17,8 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
 
+from moodle_mcp.quiz_builder import ALLOWED_HTML_TAGS
+
 QUIZ_ROOT_TAG = "quiz"
 
 # В Moodle XML узел <question type="category"> — служебный маркер размещения в банке
@@ -44,6 +46,10 @@ _CYRILLIC_PATTERN = re.compile(r"[\u0400-\u04ff]")
 _LATIN_PATTERN = re.compile(r"[A-Za-z]")
 _TOKEN_PATTERN = re.compile(r"[^\W\d_]+", re.UNICODE)
 _HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
+
+# Имя тега из «сырого» ``<...>`` в тексте вопроса (для предупреждения о неэкранированных
+# скобках). Имя может быть кириллическим плейсхолдером вроде ``<порт>`` — берём любую букву.
+_RAW_TAG_NAME_PATTERN = re.compile(r"<\s*/?\s*([^\W\d_][\w-]*)")
 
 # Признаки инвертированного feedback: подпись противоречит выбранному варианту.
 _NEGATIVE_FEEDBACK = re.compile(
@@ -121,6 +127,9 @@ def validate_quiz_xml(xmlcontent: str) -> QuizInfo:
                 "определить тип вопроса."
             )
         types[qtype] += 1
+        # Некритично: неэкранированные угловые скобки вне разрешённых HTML-тегов
+        # (Moodle вырежет их при импорте; санитайзер Шага 1 такого не допускает).
+        _check_unescaped_tags(question, warnings)
         # Языковая проверка: в одном тексте не должно быть CJK вместе с
         # кириллицей/латиницей (дефект «иероглифы в русском вопросе»).
         _check_text_scripts(question, warnings)
@@ -223,6 +232,52 @@ def _check_truefalse_feedback(question: ET.Element, warnings: list[str]) -> None
                 f"'true'/'false' (найдено '{answer_text}'), иначе Moodle угадывает "
                 "правильный ответ по порядку, а не по fraction"
             )
+
+
+def _local_tag_name(element: ET.Element) -> str:
+    """Локальное имя тега элемента в нижнем регистре (без пространства имён)."""
+    tag = element.tag if isinstance(element.tag, str) else ""
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _check_unescaped_tags(question: ET.Element, warnings: list[str]) -> None:
+    """Предупреждает о неэкранированных ``<...>`` вне разрешённых HTML-тегов.
+
+    Обходит ``<text>``-узлы вопроса **вне** ``<name>`` (в названиях угловые скобки
+    легитимны и не проверяются): и «сырые» ``<...>`` в тексте, и дочерние
+    XML-элементы. Если имя тега отсутствует в ``ALLOWED_HTML_TAGS`` — добавляет
+    некритичное предупреждение: Moodle вырежет такие скобки при импорте, документ
+    импортировать можно.
+
+    Args:
+        question: элемент ``<question>``;
+        warnings: накопитель некритичных замечаний.
+    """
+    label = _question_label(question)
+    seen: set[str] = set()
+
+    def _warn(tag: str) -> None:
+        if not tag or tag in ALLOWED_HTML_TAGS or tag in seen:
+            return
+        seen.add(tag)
+        warnings.append(
+            f"вопрос '{label}': обнаружены неэкранированные угловые скобки "
+            f"'<{tag}>' (будут вырезаны Moodle при импорте)"
+        )
+
+    # Обход стеком: stdlib ElementTree не имеет ``iterancestors()`` (это API lxml).
+    stack: list[tuple[ET.Element, bool]] = [(question, False)]
+    while stack:
+        element, in_name = stack.pop()
+        tag = _local_tag_name(element)
+        inside_name = in_name or tag == "name"
+        if tag == "text" and not inside_name:
+            for match in _RAW_TAG_NAME_PATTERN.finditer("".join(element.itertext())):
+                _warn(match.group(1).lower())
+            for child in element:
+                _warn(_local_tag_name(child))
+        for child in element:
+            stack.append((child, inside_name))
 
 
 def _check_text_scripts(question: ET.Element, warnings: list[str]) -> None:

@@ -105,6 +105,47 @@ def test_validate_broken_syntax() -> None:
     assert "ParseError" in result["error"]
 
 
+UNESCAPED_TAG_XML = (
+    '<quiz>'
+    '  <question type="multichoice">'
+    '    <name><text>Вопрос с плейсхолдером</text></name>'
+    '    <questiontext format="html">'
+    '<text><![CDATA[Введите значение в поле <порт>.]]></text></questiontext>'
+    '    <defaultgrade>1.0000000</defaultgrade><single>true</single>'
+    '    <answer fraction="0" format="html"><text><![CDATA[80]]></text></answer>'
+    '    <answer fraction="100" format="html"><text><![CDATA[8080]]></text></answer>'
+    '  </question>'
+    '</quiz>'
+)
+
+ALLOWED_TAG_XML = (
+    '<quiz>'
+    '  <question type="multichoice">'
+    '    <name><text>Вопрос с разметкой</text></name>'
+    '    <questiontext format="html">'
+    '<text><![CDATA[<b>Жирный</b> текст.]]></text></questiontext>'
+    '    <defaultgrade>1.0000000</defaultgrade><single>true</single>'
+    '    <answer fraction="0" format="html"><text><![CDATA[80]]></text></answer>'
+    '    <answer fraction="100" format="html"><text><![CDATA[8080]]></text></answer>'
+    '  </question>'
+    '</quiz>'
+)
+
+
+def test_validate_warns_on_unescaped_angle_brackets() -> None:
+    result = tool_validate_quiz_xml(UNESCAPED_TAG_XML)
+    assert result["valid"] is True
+    assert result["question_count"] == 1
+    warnings = result.get("warnings") or []
+    assert any("<порт>" in warning for warning in warnings)
+
+
+def test_validate_no_warning_for_allowed_html_tags() -> None:
+    result = tool_validate_quiz_xml(ALLOWED_TAG_XML)
+    assert result["valid"] is True
+    assert not result.get("warnings")
+
+
 CATEGORY_XML = (
     '<quiz>'
     '  <category name="Категория A" path="/Категория A"></category>'
@@ -351,6 +392,49 @@ def test_generate_validator_blocks_cjk_text() -> None:
     assert "не прошёл валидацию" in result["error"]
 
 
+def test_generate_sanitizes_unescaped_angle_brackets() -> None:
+    """Плейсхолдеры <порт>/<ВАШ_ТОКЕН>/<unknown> экранируются, <b> сохраняется."""
+    result = _generate_quiz_xml_impl(
+        [
+            {
+                "questiontext": "Укажите <порт>, <ВАШ_ТОКЕН> и <unknown>.",
+                "answers": [
+                    {"text": "<b>жирный</b> вариант", "correct": True},
+                    {"text": "<script>alert(1)</script>"},
+                ],
+            }
+        ]
+    )
+    assert result["success"] is True
+    xml = result["xmlcontent"]
+    assert "&lt;порт&gt;" in xml
+    assert "&lt;ВАШ_ТОКЕН&gt;" in xml
+    assert "&lt;unknown&gt;" in xml
+    assert "<b>жирный</b>" in xml
+    assert "&lt;script&gt;" in xml
+    assert "<script>" not in xml
+    assert tool_validate_quiz_xml(xml)["valid"] is True
+
+
+def test_generate_sanitize_keeps_valid_entities_and_name() -> None:
+    """Голый & экранируется, валидные entity не задваиваются; name не санитизируется."""
+    result = _generate_quiz_xml_impl(
+        [
+            {
+                "name": "<b>Заголовок</b>",
+                "questiontext": "A & B и &amp; C.",
+                "type": "truefalse",
+                "truefalse_answer": True,
+                "correct_feedback": "Верно &amp; точка.",
+            }
+        ]
+    )
+    assert result["success"] is True
+    xml = result["xmlcontent"]
+    assert "<b>Заголовок</b>" in xml
+    assert "A &amp; B и &amp; C." in xml
+    assert "Верно &amp; точка." in xml
+    assert tool_validate_quiz_xml(xml)["valid"] is True
 def test_generate_tool_schema_uses_structured_questions() -> None:
     """Схема тула отражает контракт: список вопросов вместо темы для LLM."""
     result = asyncio.run(mcp.list_tools())

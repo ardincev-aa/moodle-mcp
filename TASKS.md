@@ -1,6 +1,6 @@
 # Текущий план: Этап 1 v0.6.0 — экранирование угловых скобок + защита от усечения теста
 
-- [ ] **Шаг 1:** Санитайзер угловых скобок/`&` в `generate_quiz_xml`
+- [x] **Шаг 1:** Санитайзер угловых скобок/`&` в `generate_quiz_xml`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/quiz_builder.py` (215 строк), `mcp-server/tests/test_moodle_mcp.py` (2653 строк)
   - **Точка правки:** `quiz_builder.py` — новая `sanitize_html()` рядом с `_TAG_PATTERN` (:34) и `_cdata()` (:86); применение в `_render_answers()` (:110–142), `_render_truefalse_answers()` (:145–166), `_render_question()` (:169–188)
@@ -17,7 +17,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 2:** Предупреждение о неэкранированных `<...>` в `validate_quiz_xml`
+- [x] **Шаг 2:** Предупреждение о неэкранированных `<...>` в `validate_quiz_xml`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/quiz_xml.py` (262 строки), `mcp-server/tests/test_moodle_mcp.py` (2653 строк)
   - **Точка правки:** `quiz_xml.py` — `validate_quiz_xml()` (:79–131), новый хелпер `_check_unescaped_tags()`; константы :20–46
