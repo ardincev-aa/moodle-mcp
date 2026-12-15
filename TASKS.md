@@ -12,7 +12,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd .tools/moodle-rag && uv run python indexer.py` → OK (индекс пересобран, символов больше)
 
-- [ ] **Шаг 2:** #7 — `visible=0` применяется при создании новой секции
+- [x] **Шаг 2:** #7 — `visible=0` применяется при создании новой секции
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1427 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
   - **Точка правки:** `populate_course::resolve_and_prepare_section()` — якорь; строка 763 — подсказка

@@ -4421,6 +4421,41 @@ XML;
     }
 
     /**
+     * Test that populate_course applies visible=0 to a newly created section.
+     */
+    public function test_populate_course_section_visible_zero_applied(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // A course with only the general section: section 1 must be created new by populate_course.
+        $course = $this->getDataGenerator()->create_course(['numsections' => 0]);
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'visible' => 0,
+            'modules' => [],
+        ]];
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+
+        $this->assertTrue($result['success']);
+        $this->assertEmpty($result['warnings']);
+
+        $modinfo = get_fast_modinfo($courseid);
+        $sectioninfo = $modinfo->get_section_info(1);
+        $this->assertSame(0, (int) $sectioninfo->visible);
+
+        $sectionrecord = $DB->get_record('course_sections', ['course' => $courseid, 'section' => 1], '*', MUST_EXIST);
+        $this->assertSame(0, (int) $sectionrecord->visible);
+    }
+
+    /**
      * Test that populate_course skips a mod_url module without externalurl
      * and reports the populateurlrequired warning.
      */

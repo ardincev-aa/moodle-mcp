@@ -760,7 +760,7 @@ class populate_course extends external_api {
         ) {
             $sectiondata = (object) [
                 'summaryformat' => FORMAT_HTML,
-                'visible' => $issectionnew ? 1 : $visible,
+                'visible' => $visible,
             ];
             if ($name !== '') {
                 $sectiondata->name = $name;
