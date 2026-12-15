@@ -4,6 +4,15 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-15 → Этап 2 релиза v0.7.0 — идемпотентность по course_modules.idnumber + фильтрация qbank
+
+- **Шаг 1 (PHP):** `get_course_structure` — параметр `include_system` (по умолчанию системный `qbank` скрыт), поля `idnumber`/`is_system` на модуле; тест `test_get_course_structure_hides_qbank_by_default()`.
+- **Шаг 2 (PHP):** `populate_course` — параметр `idnumber` модуля, helper `apply_idnumber()` (лимит 100 символов → warning `populateidnumbertoolong`); тест `test_populate_course_idnumber_persisted()`.
+- **Шаг 3 (PHP, [CLOUD]):** `populate_course` — двухступенчатый матчинг по `idnumber` + перенос между секциями (`moveto_module`), `populateidnumberdup` при дубликатах; тесты `test_populate_course_idnumber_rename_preserves_cmid()`, `test_populate_course_idnumber_moves_across_sections()`.
+- **Шаг 4 (Python):** `course_schema.py` — `idnumber: str | None` во всех 6 моделях + проброс в `section_to_payload()`; pytest валидация длины и сериализация.
+- **Шаг 5 (Python):** `moodle_client.py` + `server.py` — `include_system` в `get_course_structure`/`list_course_materials`, `idnumber` в payload `populate_course`, `ModuleMeta.idnumber`/`is_system`; pytest.
+- **Гейты:** PHPUnit `local_mcp_testsuite` → `OK (91 tests, 684 assertions)`; `ruff check .` ок; `pytest` → 136 passed.
+
 ## 2026-12-15 → Этап 1 релиза v0.7.0 (#7, #6, #10, #35) — PHP-баги и техдолг
 
 - **Шаг 1 (Docs):** `.tools/moodle-rag/indexer.py` — `TARGET_PATHS` расширен (`mod/book/classes/event`, `mod/book/edit.php`, `mod/book/delete.php`), индекс пересобран (2265 чанков).
