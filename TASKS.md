@@ -36,7 +36,7 @@
   - **Зависимости:** шаг 1 (индекс), шаг 2 (тот же файл, править последовательно)
   - **Проверка:** `php -l` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 4:** #10 — `format_string` для `categoryname` в `find_courses`
+- [x] **Шаг 4:** #10 — `format_string` для `categoryname` в `find_courses`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_courses.php` (233 строки), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
   - **Точка правки:** `find_courses::execute()` — якорь; строки 196–198 — подсказка

@@ -2317,6 +2317,22 @@ XML;
         }
         $this->assertCount(1, $matching);
         $this->assertSame('FC First Category', $matching[0]['categoryname']);
+
+        // A category name containing HTML special characters must be escaped by format_string().
+        $htmlcategory = $generator->create_category(['name' => 'FC <b>Bold</b> & "Quote" Category']);
+        $generator->create_course([
+            'shortname' => 'FCHtmlCat',
+            'fullname' => 'Course In Html Category',
+            'category' => (int) $htmlcategory->id,
+        ]);
+        $htmlresult = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('', (int) $htmlcategory->id)
+        );
+        $this->assertTrue($htmlresult['success']);
+        $this->assertCount(1, $htmlresult['courses']);
+        $this->assertStringNotContainsString('<b>', $htmlresult['courses'][0]['categoryname']);
+        $this->assertStringContainsString('&amp;', $htmlresult['courses'][0]['categoryname']);
     }
 
     /**

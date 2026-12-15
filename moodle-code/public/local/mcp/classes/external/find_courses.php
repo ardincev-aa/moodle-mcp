@@ -194,7 +194,7 @@ class find_courses extends external_api {
                 'fullname' => format_string((string) $row->fullname, true),
                 'categoryid' => (int) $row->category,
                 'categoryname' => isset($categorynames[(int) $row->category])
-                    ? (string) $categorynames[(int) $row->category]
+                    ? format_string((string) $categorynames[(int) $row->category], true)
                     : '',
                 'visible' => (bool) $row->visible,
             ];
