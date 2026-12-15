@@ -432,6 +432,21 @@ XML;
     }
 
     /**
+     * Create a url module via the PHPUnit data generator.
+     *
+     * @param object $course The course record to add the url to.
+     * @param string $externalurl The external URL to store on the module.
+     * @return object Generated url instance with cmid set by the generator.
+     */
+    private function create_url_module(object $course, string $externalurl): object {
+        return $this->getDataGenerator()->create_module('url', [
+            'course' => $course->id,
+            'name' => 'U1',
+            'externalurl' => $externalurl,
+        ]);
+    }
+
+    /**
      * Find the single module entry by cmid inside a cleaned get_module_content result.
      *
      * @param array $result Cleaned content payload from execute().
@@ -857,6 +872,56 @@ XML;
         $this->assertNotNull($mod);
         $codes = array_column((array) ($mod['warnings'] ?? []), 'warningcode');
         $this->assertSame(['cmnotfound'], $codes);
+    }
+
+    /**
+     * Test get_module_content reads a url module: the external URL is returned
+     * verbatim with no per-module warnings (issue #42).
+     */
+    public function test_get_module_content_url(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $urlmod = $this->create_url_module($course, 'https://docs.example.com/guide');
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $urlmod->cmid])
+        );
+        $this->assertTrue($res['success']);
+
+        $mod = $this->find_content_module($res, (int) $urlmod->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('url', $mod['modname']);
+        $this->assertSame('https://docs.example.com/guide', $mod['content']);
+        $this->assertSame('text', $mod['format']);
+        $this->assertFalse($mod['truncated']);
+        $this->assertSame([], $mod['warnings'], 'A readable url module must not produce warnings.');
+    }
+
+    /**
+     * Test get_module_content reports the urlmissing warning for a url module
+     * whose external URL is empty.
+     */
+    public function test_get_module_content_url_empty_url_warns(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $urlmod = $this->create_url_module($course, '');
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $urlmod->cmid])
+        );
+        $this->assertTrue($res['success']);
+
+        $mod = $this->find_content_module($res, (int) $urlmod->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('', $mod['content']);
+        $codes = array_column((array) ($mod['warnings'] ?? []), 'warningcode');
+        $this->assertSame(['urlmissing'], $codes);
     }
 
     /**

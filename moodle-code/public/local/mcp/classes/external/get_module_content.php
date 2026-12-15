@@ -259,6 +259,25 @@ class get_module_content extends external_api {
                     [$content, $format] = self::read_quiz($cm);
                     break;
 
+                case 'url':
+                    // A url module has no body of its own: the only readable content is the
+                    // external link itself, so it is returned verbatim (issue #42). This
+                    // mirrors get_course_structure(), which already reports url modules as
+                    // supported with the URL length as the character estimate.
+                    $externalurl = self::read_external_url($cm);
+                    if ($externalurl === '') {
+                        // Missing url record or an empty externalurl: nothing to read.
+                        $warnings[] = self::warning(
+                            'urlmissing',
+                            (string) $cmid,
+                            get_string('contentwarning_urlmissing', 'local_mcp')
+                        );
+                    } else {
+                        $content = $externalurl;
+                        $format = 'text';
+                    }
+                    break;
+
                 default:
                     // Forum and everything else has no single text body to read.
                     $warnings[] = self::warning(
@@ -344,6 +363,38 @@ class get_module_content extends external_api {
             (string) ($extracted['format'] ?? 'text'),
             null,
         ];
+    }
+
+    /**
+     * Read the external URL of a url module from its own table record.
+     *
+     * The url table stores the link in the externalurl column; a missing record or an
+     * empty value both mean "nothing to read" and are reported as an empty string so
+     * the caller can raise a per-module warning instead of failing the whole batch.
+     *
+     * @param \core_course\cm_info $cm The course module record of a url activity.
+     * @return string The external URL, or '' when the record is missing or the URL is empty.
+     */
+    protected static function read_external_url(\core_course\cm_info $cm): string {
+        global $DB;
+
+        $urlrecord = $DB->get_record('url', ['id' => $cm->instance], 'externalurl', IGNORE_MISSING);
+        if ($urlrecord === false) {
+            return '';
+        }
+
+        $externalurl = trim((string) $urlrecord->externalurl);
+        if ($externalurl === '') {
+            return '';
+        }
+
+        // The url_add_instance() function normalizes an empty link to 'http://' via url_fix_submitted_url().
+        // so treat that placeholder as "no URL" to stay consistent with the structure phase.
+        if (in_array($externalurl, ['http://', 'https://'], true)) {
+            return '';
+        }
+
+        return $externalurl;
     }
 
     /**

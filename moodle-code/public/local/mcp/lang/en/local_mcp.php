@@ -50,6 +50,7 @@ $string['contentwarning_accessdenied'] = 'You do not have permission to read the
 $string['contentwarning_cmnotfound'] = 'Course module was not found in this course.';
 $string['contentwarning_cmhidden'] = 'Course module is hidden or otherwise not available and its content was skipped.';
 $string['contentwarning_unsupportedmod'] = 'This activity type has no readable text content supported by the MCP reader.';
+$string['contentwarning_urlmissing'] = 'The url activity has no external URL stored, so there is nothing to read.';
 
 // Resource extraction warning strings: codes returned by content_helper::extract_resource_text() and read_resource().
 $string['contentwarning_unsupportedfile'] = 'The resource file type is not supported for text extraction (supported: .txt, .md, .html, .docx, .pdf).';
