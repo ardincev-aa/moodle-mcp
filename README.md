@@ -4,18 +4,18 @@
 
 Проект связывает AI-агентов (VS Code Cline, DeepSeek Harness и др.) с Moodle 5.1: собирает Moodle XML из структурированных описаний вопросов, которые формирует сам агент (внешняя LLM сервером не вызывается), валидирует структуру и семантику, импортирует вопросы в выбранный курс через собственный REST-веб-сервис, а также читает материалы курса (конспекты) для подготовки вопросов на их основе.
 
-> **Текущий релиз: v0.5.0** — минорный релиз: поддержка модуля `url` (`mod_url`) в `populate_course`, структуре курса и чтении материалов (#42), per-module `visible` (0|1) для секций и модулей, транспорт `streamable-http`, удалённая передача файла ресурса (`file_content_base64`), декомпозиция `server.py` (`course_tools.py` + `_shared.py`) и канонизация пробелов в именах категорий (#41).
+> **Текущий релиз: v0.6.0** — минорный релиз: санитайзер плейсхолдеров и HTML в `generate_quiz_xml` + предупреждения о неэкранированных угловых скобках в `validate_quiz_xml`, защита от случайного усечения теста при `replace` (`allow_shrink`, исключение `quizshrinkblocked`, #43), единая нормализация пустых/плейсхолдерных `mod_url` (`http://`/`https://`), приоритет человекочитаемого `message` над именем класса `exception` в ошибках WS (#44) и флаг `LIBXML_NONET` при разборе XML в `import_xml.php`.
 
 ## Возможности
-- **Сборка Moodle XML (`generate_quiz_xml`):** детерминированная сборка документа `<quiz>` из структурированных вопросов, присланных агентом (`type`, `questiontext`, `answers`/`truefalse_answer`, `feedback`); `fraction` и подписи вариантов выставляет сервер, поэтому инверсия «верно/неверно» невозможна.
-- **Валидация XML (`validate_quiz_xml`):** проверка синтаксиса и структуры `<quiz>/<question>`, связки `fraction` ↔ `feedback` у `truefalse`, требования, что тексты ответов `truefalse` — строго `true`/`false` (иначе Moodle угадывает правильный ответ по порядку, а не по `fraction`), и отсутствия CJK-иероглифов в кириллических/латинских текстах до отправки в LMS.
+- **Сборка Moodle XML (`generate_quiz_xml`):** детерминированная сборка документа `<quiz>` из структурированных вопросов, присланных агентом (`type`, `questiontext`, `answers`/`truefalse_answer`, `feedback`); `fraction` и подписи вариантов выставляет сервер, поэтому инверсия «верно/неверно» невозможна. Встроенный санитайзер экранирует «голый» `&`, плейсхолдеры вида `<порт>` и любые теги вне безопасного подмножества HTML (оставляются только разрешённые теги вроде `<b>`, `<i>`, `<p>`, `<br>`).
+- **Валидация XML (`validate_quiz_xml`):** проверка синтаксиса и структуры `<quiz>/<question>`, связки `fraction` ↔ `feedback` у `truefalse`, требования, что тексты ответов `truefalse` — строго `true`/`false` (иначе Moodle угадывает правильный ответ по порядку, а не по `fraction`), отсутствия CJK-иероглифов в кириллических/латинских текстах до отправки в LMS, а также предупреждение о неэкранированных угловых скобках `<...>` вне разрешённых HTML-тегов (Moodle вырежет их при импорте).
 - **Прямой импорт в Moodle 5.1 (`import_quiz_xml`):** загрузка вопросов в банк вопросов курса (`mod_qbank` / `CONTEXT_MODULE`) с дедупликацией и автоматическим созданием категорий.
 - **Автосоздание теста (`create_quiz`):** создание элемента «Тест» (`mod_quiz`) на странице курса с привязкой переданных ID вопросов и пересчётом баллов.
-- **Создание и наполнение курса (`build_or_update_course`, v0.3.0):** один вызов превращает Markdown-схему `CourseSchema` в категорию + курс + секции + модули `label`/`page`/`book`/`quiz`; повторный запуск идемпотентно обновляет тот же курс (поиск по `shortname`), тексты конвертируются Markdown -> очищенный HTML.
+- **Создание и наполнение курса (`build_or_update_course`):** один вызов превращает Markdown-схему `CourseSchema` в категорию + курс + секции + модули `label`/`page`/`book`/`resource`/`url`/`quiz`; повторный запуск идемпотентно обновляет тот же курс (поиск по `shortname`), тексты конвертируются Markdown -> очищенный HTML. В режиме `replace` уменьшение числа вопросов существующего теста блокируется (`quizshrinkblocked`), если явно не передан `allow_shrink=true` (#43).
 - **Чтение структуры курса (`list_course_materials`):** дерево `sections[] -> modules[]` без контента — для выбора модулей по `char_count_estimate`; каждая секция и модуль несут `visible` (0/1; `0` — скрыто от студентов), модули `url` — поле `url` с внешней ссылкой.
-- **Чтение материалов курса (`get_course_materials`):** пакетное извлечение очищенного текста/Markdown модулей `page`, `book`, `label`, `resource` (файлы `.txt/.md/.html/.docx/.pdf`) с обрезкой под бюджет контекста LLM.
+- **Чтение материалов курса (`get_course_materials`):** пакетное извлечение очищенного текста/Markdown модулей `page`, `book`, `label`, `resource` (файлы `.txt/.md/.html/.docx/.pdf`), `quiz` (вопросы с вариантами и отметкой правильного) и `url` (только внешняя ссылка; плейсхолдер `http://`/`https://` трактуется как отсутствие ссылки) с обрезкой под бюджет контекста LLM.
 - **Поиск курсов (`find_courses`):** поиск курсов по подстроке `shortname`/`fullname` с фильтром по категории и лимитом выдачи (1..100); скрытые курсы отдаются только при наличии `moodle/course:viewhiddencourses`. Позволяет адресовать инструменты чтения и наполнения не только числовым `courseid`, но и `shortname`.
-- **Очистка пустых секций (`cleanup_empty_sections`, v0.4.0):** удаляет видимые секции курса без модулей (`dry_run=true` — только отчёт); секция 0 («Общее») и скрытые секции не трогаются. В `build_or_update_course` включается флагом схемы `remove_empty_sections=true` (число удалённых секций — в `sectionsdeleted`).
+- **Очистка пустых секций (`cleanup_empty_sections`, v0.4.0):** удаляет видимые секции курса без модулей и без текстового summary (`dry_run=true` — только отчёт); секция 0 («Общее») и скрытые секции не трогаются. В `build_or_update_course` включается флагом схемы `remove_empty_sections=true` (число удалённых секций — в `sectionsdeleted`).
 - **Загрузка ресурса-файла (`upload_course_resource`, v0.4.0):** загружает файл (≤ 15 МБ) в draft-зону пользователя (`local_mcp_upload_draft_file`) и создаёт/обновляет модуль `resource` в указанной секции (`display` 0..6 задаёт режим отображения). Источник — строго один: локальный путь `file_path` **или** удалённая передача `file_content_base64` + `filename` (декодирование в память, без временных файлов на сервере MCP); `filename` проверяется на Path Traversal, размер — на лимит 15 МБ до сетевых вызовов.
 
 ## Архитектура
@@ -26,7 +26,7 @@
 Подробное описание внутренних механизмов и схемы взаимодействия см. в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Требования
-- **Moodle:** 5.1+ (протестировано на `5.1.10`, PostgreSQL 17, Docker)
+- **Moodle:** 5.1+ (протестировано на `5.1.10`: dev — PostgreSQL 17, staging/prod — MySQL 8.4, Docker)
 - **Python:** 3.11+ и менеджер пакетов [uv](https://astral.sh)
 - **Зависимости Python MCP-сервера:** `mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3` (см. `mcp-server/pyproject.toml`).
 - **pdftotext (`poppler-utils`):** для чтения `.pdf`-материалов курса. Устанавливается автоматически через кастомный `Dockerfile` в `moodle-code/` (сервис `moodle` собирается из него, а не берётся готовый образ).
@@ -115,7 +115,7 @@ uv run moodle-mcp --transport streamable-http --host 0.0.0.0 --port 8000
 
 Чтение материалов двухэтапное: `list_course_materials(courseid)` возвращает дерево секций/модулей с оценкой объёма (`char_count_estimate`), после чего `get_course_materials(courseid, cmids=[...])` отдаёт очищенный текст выбранных модулей. По умолчанию суммарный лимит — 60000 символов (`max_chars`); при превышении текст обрезается с маркером `[TRUNCATED: ...]`, а пропущенные `cm_ids` возвращаются в `omitted_cmids`.
 
-## Создание и наполнение курса (`build_or_update_course`, v0.4.1)
+## Создание и наполнение курса (`build_or_update_course`, v0.6.0)
 
 Инструмент `build_or_update_course` за один вызов проходит цепочку
 `find_or_create_category` -> `ensure_course` -> (импорт inline-XML вопросов quiz-модулей) -> `populate_course`,
@@ -151,13 +151,33 @@ uv run moodle-mcp --transport streamable-http --host 0.0.0.0 --port 8000
 ```
 
 Правила схемы:
-- **Markdown -> HTML:** все тексты (`summary`, `intro`, `content`, главы книги) задаются в Markdown и конвертируются в очищенный HTML (`markdown` с расширениями `extra`/`sane_lists` + `nh3.clean()` по whitelist тегов и атрибутов) до отправки в Moodle.
+- **Markdown -> HTML:** все тексты (`summary`, `intro`, `content`, главы книги) задаются в Markdown и конвертируются в очищенный HTML (`markdown` с расширениями `extra`/`sane_lists` + `nh3.clean()` по whitelist тегов `p`, `br`, `strong`, `em`, `b`, `i`, `ul/ol/li`, `h1`–`h6`, `a`, `code`, `pre`, `blockquote`, `table`, `thead`, `tbody`, `tr`, `th`, `td`, `hr` и атрибутов `a[href,title]`) до отправки в Moodle.
 - **Типы модулей:** `label` (`content`), `page` (`name`, `intro`, `content`), `book` (`name`, `intro`, `chapters[]`), `resource` (`name`, `file_path` — локальный файл ≤ 15 МБ грузится в draft-зону, `display` 0..6 — режим отображения), `url` (`name`, `externalurl` — http/https, `display` 0..6), `quiz` (`name`, `intro`, `maxgrade`). Каждая секция и модуль несут `visible` (0/1, дефолт 1).
 - **Источник вопросов quiz:** ровно один из `question_ids` (id из банка вопросов курса) **или** `xmlcontent` (inline Moodle XML, проверяется локально до сетевых вызовов); при одновременной передаче обоих — ошибка валидации, при отсутствии обоих — предупреждение `quizwithoutquestions`. Inline-XML импортируется в подкатегорию `"<fullname>/Quiz N"`.
 - **Секции:** `sectionnum = -1` — секция ищется по точному имени `name` и добавляется в конец курса, если не найдена.
 - **Очистка пустых секций:** флаг схемы `remove_empty_sections=true` удаляет после наполнения видимые секции без модулей (секция 0 и скрытые не трогаются); число удалённых возвращается в `sectionsdeleted`.
 - **Идемпотентность:** курс ищется по `shortname` и обновляется, а не дублируется; категория ищется по имени. `mode="replace"` (по умолчанию) обновляет модули целевых секций на месте с сохранением `cmid` и удаляет только отсутствующие в схеме, `mode="append"` только добавляет новые. `visible_on_create` (0/1) задаёт видимость только при создании курса.
+- **Защита от усечения теста (#43):** в `mode="replace"` обновление quiz-модуля меньшим числом вопросов, чем сейчас в тесте, отклоняется ошибкой `quizshrinkblocked` (в тексте — старое/новое число вопросов и подсказка `allow_shrink`); передайте `allow_shrink=true`, чтобы разрешить осознанное сокращение. В `mode="append"` существующий тест не усекается.
 - **Ответ:** `courseid`, `categoryid`, `created`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]` (по каждому модулю: `modname`, `name`, `action`, `cmid`), `warnings[]`.
+
+## Тестирование
+
+Плагин покрыт PHPUnit-сьютом `local_mcp_testsuite`, Python MCP-сервер — `pytest` (без реальной сети: `httpx.MockTransport`). Перед продом обязателен прогон PHPUnit на **MySQL 8.4** (staging), т.к. dev работает на PostgreSQL 17 (`mysql`-специфика: регистронезависимая коллация, `ONLY_FULL_GROUP_BY`, `PAD SPACE`).
+
+```bash
+# Python: линтер и тесты
+cd mcp-server && uv run ruff check . && uv run pytest
+
+# PHPUnit на PostgreSQL 17 (dev)
+docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
+
+# PHPUnit на MySQL 8.4 (staging; требует phpunit_* в staging/config.php)
+docker compose -f docker-compose.staging.yml up -d --wait db-staging moodle-staging
+docker compose -f docker-compose.staging.yml exec -T -w /var/www/moodle moodle-staging \
+  php public/admin/tool/phpunit/cli/init.php
+docker compose -f docker-compose.staging.yml exec -T -w /var/www/moodle moodle-staging \
+  vendor/bin/phpunit --testsuite local_mcp_testsuite
+```
 
 ## Лицензия
 MIT
