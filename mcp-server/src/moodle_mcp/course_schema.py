@@ -29,6 +29,11 @@ def markdown_to_html(md: str) -> str:
     return nh3.clean(html, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRS)
 
 
+def sanitize_html_fragment(text: str) -> str:
+    """Очищает HTML-фрагмент по whitelist тегов/атрибутов (без Markdown-парсинга)."""
+    return nh3.clean(text, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRS)
+
+
 class BookChapterSchema(BaseModel):
     """Глава книги (book chapter)."""
 
@@ -63,7 +68,7 @@ class BookModule(BaseModel):
     type: Literal["book"]
     name: str
     intro: str = ""
-    chapters: list[BookChapterSchema] = []
+    chapters: list[BookChapterSchema] = Field(default_factory=list)
     visible: int = Field(1, ge=0, le=1)
     idnumber: str | None = Field(default=None, max_length=100)
 
@@ -112,7 +117,7 @@ class QuizModule(BaseModel):
     type: Literal["quiz"]
     name: str
     intro: str = ""
-    question_ids: list[int] = []
+    question_ids: list[int] = Field(default_factory=list)
     xmlcontent: str = ""
     maxgrade: float = Field(10.0, gt=0)
     visible: int = Field(1, ge=0, le=1)
@@ -145,7 +150,7 @@ class CourseSectionSchema(BaseModel):
     name: str = ""
     summary: str = ""
     visible: int = Field(1, ge=0, le=1)
-    modules: list[CourseModule] = []
+    modules: list[CourseModule] = Field(default_factory=list)
 
 
 class CourseSchema(BaseModel):
@@ -154,7 +159,7 @@ class CourseSchema(BaseModel):
     shortname: str = Field(min_length=1)
     fullname: str = Field(min_length=1)
     summary: str = ""
-    sections: list[CourseSectionSchema] = []
+    sections: list[CourseSectionSchema] = Field(default_factory=list)
     remove_empty_sections: bool = False
 
     @field_validator("shortname", "fullname")

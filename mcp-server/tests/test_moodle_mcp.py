@@ -18,7 +18,10 @@ from pydantic import ValidationError
 
 from moodle_mcp.course_schema import (
     BookChapterSchema,
+    BookModule,
     CourseSchema,
+    CourseSectionSchema,
+    LabelModule,
     QuizModule,
     ResourceModule,
     UrlModule,
@@ -30,10 +33,19 @@ from moodle_mcp.moodle_client import (
     MoodleApiError,
     MoodleClient,
     MoodleConfigError,
+    MoodleHTTPError,
     Settings,
     normalize_ws_bool,
 )
-from moodle_mcp.quiz_builder import MAX_QUESTIONS_PER_REQUEST, QuizQuestionSpec
+from moodle_mcp.quiz_builder import (
+    MAX_QUESTIONS_PER_REQUEST,
+    QuizBuildError,
+    QuizQuestionSpec,
+    ShortAnswerSpec,
+    build_quiz_xml,
+)
+from moodle_mcp.quiz_xml import QuizXmlError
+from moodle_mcp.quiz_xml import validate_quiz_xml as validate_xml
 from moodle_mcp.server import (
     _build_or_update_course_impl,
     _create_quiz_impl,
@@ -3012,4 +3024,241 @@ def test_populate_course_serializes_idnumber() -> None:
 
     assert captured["sections[0][modules][0][idnumber]"] == "Q1"
     assert captured["sections[0][modules][1][idnumber]"] == ""
+
+
+# === shortanswer (шаг 1: quiz_builder) ========================================
+
+def test_generate_shortanswer_from_agent_spec() -> None:
+    """shortanswer: строка в answers становится вариантом с fraction=100."""
+    result = _generate_quiz_xml_impl(
+        [{"type": "shortanswer", "questiontext": "Сколько секунд в минуте?", "answers": ["60"]}]
+    )
+    assert result["success"] is True
+    assert result["types"] == {"shortanswer": 1}
+    xml = result["xmlcontent"]
+    assert "<usecase>0</usecase>" in xml
+    assert 'fraction="100"' in xml
+    assert "<![CDATA[60]]>" in xml
+    assert tool_validate_quiz_xml(xml)["valid"] is True
+
+
+def test_generate_shortanswer_usecase_and_fraction() -> None:
+    """usecase=True даёт <usecase>1</usecase>; доли и feedback переносятся в XML."""
+    result = _generate_quiz_xml_impl(
+        [
+            QuizQuestionSpec(
+                type="shortanswer",
+                usecase=True,
+                questiontext="Столица Франции?",
+                answers=[
+                    ShortAnswerSpec(text="Paris", fraction=100, feedback="<p>Верно.</p>"),
+                    ShortAnswerSpec(text="Lyon", fraction=0),
+                ],
+            )
+        ]
+    )
+    assert result["success"] is True
+    xml = result["xmlcontent"]
+    assert "<usecase>1</usecase>" in xml
+    assert '<answer fraction="100" format="html">' in xml
+    assert '<answer fraction="0" format="html">' in xml
+    assert "<![CDATA[<p>Верно.</p>]]>" in xml
+    assert tool_validate_quiz_xml(xml)["valid"] is True
+
+
+def test_generate_shortanswer_requires_100_fraction() -> None:
+    """Без варианта с fraction=100 сборка падает с QuizBuildError."""
+    with pytest.raises(QuizBuildError, match="fraction=100"):
+        build_quiz_xml([
+            {
+                "type": "shortanswer",
+                "questiontext": "Вопрос",
+                "answers": [{"text": "ответ", "fraction": 50}],
+            }
+        ])
+
+
+def test_generate_shortanswer_wildcard_and_hyphens() -> None:
+    """Wildcard и дефисы в ответах сохраняются дословно: sanitize_html их не искажает."""
+    result = _generate_quiz_xml_impl(
+        [
+            {
+                "type": "shortanswer",
+                "questiontext": "Назовите команду и профиль",
+                "answers": ["uv run pytest*", "e2e-staging"],
+            }
+        ]
+    )
+    assert result["success"] is True
+    xml = result["xmlcontent"]
+    assert "<![CDATA[uv run pytest*]]>" in xml
+    assert "<![CDATA[e2e-staging]]>" in xml
+    assert tool_validate_quiz_xml(xml)["valid"] is True
+
+
+# === shortanswer (шаг 2: quiz_xml) ============================================
+
+SHORTANSWER_XML = (
+    '<quiz>'
+    '  <question type="shortanswer">'
+    '    <name><text>Короткий ответ</text></name>'
+    '    <questiontext format="html">'
+    '<text><![CDATA[Сколько секунд в минуте?]]></text></questiontext>'
+    '    <defaultgrade>1.0000000</defaultgrade>'
+    '    <usecase>0</usecase>'
+    '    <answer fraction="100" format="html"><text><![CDATA[60]]></text></answer>'
+    '    <answer fraction="0" format="html"><text><![CDATA[30]]></text></answer>'
+    '  </question>'
+    '</quiz>'
+)
+
+
+def test_validate_shortanswer_ok() -> None:
+    """Корректный shortanswer: <usecase> 0/1 и вариант с fraction=100."""
+    info = validate_xml(SHORTANSWER_XML)
+    assert info.question_count == 1
+    assert info.types == {"shortanswer": 1}
+
+
+def test_validate_shortanswer_missing_usecase() -> None:
+    """Отсутствующий <usecase> — ошибка валидации."""
+    broken = SHORTANSWER_XML.replace("<usecase>0</usecase>", "")
+    with pytest.raises(QuizXmlError, match="usecase"):
+        validate_xml(broken)
+
+
+def test_validate_shortanswer_no_100_fraction_answer() -> None:
+    """Нет варианта с fraction=100 и непустым <text> — ошибка валидации."""
+    broken = SHORTANSWER_XML.replace(
+        '<answer fraction="100" format="html">', '<answer fraction="50" format="html">'
+    )
+    with pytest.raises(QuizXmlError, match='fraction="100"'):
+        validate_xml(broken)
+
+
+# === create_quiz: санитизация intro (шаг 3) ===================================
+
+def test_create_quiz_sanitizes_intro() -> None:
+    """intro очищается по whitelist: <script> и on*-атрибуты вырезаются до отправки."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(200, json={
+            "success": True,
+            "quizid": 5,
+            "cmid": 9,
+            "url": "http://moodle.test/mod/quiz/view.php?id=9",
+            "addedcount": 0,
+        })
+
+    result = _create_quiz_impl(
+        make_settings(), 2, "Тест",
+        intro='<p>ok</p><script>alert(1)</script><a onclick="x">z</a>',
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    # nh3 вырезает <script> с содержимым и on*-атрибуты, добавляя rel="noopener noreferrer".
+    assert captured["intro"] == '<p>ok</p><a rel="noopener noreferrer">z</a>'
+    assert "script" not in captured["intro"]
+    assert "onclick" not in captured["intro"]
+
+
+# === Issue #9: immutable defaults и негативные pytest (шаг 4) =================
+
+def test_schema_list_defaults_are_not_shared() -> None:
+    """default_factory=list: дефолтные списки моделей не разделяются экземплярами."""
+    first = CourseSchema.model_validate({"shortname": "c-1", "fullname": "Курс"})
+    second = CourseSchema.model_validate({"shortname": "c-2", "fullname": "Курс 2"})
+    first.sections.append(CourseSectionSchema())
+    assert second.sections == []
+
+    book_first = BookModule(type="book", name="B1")
+    book_second = BookModule(type="book", name="B2")
+    book_first.chapters.append(BookChapterSchema(title="Глава"))
+    assert book_second.chapters == []
+
+    section_first = CourseSectionSchema()
+    section_second = CourseSectionSchema()
+    section_first.modules.append(LabelModule(type="label"))
+    assert section_second.modules == []
+
+    quiz_first = QuizModule(type="quiz", name="Q1")
+    quiz_second = QuizModule(type="quiz", name="Q2")
+    quiz_first.question_ids.append(1)
+    assert quiz_second.question_ids == []
+
+
+def test_moodle_http_error_exposes_status_code() -> None:
+    """HTTP 5xx: MoodleHTTPError несёт status_code, а токен маскируется в тексте."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="<html>Service Unavailable</html>")
+
+    with (
+        MoodleClient(
+            settings=make_settings(), transport=httpx.MockTransport(handler),
+        ) as client,
+        pytest.raises(MoodleHTTPError) as exc_info,
+    ):
+        client.populate_course(2, [])
+
+    assert exc_info.value.status_code == 503
+    assert "503" in str(exc_info.value)
+    assert "test-token" not in str(exc_info.value)
+
+
+def test_populate_course_isolated() -> None:
+    """MoodleClient.populate_course напрямую (без impl): payload и разбор ответа."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
+        return httpx.Response(200, json={
+            "success": True, "courseid": 7, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [{"cmid": 12, "modname": "page", "action": "created"}],
+            "warnings": [],
+        })
+
+    sections = [{
+        "sectionnum": 1,
+        "name": "Введение",
+        "summary": "<p>HTML</p>",
+        "visible": 1,
+        "modules": [{
+            "modname": "page",
+            "name": "Страница",
+            "intro": "",
+            "content": "<p>Текст</p>",
+            "visible": 1,
+            "idnumber": "",
+        }],
+    }]
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.populate_course(7, sections, mode="append", allow_shrink=True)
+
+    assert result["success"] is True
+    assert result["courseid"] == 7
+    assert captured["wsfunction"] == "local_mcp_populate_course"
+    assert captured["courseid"] == "7"
+    assert captured["mode"] == "append"
+    assert captured["allow_shrink"] == "1"
+    assert captured["sections[0][sectionnum]"] == "1"
+    assert captured["sections[0][modules][0][modname]"] == "page"
+
+
+def test_idnumber_duplicates_passed_through_to_payload() -> None:
+    """Дубликаты idnumber не блокируются на Python-слое (предупреждение даёт PHP)."""
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"sectionnum": 1, "modules": [
+            {"type": "page", "name": "P1", "idnumber": "DUP"},
+            {"type": "page", "name": "P2", "idnumber": "DUP"},
+        ]}],
+    })
+    payload = section_to_payload(schema.sections[0])
+    assert [module["idnumber"] for module in payload["modules"]] == ["DUP", "DUP"]
 
