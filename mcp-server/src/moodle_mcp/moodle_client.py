@@ -846,7 +846,10 @@ class MoodleClient:
 
         if isinstance(data, dict) and ("exception" in data or "errorcode" in data):
             errorcode = data.get("errorcode") or None
-            message = data.get("exception") or data.get("message") or "Неизвестная ошибка Moodle."
+            # message содержит человекочитаемый текст moodle_exception (например, данные
+            # lang-строки), тогда как exception — лишь имя PHP-класса. Предпочитаем message,
+            # сохраняя exception как fallback для ответов без message.
+            message = data.get("message") or data.get("exception") or "Неизвестная ошибка Moodle."
             raise MoodleApiError(
                 f"Moodle API: {message}", errorcode=str(errorcode) if errorcode else None
             )

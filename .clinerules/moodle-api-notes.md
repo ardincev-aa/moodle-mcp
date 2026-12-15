@@ -95,6 +95,7 @@
 ## REST-сериализация `PARAM_BOOL` (Python-клиент)
 - `lib/external/classes/external_api.php:external_api::validate_parameters()` для PARAM_BOOL принимает только `bool/0/1/'0'/'1'`; `lib/classes/param.php:param::validate_param()` в BOOL-ветке кидает `invalid_parameter_exception` при `$param != $cleaned`; `httpx` кодирует Python-`bool` как `'true'/'false'`.
 - Решение: `moodle_client.py` `normalize_ws_bool()` (bool→1/0) в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `delete_empty_sections`).
+- Ответ-WS при `moodle_exception` содержит `exception` (имя PHP-класса, напр. `core\exception\moodle_exception`), `errorcode` и `message` (человекочитаемый текст lang-строки). Клиент обязан предпочитать `message`; `exception` — только fallback при отсутствии `message` (#44).
 
 ## Коллация имён категорий (`course_categories`/`question_categories`)
 - MySQL 8.4 (`utf8mb4_unicode_ci`) — регистронезависимо, PostgreSQL 17 — регистрозависимо; PHP `===` всегда регистрозависим. Сравнение — коллационно: `collation_key()` с обеих сторон.

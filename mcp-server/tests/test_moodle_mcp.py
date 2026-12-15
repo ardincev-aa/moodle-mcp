@@ -505,6 +505,28 @@ def test_import_ws_exception_maps_to_structured_result() -> None:
     assert result.get("errorcode") == "importfailed"
 
 
+def test_import_ws_exception_prefers_message_over_exception() -> None:
+    """При наличии message он важнее имени PHP-класса из exception.
+
+    Регресс: раньше data.get('exception') проверялся раньше message, и клиент
+    возвращал 'Moodle API: core\\exception\\moodle_exception' вместо
+    человекочитаемого текста (например, quizshrinkblocked).
+    """
+    body = {
+        "exception": "core\\exception\\moodle_exception",
+        "errorcode": "quizshrinkblocked",
+        "message": "Refusing to shrink the quiz from 4 to 2 question(s). "
+        "Pass allow_shrink=true to override.",
+    }
+    result = _import_quiz_xml_impl(
+        make_settings(), 99, VALID_XML, moodle_transport=moodle_transport(body),
+    )
+    assert result["success"] is False
+    assert "Refusing to shrink the quiz from 4 to 2 question(s)." in result["error"]
+    assert "moodle_exception" not in result["error"]
+    assert result.get("errorcode") == "quizshrinkblocked"
+
+
 def test_import_success_false_maps_to_structured_result() -> None:
     body = {"success": False, "warnings": ["Ошибка при создании банка вопросов"]}
     result = _import_quiz_xml_impl(
