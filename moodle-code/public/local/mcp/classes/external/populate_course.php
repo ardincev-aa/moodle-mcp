@@ -22,6 +22,9 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
+use local_mcp\external\populate\book_helper;
+use local_mcp\external\populate\module_processor;
+use local_mcp\external\populate\quiz_helper;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -46,7 +49,7 @@ class populate_course extends external_api {
     /**
      * Module types this web service is able to create.
      */
-    protected const SUPPORTED_MODS = ['label', 'page', 'book', 'quiz', 'resource', 'url'];
+    protected const SUPPORTED_MODS = module_processor::SUPPORTED_MODS;
 
     /** @return external_function_parameters Function parameters definition. */
     public static function execute_parameters(): external_function_parameters {
@@ -1012,92 +1015,7 @@ class populate_course extends external_api {
         array $module,
         array &$warnings
     ): array|false {
-        if (!isset($module['modname']) || !is_string($module['modname'])) {
-            return false;
-        }
-
-        $modtype = mb_strtolower(trim((string) $module['modname']));
-        if (!in_array($modtype, self::SUPPORTED_MODS, true)) {
-            // Unsupported type: report it and skip instead of creating a wrong module.
-            $warnings[] = ['warningcode' => 'populateunsupportedmod', 'item' => (string) ($module['name'] ?? ''),
-                'message' => get_string('populateerror_unsupportedmod', 'local_mcp')];
-            return false;
-        }
-
-        $name = isset($module['name']) ? trim((string) $module['name']) : '';
-        if ($name === '') {
-            $warnings[] = ['warningcode' => 'populatenamerequired', 'item' => '',
-                'message' => get_string('populateerror_namerequired', 'local_mcp')];
-            return false;
-        }
-
-        if ($modtype === 'url' && trim((string) ($module['externalurl'] ?? '')) === '') {
-            // The url_add_instance() function stores externalurl as-is; an empty URL breaks the link.
-            $warnings[] = ['warningcode' => 'populateurlrequired', 'item' => $name,
-                'message' => get_string('populateerror_urlrequired', 'local_mcp')];
-            return false;
-        }
-
-        // Defence in depth: db/services.php only gates the whole service with
-        // moodle/course:manageactivities, while add_moduleinfo() does not check the per-activity
-        // capability on its own (course/modedit.php performs it before calling add_moduleinfo()).
-        // required_capability_exception is rethrown by process_module() so a permission denial
-        // aborts the request instead of being downgraded to a per-module database warning.
-        require_capability('mod/' . $modtype . ':addinstance', \context_course::instance((int) $course->id));
-
-        // Per-module metadata is read from the validated payload: execute_parameters() declares
-        // defaults for every optional field, so the array keys are always present here.
-        $intro = (string) ($module['intro'] ?? '');
-        $content = (string) ($module['content'] ?? '');
-        $visible = max(0, min(1, (int) ($module['visible'] ?? 1)));
-
-        if ($modtype === 'quiz') {
-            // Quiz creation is delegated to create_quiz so the quiz logic lives in one place.
-            $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
-            $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
-
-            return self::create_quiz_module($course, $section, $name, $intro, $questionids, $maxgrade, $warnings);
-        }
-
-        try {
-            $moduleinfo = self::build_module_info(
-                $modtype,
-                (int) $course->id,
-                (object) $section,
-                $name,
-                $intro,
-                $content,
-                $visible
-            );
-            if ($modtype === 'resource') {
-                // resource_add_instance() moves the files of draft area 'files' into mod_resource/content
-                // through resource_set_mainfile(); display (0..6) drives how the file is shown.
-                $moduleinfo->files = (int) ($module['draftitemid'] ?? 0);
-                $moduleinfo->display = max(0, min(6, (int) ($module['display'] ?? 0)));
-                $moduleinfo->showexpanded = 1;
-            }
-            if ($modtype === 'url') {
-                // The url_add_instance() function reads externalurl and display; url_fix_submitted_url()
-                // normalises the value, so the raw URL is safe to pass through.
-                $moduleinfo->externalurl = (string) ($module['externalurl'] ?? '');
-                $moduleinfo->display = max(0, min(6, (int) ($module['display'] ?? 0)));
-                $moduleinfo->printintro = 0;
-            }
-            // add_moduleinfo() signature: ($moduleinfo, $course, $mform = null).
-            $cm = add_moduleinfo($moduleinfo, $course);
-        } catch (\Throwable $e) {
-            error_log('MCPPopulateCourse module creation failure (' . $modtype . '): ' . $e->getMessage());
-            $warnings[] = ['warningcode' => 'populatemodcreatefailed', 'item' => $name,
-                'message' => get_string('populateerror_modcreatefailed', 'local_mcp')];
-            return false;
-        }
-
-        // Insert chapters for book modules.
-        if ($modtype === 'book' && isset($module['chapters']) && is_array($module['chapters'])) {
-            self::add_book_chapters((int) $cm->instance, (int) $course->id, $name, (array) $module['chapters'], $warnings);
-        }
-
-        return ['cmid' => (int) $cm->coursemodule, 'instance' => (int) $cm->instance];
+        return module_processor::create_module($course, $section, $module, $warnings);
     }
 
     /**
@@ -1125,38 +1043,7 @@ class populate_course extends external_api {
         float $maxgrade,
         array &$warnings
     ): array|false {
-        try {
-            $result = \local_mcp\external\create_quiz::execute(
-                (int) $course->id,
-                $name,
-                $intro,
-                (int) $section->section,
-                $questionids,
-                (float) $maxgrade
-            );
-        } catch (\required_capability_exception $e) {
-            // Do not swallow a capability rejection: it must abort the whole populate run.
-            throw $e;
-        } catch (\Throwable $e) {
-            error_log('MCPPopulateCourse quiz delegation failure: ' . $e->getMessage());
-            $warnings[] = ['warningcode' => 'populatequizfailed', 'item' => $name,
-                'message' => get_string('populateerror_quizcreationfailed', 'local_mcp')];
-            return false;
-        }
-
-        // Surface the warnings of the delegated call (e.g. questions the user may not use).
-        foreach ((array) ($result['warnings'] ?? []) as $warning) {
-            $warnings[] = $warning;
-        }
-
-        if (empty($result['success'])) {
-            error_log('MCPPopulateCourse quiz creation failed (' . $name . ')');
-            $warnings[] = ['warningcode' => 'populatequizfailed', 'item' => $name,
-                'message' => get_string('populateerror_quizcreationfailed', 'local_mcp')];
-            return false;
-        }
-
-        return ['cmid' => (int) ($result['cmid'] ?? 0), 'instance' => (int) ($result['quizid'] ?? 0)];
+        return quiz_helper::create_quiz_module($course, $section, $name, $intro, $questionids, $maxgrade, $warnings);
     }
 
     /**
@@ -1175,69 +1062,7 @@ class populate_course extends external_api {
         string $content = '',
         int $visible = 1
     ): object {
-        global $DB;
-
-        // add_moduleinfo() expects the modules.id (field 'module'), not just the module name.
-        $moduleid = $DB->get_field('modules', 'id', ['name' => $modtype], MUST_EXIST);
-
-        $moduleinfo = (object) [
-            'modulename' => $modtype,
-            'module' => (int) $moduleid,
-            'course' => $courseid,
-            'section' => (int) ($section->section ?? 0),
-            'name' => $name,
-            'intro' => $intro,
-            'introformat' => FORMAT_HTML,
-            'visible' => $visible,
-            'visibleoncoursepage' => 1,
-            'cmidnumber' => '',
-            'availabilityconditionsjson' => '',
-            'completion' => 0,
-        ];
-
-        switch ($modtype) {
-            case 'label':
-                // A label has no content column: its whole text is stored in the intro field.
-                $moduleinfo->intro = $content !== '' ? $content : ($intro !== '' ? $intro : $name);
-                $moduleinfo->introformat = FORMAT_HTML;
-                break;
-
-            case 'page':
-                $moduleinfo->content = $content !== '' ? $content : $name;
-                $moduleinfo->contentformat = FORMAT_HTML;
-                $moduleinfo->display = 0;
-                $moduleinfo->printheading = 1;
-                $moduleinfo->printintro = 0;
-                // page_add_instance() reads this field unconditionally.
-                $moduleinfo->printlastmodified = 1;
-                break;
-
-            case 'book':
-                // Chapters are inserted separately after the book instance exists.
-                $moduleinfo->numbering = 0;
-                $moduleinfo->navstyle = 1;
-                $moduleinfo->customtitles = 0;
-                break;
-
-            case 'resource':
-                // resource_set_display_options() reads these fields unconditionally as soon as the
-                // display mode is POPUP, so pre-seed the form defaults here; the real draft item id
-                // and display mode are filled in by create_module() right before add_moduleinfo().
-                $moduleinfo->printintro = 0;
-                $moduleinfo->popupwidth = 620;
-                $moduleinfo->popupheight = 450;
-                break;
-
-            case 'url':
-                // The url_add_instance() function reads popupwidth/popupheight when display is POPUP,
-                // so pre-seed the form defaults like the resource case does.
-                $moduleinfo->printintro = 0;
-                $moduleinfo->popupwidth = 620;
-                $moduleinfo->popupheight = 450;
-                break;
-        }
-
-        return $moduleinfo;
+        return module_processor::build_module_info($modtype, $courseid, $section, $name, $intro, $content, $visible);
     }
 
     /**
@@ -1256,46 +1081,7 @@ class populate_course extends external_api {
         array $chapters,
         array &$warnings
     ): void {
-        global $DB;
-
-        try {
-            // Chapter order is stored in pagenum: the first chapter gets 1.
-            $pagenum = 0;
-            $now = time();
-            foreach ($chapters as $rawchap) {
-                $chaptername = trim((string) ($rawchap['title'] ?? ''));
-                if ($chaptername === '') {
-                    // A chapter without a title would break the book navigation.
-                    continue;
-                }
-                $contenttext = (string) ($rawchap['content'] ?? '');
-                $subchapter = max(0, (int) ($rawchap['subchapter'] ?? 0));
-
-                // Column set matching the mod/book book_chapters schema in Moodle 5.1.
-                $DB->insert_record('book_chapters', [
-                    'bookid' => $bookid,
-                    'pagenum' => ++$pagenum,
-                    'subchapter' => $subchapter,
-                    'title' => $chaptername,
-                    'content' => $contenttext,
-                    'contentformat' => FORMAT_HTML,
-                    'hidden' => 0,
-                    'timecreated' => $now,
-                    'timemodified' => $now,
-                    'importsrc' => '',
-                ]);
-            }
-
-            // Reset the course cache so the freshly inserted chapters are visible immediately.
-            // book_preload_chapters() reads the DB directly, but the coursemodinfo cache must be
-            // invalidated after a content change (see rebuild_course_cache() docblock).
-            rebuild_course_cache($courseid, true);
-        } catch (\moodle_exception $e) {
-            // \dml_exception extends \moodle_exception, so this also covers database failures.
-            error_log('MCPPopulateCourse add_book_chapters failure (book id=' . $bookid . '): ' . $e->getMessage());
-            $warnings[] = ['warningcode' => 'populatebookchaptersfailed', 'item' => $title,
-                'message' => get_string('populateerror_bookchaptersfailed', 'local_mcp')];
-        }
+        book_helper::add_book_chapters($bookid, $courseid, $title, $chapters, $warnings);
     }
 
     /**
@@ -1321,123 +1107,7 @@ class populate_course extends external_api {
         array &$warnings,
         bool $allowshrink = false
     ): array|false {
-        global $CFG, $DB;
-
-        require_once($CFG->dirroot . '/course/modlib.php');
-
-        $modtype = mb_strtolower(trim((string) ($module['modname'] ?? '')));
-        if (!in_array($modtype, self::SUPPORTED_MODS, true)) {
-            // Unsupported type: report it and skip instead of updating a wrong module.
-            $warnings[] = ['warningcode' => 'populateunsupportedmod', 'item' => (string) ($module['name'] ?? ''),
-                'message' => get_string('populateerror_unsupportedmod', 'local_mcp')];
-            return false;
-        }
-
-        $name = trim((string) ($module['name'] ?? ''));
-        if ($name === '') {
-            $warnings[] = ['warningcode' => 'populatenamerequired', 'item' => '',
-                'message' => get_string('populateerror_namerequired', 'local_mcp')];
-            return false;
-        }
-        if ($modtype === 'url' && trim((string) ($module['externalurl'] ?? '')) === '') {
-            // The url_update_instance() function stores externalurl as-is; an empty URL breaks the link.
-            $warnings[] = ['warningcode' => 'populateurlrequired', 'item' => $name,
-                'message' => get_string('populateerror_urlrequired', 'local_mcp')];
-            return false;
-        }
-
-        // Per-module metadata is read from the validated payload: execute_parameters() declares
-        // defaults for every optional field, so the array keys are always present here.
-        $intro = (string) ($module['intro'] ?? '');
-        $content = (string) ($module['content'] ?? '');
-        $visible = max(0, min(1, (int) ($module['visible'] ?? 1)));
-
-        if ($modtype === 'quiz') {
-            // Quiz update is delegated to create_quiz so the quiz logic lives in one place.
-            $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
-            $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
-
-            return self::update_quiz_module(
-                $course,
-                $cm,
-                $name,
-                $intro,
-                $questionids,
-                $maxgrade,
-                $visible,
-                $warnings,
-                $allowshrink
-            );
-        }
-
-        // get_cm() hands back a read-only cm_info wrapper, while update_moduleinfo() writes the
-        // raw course_modules row and reads $cm->modname; get_coursemodule_from_id() returns exactly
-        // that shape (plain record + modname).
-        $cm = get_coursemodule_from_id('', (int) $cm->id, 0, false, MUST_EXIST);
-
-        try {
-            // get_moduleinfo_data() returns array($cm, $context, $module, $data, $cw): unpack the
-            // tuple so $data is the moduleinfo object (not the list itself). The third element is
-            // the module DB record, so it must not shadow the schema $module array.
-            [$cm, $context, $modulerecord, $data, $cw] = get_moduleinfo_data($cm, $course);
-            $data->name = $name;
-            $data->intro = $intro;
-            $data->introformat = FORMAT_HTML;
-            $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => 0];
-            $data->visible = $visible;
-
-            if ($modtype === 'label') {
-                // A label has no content column: its whole text is stored in the intro field.
-                $data->intro = $content !== '' ? $content : ($intro !== '' ? $intro : $name);
-                $data->introeditor = ['text' => $data->intro, 'format' => FORMAT_HTML, 'itemid' => 0];
-            } else if ($modtype === 'page') {
-                // page_update_instance() rebuilds the serialised display options from these form
-                // fields, so restore them from the stored displayoptions array instead of dropping them.
-                $displayoptions = [];
-                if (!empty($data->displayoptions)) {
-                    $storedoptions = unserialize((string) $data->displayoptions, ['allowed_classes' => false]);
-                    if (is_array($storedoptions)) {
-                        $displayoptions = $storedoptions;
-                    }
-                }
-                $data->printintro = (int) ($displayoptions['printintro'] ?? 0);
-                $data->printlastmodified = (int) ($displayoptions['printlastmodified'] ?? 1);
-                $data->popupwidth = (int) ($displayoptions['popupwidth'] ?? 620);
-                $data->popupheight = (int) ($displayoptions['popupheight'] ?? 450);
-                // page_update_instance() reads the content from this field.
-                $data->page = ['text' => ($content !== '' ? $content : $name), 'format' => FORMAT_HTML, 'itemid' => 0];
-            } else if ($modtype === 'resource') {
-                // A draftitemid of 0 makes resource_set_mainfile() skip the file move, so the
-                // existing content survives; the cmid is preserved and the core increments revision.
-                $data->files = (int) ($module['draftitemid'] ?? 0);
-                $data->display = max(0, min(6, (int) ($module['display'] ?? 0)));
-                $data->popupwidth = 620;
-                $data->popupheight = 450;
-            } else if ($modtype === 'url') {
-                // The url_update_instance() function reads externalurl and display; url_fix_submitted_url()
-                // normalises the value, so the raw URL is safe to pass through.
-                $data->externalurl = (string) ($module['externalurl'] ?? '');
-                $data->display = max(0, min(6, (int) ($module['display'] ?? 0)));
-                $data->printintro = 0;
-                $data->popupwidth = 620;
-                $data->popupheight = 450;
-            }
-
-            [$cm2, $moduleinfo] = update_moduleinfo($cm, $data, $course);
-        } catch (\Throwable $e) {
-            error_log('MCPPopulateCourse module update failure (' . $modtype . ', cmid ' . (int) $cm->id .
-                '): ' . $e->getMessage());
-            $warnings[] = ['warningcode' => 'populatemodupdatefailed', 'item' => $name,
-                'message' => get_string('populateerror_modupdatefailed', 'local_mcp')];
-            return false;
-        }
-
-        // Re-synchronise chapters for book modules after the instance update.
-        if ($modtype === 'book' && isset($module['chapters']) && is_array($module['chapters'])) {
-            self::sync_book_chapters((int) $cm->instance, (int) $course->id, $name, (array) $module['chapters'], $warnings);
-        }
-
-        return ['action' => 'updated', 'cmid' => (int) $cm->id];
+        return module_processor::update_module($course, $section, $cm, $module, $warnings, $allowshrink);
     }
 
     /**
@@ -1468,52 +1138,17 @@ class populate_course extends external_api {
         array &$warnings,
         bool $allowshrink = false
     ): array|false {
-        try {
-            $result = \local_mcp\external\create_quiz::update_quiz(
-                (int) $course->id,
-                (int) $cm->id,
-                $name,
-                $intro,
-                $questionids,
-                (float) $maxgrade,
-                $visible,
-                $allowshrink
-            );
-        } catch (\required_capability_exception $e) {
-            // A capability rejection must abort the request instead of being downgraded to a
-            // warning: otherwise the existing quiz silently keeps its old settings.
-            throw $e;
-        } catch (\Throwable $e) {
-            if ($e instanceof \moodle_exception && $e->errorcode === 'quizshrinkblocked') {
-                // The truncation gate is a hard refusal: reject the whole request.
-                throw $e;
-            }
-            error_log('MCPPopulateCourse quiz update delegation failure: ' . $e->getMessage());
-            $result = ['success' => false, 'warnings' => []];
-        }
-
-        // Surface the warnings of the delegated call in both outcomes: dropping them on failure is
-        // what made a failed in-place quiz update look like a silent loss of the activity.
-        $reportedfailure = false;
-        foreach ((array) ($result['warnings'] ?? []) as $warning) {
-            $warnings[] = $warning;
-            if ((string) ($warning['warningcode'] ?? '') === 'populatequizupdatefailed') {
-                $reportedfailure = true;
-            }
-        }
-
-        if (!empty($result['success'])) {
-            return ['action' => 'updated', 'cmid' => (int) $cm->id];
-        }
-
-        // The caller keeps the untouched cmid in the section sequence, so the existing module is
-        // never dropped from the course page when its in-place update fails.
-        error_log('MCPPopulateCourse quiz update failed (cmid ' . (int) $cm->id . ')');
-        if (!$reportedfailure) {
-            $warnings[] = ['warningcode' => 'populatequizupdatefailed', 'item' => $name,
-                'message' => get_string('populateerror_quizupdatefailed', 'local_mcp')];
-        }
-        return false;
+        return quiz_helper::update_quiz_module(
+            $course,
+            $cm,
+            $name,
+            $intro,
+            $questionids,
+            $maxgrade,
+            $visible,
+            $warnings,
+            $allowshrink
+        );
     }
 
     /**
@@ -1535,80 +1170,7 @@ class populate_course extends external_api {
         array $chapters,
         array &$warnings
     ): void {
-        global $DB;
-
-        try {
-            // Resolve the course module for context and events.
-            $cm = get_coursemodule_from_instance('book', $bookid);
-            if ($cm === false) {
-                $warnings[] = ['warningcode' => 'populatebookchaptersyncfailed', 'item' => $title,
-                    'message' => get_string('populateerror_bookchapterssyncfailed', 'local_mcp')];
-                return;
-            }
-            $context = \context_module::instance($cm->id);
-            $book = $DB->get_record('book', ['id' => $bookid], '*', MUST_EXIST);
-
-            // Remove old chapters: clean filearea and fire chapter_deleted events.
-            $existing = $DB->get_records('book_chapters', ['bookid' => $bookid]);
-            foreach ($existing as $chapter) {
-                get_file_storage()->delete_area_files($context->id, 'mod_book', 'chapter', (int) $chapter->id);
-                \mod_book\event\chapter_deleted::create_from_chapter($book, $context, $chapter)->trigger();
-                $DB->delete_records('book_chapters', ['id' => (int) $chapter->id]);
-            }
-
-            // Chapter order is stored in pagenum: the first chapter gets 1.
-            $pagenum = 0;
-            $now = time();
-            foreach ($chapters as $rawchap) {
-                $chaptername = trim((string) ($rawchap['title'] ?? ''));
-                if ($chaptername === '') {
-                    // A chapter without a title would break the book navigation.
-                    continue;
-                }
-                $contenttext = (string) ($rawchap['content'] ?? '');
-                $subchapter = max(0, (int) ($rawchap['subchapter'] ?? 0));
-
-                // Column set matching the mod/book book_chapters schema in Moodle 5.1.
-                $newid = $DB->insert_record('book_chapters', [
-                    'bookid' => $bookid,
-                    'pagenum' => ++$pagenum,
-                    'subchapter' => $subchapter,
-                    'title' => $chaptername,
-                    'content' => $contenttext,
-                    'contentformat' => FORMAT_HTML,
-                    'hidden' => 0,
-                    'timecreated' => $now,
-                    'timemodified' => $now,
-                    'importsrc' => '',
-                ]);
-
-                // Fire chapter_created event for the newly inserted chapter.
-                $newchapter = (object) [
-                    'id' => (int) $newid,
-                    'bookid' => $bookid,
-                    'pagenum' => $pagenum,
-                    'subchapter' => $subchapter,
-                    'title' => $chaptername,
-                    'content' => $contenttext,
-                    'contentformat' => FORMAT_HTML,
-                    'hidden' => 0,
-                    'timecreated' => $now,
-                    'timemodified' => $now,
-                    'importsrc' => '',
-                ];
-                \mod_book\event\chapter_created::create_from_chapter($book, $context, $newchapter)->trigger();
-            }
-
-            // Reset the course cache so the replaced chapter set is visible immediately.
-            // The revision bump itself is already done by book_update_instance() inside
-            // update_moduleinfo(); bumping it here again would double-count.
-            rebuild_course_cache($courseid, true);
-        } catch (\moodle_exception $e) {
-            // \dml_exception extends \moodle_exception, so this also covers database failures.
-            error_log('MCPPopulateCourse sync_book_chapters failure (book id=' . $bookid . '): ' . $e->getMessage());
-            $warnings[] = ['warningcode' => 'populatebookchaptersyncfailed', 'item' => $title,
-                'message' => get_string('populateerror_bookchapterssyncfailed', 'local_mcp')];
-        }
+        book_helper::sync_book_chapters($bookid, $courseid, $title, $chapters, $warnings);
     }
 
     /**
@@ -1623,20 +1185,7 @@ class populate_course extends external_api {
      * @param array<int,int> $orderedcmids Final cmids in the order requested by the schema.
      */
     protected static function reorder_section_modules(int $sectionid, array $orderedcmids): void {
-        global $DB;
-
-        $sequence = [];
-        foreach ($orderedcmids as $cmid) {
-            $cmid = (int) $cmid;
-            if ($cmid > 0) {
-                $sequence[] = $cmid;
-            }
-        }
-        if (empty($sequence)) {
-            return;
-        }
-
-        $DB->set_field('course_sections', 'sequence', implode(',', $sequence), ['id' => $sectionid]);
+        module_processor::reorder_section_modules($sectionid, $orderedcmids);
     }
 
     /**

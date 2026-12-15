@@ -1,6 +1,6 @@
 # Текущий план: Этап 3 релиза v0.7.0 — shortanswer, закрытие #8/#9, модульный рефакторинг
 
-- [ ] **Шаг 1:** `quiz_builder.py` — поддержка `type="shortanswer"`
+- [x] **Шаг 1:** `quiz_builder.py` — поддержка `type="shortanswer"`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/quiz_builder.py` (269 строк), `mcp-server/tests/test_moodle_mcp.py` (append-only)
   - **Точка правки:** `QuizAnswerSpec` (стр. 95–107) → новая `ShortAnswerSpec`; `QuizQuestionSpec` (стр. 110–137); `_render_question()` (стр. 223–242) + новый `_render_shortanswer_answers()`
@@ -18,7 +18,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 2:** `quiz_xml.py` — структурная проверка `shortanswer`
+- [x] **Шаг 2:** `quiz_xml.py` — структурная проверка `shortanswer`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/quiz_xml.py` (317 строк), `mcp-server/tests/test_moodle_mcp.py`
   - **Точка правки:** константы (стр. 30–39); `validate_quiz_xml()` цикл (стр. 122–138); новый `_check_shortanswer()`
@@ -34,7 +34,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 3:** Issue #8 — санитизация `intro` в `create_quiz` через `nh3`
+- [x] **Шаг 3:** Issue #8 — санитизация `intro` в `create_quiz` через `nh3`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (270 строк), `mcp-server/src/moodle_mcp/server.py` (859 строк), `mcp-server/tests/test_moodle_mcp.py`
   - **Точка правки:** `course_schema.py` → новый `sanitize_html_fragment()` (рядом с `markdown_to_html`, стр. 26–29); `server.py::_create_quiz_impl()` (стр. 413–477, вызов `client.create_quiz` стр. 461–468)
@@ -49,7 +49,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 4:** Issue #9 (Python) — `Field(default_factory=list)` + негативные pytest
+- [x] **Шаг 4:** Issue #9 (Python) — `Field(default_factory=list)` + негативные pytest
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (270 строк), `mcp-server/tests/test_moodle_mcp.py`
   - **Точка правки:** `BookModule.chapters` (стр. 66), `QuizModule.question_ids` (стр. 115), `CourseSectionSchema.modules` (стр. 148), `CourseSchema.sections` (стр. 157)
@@ -63,7 +63,7 @@
   - **Зависимости:** шаги 1–2 (для shortanswer-негатива)
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** Модульный рефакторинг `populate_course.php`
+- [x] **Шаг 5:** Модульный рефакторинг `populate_course.php`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1657 строк) + новые `classes/external/populate/{module_processor.php,book_helper.php,quiz_helper.php}`
   - **Точка правки:** извлечение методов: модули `create_module()` (1009–1118), `build_module_info()` (1169–1251), `update_module()` (1316–1459), `reorder_section_modules()` (1625–1644) → `populate\module_processor`; книга `add_book_chapters()` (1252–1315), `sync_book_chapters()` (1531–1624) → `populate\book_helper`; quiz `create_quiz_module()` (1119–1168), `update_quiz_module()` (1460–1530) → `populate\quiz_helper`
@@ -78,7 +78,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` → `phpcbf` → `phpcs --standard=moodle` по всем изменённым/новым файлам; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 6:** Разбить `external_test.php` на логические файлы
+- [x] **Шаг 6:** Разбить `external_test.php` на логические файлы
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (4983 строки) → `tests/{populate_course_test.php,quiz_test.php,course_query_test.php,content_test.php,category_test.php}`
   - **Точка правки:** разбиение `final class external_test` (стр. 51) на несколько финальных классов `namespace local_mcp;` extends `externallib_testcase`; атрибуты `#[CoversClass(...)]` по принадлежности; общие хелперы (`get_sample_xml()`, `find_structured_module()`) продублировать или вынести в trait
@@ -93,7 +93,7 @@
   - **Зависимости:** шаг 5 (сьют зелёный на каждом шаге)
   - **Проверка:** `find public/local/mcp/tests -name '*.php' -exec php -l {} +`; `phpcs --standard=moodle` по новым файлам; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 7:** Issue #9 (PHP) — оптимизация `find_or_create_category` + негативные PHPUnit
+- [x] **Шаг 7:** Issue #9 (PHP) — оптимизация `find_or_create_category` + негативные PHPUnit
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_or_create_category.php` (281 строка) + тесты в разбитых файлах `tests/`
   - **Точка правки:** `find_or_create_category::execute()` (стр. 85–227; загрузка всех категорий стр. 110; parent-матчинг 113–151; target-матчинг 153–186)

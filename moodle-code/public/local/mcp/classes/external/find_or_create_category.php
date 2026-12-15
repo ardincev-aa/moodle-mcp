@@ -30,11 +30,11 @@ require_once($CFG->dirroot . '/course/lib.php');
  * Web service function to find an existing course category by name or create it.
  *
  * The operation is idempotent: calling it twice with the same (name, parentname) pair
- * returns the same category record instead of creating a duplicate. Name comparison is
- * performed in PHP (not SQL) so behaviour stays identical on both PostgreSQL and MySQL.
- * Exact raw-name matches win first; a second pass then mimics the utf8mb4_unicode_ci
- * collation used by MySQL in production (case-insensitive, trailing spaces ignored,
- * U+00A0 treated as a space, punctuation still significant).
+ * returns the same category record instead of creating a duplicate. Lookups start with a
+ * narrowed SQL query and fall back to a PHP collation key comparison, so behaviour stays
+ * identical on both PostgreSQL and MySQL. Exact raw-name matches win first; the fallback
+ * mimics the utf8mb4_unicode_ci collation used by MySQL in production (case-insensitive,
+ * trailing spaces ignored, U+00A0 treated as a space, punctuation still significant).
  * Category creation goes through \core_course_category::create() which runs all core
  * validation, events and grade/competency hooks for us.
  *
@@ -105,30 +105,13 @@ class find_or_create_category extends external_api {
             self::validate_context($systemcontext);
             require_capability(self::MANAGE_CAPABILITY, $systemcontext);
 
-            // One table read is reused for both the parent lookup and the idempotency check.
-            // Matching happens in PHP (not SQL) so behaviour is identical on PostgreSQL/MySQL.
-            $allcategories = $DB->get_records('course_categories', null, 'sortorder ASC');
-
+            // Parent resolution: an exact SQL lookup first (no full table scan), then the
+            // collation key pass for case/whitespace variants SQL equality cannot see.
             $parentcat = null;
             if ($parentname !== '') {
-                // Pass 1: an exact raw-name match always wins over a collation-equivalent one.
-                $parentrow = null;
-                foreach ($allcategories as $row) {
-                    if (trim((string) $row->name) === $parentname) {
-                        $parentrow = $row;
-                        break;
-                    }
-                }
-
-                // Pass 2: fall back to the collation-equivalent comparison.
+                $parentrow = self::find_category_row_exact($parentname, null);
                 if ($parentrow === null) {
-                    $parentkey = self::category_name_key($parentname);
-                    foreach ($allcategories as $row) {
-                        if (self::category_name_key((string) $row->name) === $parentkey) {
-                            $parentrow = $row;
-                            break;
-                        }
-                    }
+                    $parentrow = self::find_category_row_by_key($parentname, null);
                 }
 
                 if ($parentrow !== null) {
@@ -150,30 +133,13 @@ class find_or_create_category extends external_api {
                 require_capability(self::MANAGE_CAPABILITY, $parentcontext);
             }
 
-            // Resolve the target category by exact (name, parent) pair.
+            // Resolve the target category by the (name, parent) pair: an exact raw-name match
+            // always wins over a collation-equivalent one, like the parent lookup above.
             $parentid = $parentcat !== null ? (int) $parentcat->id : 0;
 
-            // Pass 1: exact raw-name match within the requested parent.
-            $targetrow = null;
-            foreach ($allcategories as $row) {
-                if ((int) $row->parent === $parentid && trim((string) $row->name) === $name) {
-                    $targetrow = $row;
-                    break;
-                }
-            }
-
-            // Pass 2: collation-equivalent match, only when no exact match was found.
+            $targetrow = self::find_category_row_exact($name, $parentid);
             if ($targetrow === null) {
-                $targetkey = self::category_name_key($name);
-                foreach ($allcategories as $row) {
-                    if (
-                        (int) $row->parent === $parentid
-                            && self::category_name_key((string) $row->name) === $targetkey
-                    ) {
-                        $targetrow = $row;
-                        break;
-                    }
-                }
+                $targetrow = self::find_category_row_by_key($name, $parentid);
             }
 
             if ($targetrow !== null) {
@@ -260,6 +226,79 @@ class find_or_create_category extends external_api {
      */
     protected static function category_name_key(string $name): string {
         return \local_mcp\content_helper::collation_key($name);
+    }
+
+    /**
+     * Find a category row by exact name (and optional parent) with a narrowed SQL query.
+     *
+     * The SQL comparison only sees raw equality, while the stored name was previously
+     * trimmed in PHP, so candidates are re-checked here: an exact trimmed match wins, and a
+     * collation-equivalent candidate is accepted as a fallback (MySQL's utf8mb4_unicode_ci
+     * also returns case-insensitive and PAD SPACE matches for the same query).
+     *
+     * @param string $name Canonical category name to look up.
+     * @param int|null $parentid Restrict the lookup to one parent id, null = any parent.
+     * @return object|null Matching course_categories record, or null when none exists.
+     */
+    protected static function find_category_row_exact(string $name, ?int $parentid): ?object {
+        global $DB;
+
+        $conditions = 'name = ?';
+        $params = [$name];
+        if ($parentid !== null) {
+            $conditions = 'parent = ? AND ' . $conditions;
+            array_unshift($params, $parentid);
+        }
+
+        $rows = $DB->get_records_select('course_categories', $conditions, $params, 'sortorder ASC');
+
+        foreach ($rows as $row) {
+            if (trim((string) $row->name) === $name) {
+                return $row;
+            }
+        }
+
+        // Case-insensitive/PAD SPACE matches come back from MySQL collation only: accept them
+        // through the collation key so both databases pick the same row.
+        $namekey = self::category_name_key($name);
+        foreach ($rows as $row) {
+            if (self::category_name_key((string) $row->name) === $namekey) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Find a category row by collation key, optionally restricted to one parent.
+     *
+     * This is the fallback for names SQL equality cannot match: case differences, NBSP and
+     * zero-width characters folded by canonical_name() and internal whitespace normalisation
+     * are only visible to the PHP comparison key. The candidate set is still narrowed by
+     * parent whenever one is known.
+     *
+     * @param string $name Canonical category name to look up.
+     * @param int|null $parentid Restrict the lookup to one parent id, null = any parent.
+     * @return object|null Matching course_categories record, or null when none exists.
+     */
+    protected static function find_category_row_by_key(string $name, ?int $parentid): ?object {
+        global $DB;
+
+        $select = $parentid === null ? null : ['parent' => $parentid];
+        $rows = $DB->get_records('course_categories', $select, 'sortorder ASC');
+
+        $namekey = self::category_name_key($name);
+        foreach ($rows as $row) {
+            if ($parentid !== null && (int) $row->parent !== $parentid) {
+                continue;
+            }
+            if (self::category_name_key((string) $row->name) === $namekey) {
+                return $row;
+            }
+        }
+
+        return null;
     }
 
     /**

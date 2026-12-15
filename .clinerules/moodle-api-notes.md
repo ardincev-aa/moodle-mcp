@@ -80,8 +80,7 @@
 
 ## Фикстуры секций PHPUnit (course/lib.php)
 - `course_create_sections_if_missing($course,$numbers)`: 2-й аргумент — **список**; скаляр `3` создаёт только секцию 3. Для 1–3 — `[1,2,3]`.
-- `course_delete_section()` **перенумеровывает** остальные — не ассертить номер `section`; проверять `$DB->get_record('course_modules',['id'=>$cmid])->section > 0`.
-- `create_course(['numsections'=>0])` — только секция 0; дефолтный `create_course()` — 1–5.
+- `course_delete_section()` **перенумеровывает** остальные — не ассертить номер `section`; проверять `$DB->get_record('course_modules',['id'=>$cmid])->section > 0`; `create_course(['numsections'=>0])` — только секция 0, дефолтный `create_course()` — 1–5.
 
 ## Вопросы теста (`get_module_content`, `mod_quiz`)
 - `\question_bank::load_question()` → объект `question_definition` (не stdClass): нет `options->answers` (ленивая `load_question_options()`). Ответы — публичный `$question->answers[]` (`question_answer`: `->answer`, `->fraction`). Фолбэк: `options->answers` не массив → `$question->answers ?? null`.
@@ -106,14 +105,16 @@
 - MySQL 8.4 (`utf8mb4_unicode_ci`) — регистронезависимо, PostgreSQL 17 — регистрозависимо; PHP `===` всегда регистрозависим. Сравнение — коллационно: `collation_key()` с обеих сторон.
 - MySQL 8.4.13 (`mdl_course_categories.name`=utf8mb4_unicode_ci): эквивалентны регистр, хвостовые пробелы (PAD SPACE), `U+00A0`≡пробел. Значимы пунктуация: `'C'!='C++'`, `'e2e-staging'!='e2e_staging'`, `'a-b'!='a‐b'`(U+2010). Не вырезать `\p{P}`.
 - `collation_key()` (#41): NBSP/ZWSP/BOM→пробел, `preg_replace('/\s+/u',' ')` (двойные/крайние пробелы схлопываются — MySQL PAD SPACE их НЕ игнорирует), затем `core_text::strtolower(trim())`. `'Python 3'!='Python3'` по-прежнему верно (пробел между словами значим).
-- `find_or_create_category::canonical_name()`: та же нормализация пробелов, но без lowercase — каноническое имя сохраняется в БД (`core_course_category::create()`) и сравнивается с ключом; `" qa  wiki stage "` → `"qa wiki stage"` матчит `"QA Wiki Stage"`.
-- Единый ключ — `\local_mcp\content_helper::collation_key(string $name): string` (все пути дедупликации; `category_name_key()` — обёртка).
+- `find_or_create_category::canonical_name()`: та же нормализация пробелов, но без lowercase — каноническое имя сохраняется в БД (`core_course_category::create()`); единый ключ — `\local_mcp\content_helper::collation_key(string $name): string` (`category_name_key()` — обёртка).
 - `import_xml::find_existing_category_id()`: кандидаты по числовым `contextid`+`parent` (`$DB->get_records`), имя сегмента и top сравнивать `collation_key()` (паритет PAD SPACE) (#W3).
 - Ядровый `qformat_default::create_category_path()` (question/format.php) ищет `get_record('question_categories',['name'=>...])` — на PostgreSQL регистрозависимо; дедупликация плагина — первая линия (полный дубл не запускает qformat).
 
 ## Модуль `url` (`mod_url`)
 - Таблица `url` (mod/url/db/install.xml): `externalurl, display, displayoptions, parameters` — колонки `printintro` НЕТ (хранится в сериализованном `displayoptions`, `a:1:{s:10:"printintro";i:0;}` при display 0/1/2).
 - `url_add_instance()`/`url_update_instance()` (mod/url/lib.php): читают externalurl, display, popupwidth/height (POPUP), printintro (AUTO/EMBED/FRAME); нормализация `url_fix_submitted_url()` (mod/url/locallib.php: trim+html_entity_decode+префикс `http://`). `url_update_instance()`: `$data->id=$data->instance` + `update_record('url',$data)`.
-- PHPUnit: phpcs запрещает `unserialize()` — проверять `assertStringContainsString('"printintro";i:0;',$urlrecord->displayoptions)`; `find_structured_module(array $result, int $cmid)` ищет по cmid. (76 tests, 568 assertions, W3.)
-- `url_add_instance()`/`url_update_instance()` нормализуют пустой `externalurl` в `'http://'` через `url_fix_submitted_url()` (mod/url/locallib.php) — при чтении контента плейсхолдер `http://`/`https://` считать пустым (#42).
-- `get_course_materials` (`local_mcp_get_module_content`) для `mod_url` возвращает только `externalurl` без `intro` — контракт «URL only» (согласован с оценкой `mb_strlen($url)` в `get_course_structure` и конвенцией `mod_page`).
+- PHPUnit: phpcs запрещает `unserialize()`; `find_structured_module(array $result, int $cmid)` ищет по cmid.
+- Пустой `externalurl` нормализуется в `'http://'` (`url_fix_submitted_url()`, mod/url/locallib.php) — при чтении контента `http://`/`https://` считать пустым (#42); `get_course_materials` для `mod_url` возвращает только `externalurl` без `intro` («URL only»).
+
+## Рефакторинг `populate_course` / оптимизация `find_or_create_category` (v0.7.0)
+- `populate_course`: методы вынесены в `local_mcp\external\populate\{module_processor,quiz_helper,book_helper}` (`SUPPORTED_MODS` — в `module_processor`), в `populate_course` — тонкие обёртки; тесты разбиты на `tests/{quiz_test,populate_course_test,content_test,course_query_test,category_test}.php` (хелперы продублированы).
+- `find_or_create_category`: `get_records_select('course_categories', 'name = ?' [AND 'parent = ?'], [...], 'sortorder ASC')` → PHP-сверка `trim(name)`/`collation_key()`; fallback `find_category_row_by_key()` (`get_records` по `['parent'=>$id]` или вся таблица). `name` — varchar(255), `=` кросс-БД; **RAG-пробел:** `sql_compare_text` в индексе отсутствует (dml не в `TARGET_PATHS`). `get_module_content` resource warning-коды: `unsupportedfile`, `filetoolarge`, `filemissing`; course-level failure → `contenterroraccessdenied`/`contenterrorcourseinvalid`.
