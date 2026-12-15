@@ -1,73 +1,89 @@
-# Текущий план: Этап 1 релиза v0.7.0 — PHP-баги и техдолг (#7, #6, #10, #35)
+# Текущий план: Этап 2 релиза v0.7.0 — идемпотентность по course_modules.idnumber + фильтрация qbank
 
-- [x] **Шаг 1:** Расширить индекс RAG ядра (`mod_book` events + edit/delete.php)
-  - **Слой:** Docs
-  - **Файлы:** `.tools/moodle-rag/indexer.py` (1 файл, правка `TARGET_PATHS`)
-  - **Точка правки:** `TARGET_PATHS` — список путей; строки 14–51 — подсказка
-  - **Строк изменяется:** ~5 (≤150)
-  - **Модель:** [CLOUD]
-  - **Риск:** low
-  - **Контракт:** добавить в `TARGET_PATHS`: `"../../moodle-code/public/mod/book/classes/event"`, `"../../moodle-code/public/mod/book/edit.php"`, `"../../moodle-code/public/mod/book/delete.php"`; пересобрать индекс `cd .tools/moodle-rag && uv run python indexer.py`.
-  - **Ядро к проверке (`search_moodle_core`):** нет (это подготовка индекса; после пересборки символы `\mod_book\event\chapter_created::create_from_chapter` / `chapter_deleted` станут доступны)
-  - **Зависимости:** нет
-  - **Проверка:** `cd .tools/moodle-rag && uv run python indexer.py` → OK (индекс пересобран, символов больше)
-
-- [x] **Шаг 2:** #7 — `visible=0` применяется при создании новой секции
+- [ ] **Шаг 1:** `get_course_structure` — вернуть `idnumber`/`is_system` на модуль + фильтр системного `qbank`
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1427 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
-  - **Точка правки:** `populate_course::resolve_and_prepare_section()` — якорь; строка 763 — подсказка
-  - **Строк изменяется:** ~1 + тест ~40 (≤150)
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:** заменить `'visible' => $issectionnew ? 1 : $visible,` на `'visible' => $visible,`. `$visible` уже клампится в `execute()` (`max(0,min(1,(int)$rawsection['visible']))`). Публичный WS-контракт `local_mcp_populate_course` не меняется. Тест `test_populate_course_section_visible_zero_applied()`: `populate_course` с секцией `sectionnum=1, visible=0` → `get_fast_modinfo()->get_section_info(1)->visible === 0` (образец — `test_populate_course_url_visible_zero_applied()`, строки ~4390).
-  - **Ядро к проверке (`search_moodle_core`):** `course_update_section()` (`course/lib.php`) — подтвердить, что `visible` в `$sectiondata` сохраняется и для вновь созданной секции
-  - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
-
-- [x] **Шаг 3:** #6 — `sync_book_chapters()`: чистка filearea + события `chapter_created`/`chapter_deleted`
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1427 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
-  - **Точка правки:** `populate_course::sync_book_chapters()` — якорь; строки 1332–1382 — подсказка
-  - **Строк изменяется:** ~45 + тест ~60 (≤150)
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (505 строк), `moodle-code/public/local/mcp/tests/external_test.php` (~4600 строк)
+  - **Точка правки:** `get_course_structure::execute_parameters()` (стр. 62–66), `get_course_structure::module_structure()` (стр. 112–129), `get_course_structure::execute()` (стр. 136, цикл 209–223), `get_course_structure::build_module_structure()` (стр. 283–292)
+  - **Строк изменяется:** ~30 + тест ~60 (≤150)
   - **Модель:** local
   - **Риск:** medium
-  - **Контракт:** (сигнатура `sync_book_chapters(int $bookid, int $courseid, string $title, array $chapters, array &$warnings)` не меняется). Резолвить `$cm = get_coursemodule_from_instance('book', $bookid)` (при `false` — warning `populatebookchaptersyncfailed`); `$context = context_module::instance($cm->id)`; `$book = $DB->get_record('book', ['id' => $bookid])`. Загрузить `$existing = $DB->get_records('book_chapters', ['bookid' => $bookid])`; для каждой: `get_file_storage()->delete_area_files($context->id, 'mod_book', 'chapter', $chapter->id)` + `\mod_book\event\chapter_deleted::create_from_chapter($book, $context, $chapter)->trigger()`, затем удалить по id. Для каждой новой главы после `insert_record()` собрать chapter-объект с `id` и триггерить `\mod_book\event\chapter_created::create_from_chapter($book, $context, $chapter)->trigger()`. Ручной bump `book.revision` **не добавлять** (делается `book_update_instance()`). Ошибки → warning `populatebookchaptersyncfailed`. Тест `test_populate_course_book_replace_syncs_chapters_and_events()`: повторный `replace` с тем же именем книги → число глав = схеме, `cmid` книги сохранён, события зафиксированы через `$this->redirectEvents()` (образец — `test_populate_course_book_replace_bumps_revision()`, ~1672).
-  - **Ядро к проверке (`search_moodle_core`):** `\mod_book\event\chapter_created::create_from_chapter()`, `\mod_book\event\chapter_deleted::create_from_chapter()` (`mod/book/classes/event/`), `file_storage::delete_area_files()` (`lib/filestorage/file_storage.php`), `get_coursemodule_from_instance()` (`lib/modinfolib.php`), `context_module::instance()`
-  - **Зависимости:** шаг 1 (индекс), шаг 2 (тот же файл, править последовательно)
-  - **Проверка:** `php -l` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
-
-- [x] **Шаг 4:** #10 — `format_string` для `categoryname` в `find_courses`
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_courses.php` (233 строки), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
-  - **Точка правки:** `find_courses::execute()` — якорь; строки 196–198 — подсказка
-  - **Строк изменяется:** ~3 + тест ~15 (≤150)
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:** `'categoryname' => format_string((string) $categorynames[(int) $row->category], true)` (null-safe через isset, как сейчас). WS-контракт `local_mcp_find_courses` не меняется (`categoryname` — `PARAM_TEXT`). Тест: расширить `test_find_courses_category_filter_and_categoryname()` — категория с HTML-спецсимволами в имени → ассерт экранирования.
-  - **Ядро к проверке (`search_moodle_core`):** `format_string()` (`lib/weblib.php`)
+  - **Контракт:**
+    - `execute_parameters()`: добавить `'include_system' => new external_value(PARAM_BOOL, 'Include system modules such as qbank', VALUE_DEFAULT, false)`.
+    - `module_structure()`: добавить `'idnumber' => new external_value(PARAM_TEXT, 'Course module idnumber (empty string if not set)')` и `'is_system' => new external_value(PARAM_BOOL, 'Whether the module is a system module (qbank)')`.
+    - `execute(int $courseid, bool $include_system = false)`: в `validate_parameters()` передать `['courseid' => $courseid, 'include_system' => $include_system]`; в цикле модулей (стр. 210–223) при `!$include_system && $cm->modname === 'qbank'` → `continue`.
+    - `build_module_structure(cm_info $cm)`: в возврат добавить `'idnumber' => (string) $cm->idnumber` и `'is_system' => ($cm->modname === 'qbank')`.
+    - WS-контракт `local_mcp_get_course_structure` расширяется аддитивно (новый опц. параметр + 2 поля модуля), `db/services.php` не трогать.
+    - Тест `test_get_course_structure_hides_qbank_by_default()`: курс с автосозданным `qbank` → в `sections[0].modules` нет `modname=qbank`; `include_system=1` → есть, с `is_system=true` и `idnumber` в ответе.
+  - **Ядро к проверке (`search_moodle_core`):** `cm_info::$idnumber` (`lib/modinfolib.php`) — подтвердить, что `cm_info` отдаёт `idnumber` из `course_modules`; фолбэк — `$DB->get_field('course_modules', 'idnumber', ['id' => $cm->id])`
   - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/find_courses.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `find_courses.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/get_course_structure.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по этому файлу; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [x] **Шаг 5:** #10 — `format_string` для `idnumber` в `get_course_structure`
+- [ ] **Шаг 2:** `populate_course` — параметр `idnumber` модуля + запись через `set_coursemodule_idnumber()`
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (505 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
-  - **Точка правки:** `get_course_structure::execute()` — якорь; строка 252 — подсказка
-  - **Строк изменяется:** ~1 + тест ~15 (≤150)
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1458 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (110 строк), `moodle-code/public/local/mcp/tests/external_test.php` (~4600 строк)
+  - **Точка правки:** `populate_course::execute_parameters()` (модульная структура, стр. 53–94), `populate_course::process_module()` (ветки update 529–566 / create 567–589) + новый helper `apply_idnumber()`
+  - **Строк изменяется:** ~55 + тест ~40 (≤150)
   - **Модель:** local
-  - **Риск:** low
-  - **Контракт:** `'idnumber' => format_string((string) $course->idnumber, true, ['context' => $context])` (консистентно с `fullname`/`shortname` в строках 250–251). WS-контракт `local_mcp_get_course_structure` не меняется. Тест: расширить `test_get_course_structure_basic()` — курс с `idnumber`, ассерт форматирования.
-  - **Ядро к проверке (`search_moodle_core`):** `format_string()` (`lib/weblib.php`)
+  - **Риск:** medium
+  - **Контракт:**
+    - В `$modulestructure` (после `externalurl`, стр. 88–93) добавить `'idnumber' => new external_value(PARAM_RAW_TRIMMED, 'Optional course module idnumber', VALUE_DEFAULT, '')`.
+    - Новый `protected static function apply_idnumber(int $cmid, array $module, array &$warnings): void`: `$idnumber = trim((string)($module['idnumber'] ?? ''));` — если пусто, выйти (не затирать); если `core_text::strlen($idnumber) > 100` → warning `populateidnumbertoolong` и выйти; иначе `set_coursemodule_idnumber($cmid, $idnumber)`.
+    - В `process_module()` вызвать `apply_idnumber()` в обеих ветках: после `update_module()` (используя `(int)$updated['cmid']`) и после `create_module()` (используя `(int)$created['cmid']`). Покрывает и quiz (cmid возвращается и там).
+    - `lang/en/local_mcp.php`: добавить `$string['populateerror_idnumbertoolong'] = 'The activity idnumber exceeds 100 characters and was not applied.';`
+    - Тест `test_populate_course_idnumber_persisted()`: `populate_course` с модулем `idnumber='Q1'` → `$DB->get_field('course_modules', 'idnumber', ['id' => $cmid]) === 'Q1'`; повторный запуск без `idnumber` не затирает значение.
+  - **Ядро к проверке (`search_moodle_core`):** `set_coursemodule_idnumber()` (`course/lib.php:628`) — сигнатура подтверждена: `set_coursemodule_idnumber($id, $idnumber): bool`
   - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/get_course_structure.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `get_course_structure.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
+  - **Проверка:** `php -l` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [x] **Шаг 6:** #35 — устранить легаси phpcs в `version.php`
+- [ ] **Шаг 3:** `populate_course` — двухступенчатый матчинг по `idnumber` + перенос между секциями
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/version.php` (21 строка)
-  - **Точка правки:** весь файл (перезапись целиком, ≤250 строк допустимо)
-  - **Строк изменяется:** ~15 (≤150)
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1458 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (110 строк), `moodle-code/public/local/mcp/tests/external_test.php` (~4600 строк)
+  - **Точка правки:** `populate_course::execute()` (построение курсового индекса, стр. 240–263), `populate_course::index_existing_modules()` (стр. 352–382), `populate_course::process_module()` (матчинг, стр. 504–527) + новый helper `index_course_modules_by_idnumber()`
+  - **Строк изменяется:** ~120 + тест ~80 (структурная правка)
+  - **Модель:** [CLOUD]
+  - **Риск:** high
+  - **Контракт:**
+    - Новый `protected static function index_course_modules_by_idnumber(object $modinfo): array` — по всем секциям (`$modinfo->get_sections()` + `get_cm()`) собрать карту `"modname|mb_strtolower(trim(idnumber))" => cm_info[]` только для `SUPPORTED_MODS` с непустым `idnumber`.
+    - В `execute()` (replace) построить `$idnumberindex` один раз до цикла секций и передать в `process_module()`.
+    - В `process_module()` (replace, до name-матчинга): если `idnumber` передан непустой → `$idkey = $modname.'|'.mb_strtolower(trim($idnumber))`:
+      - ровно 1 кандидат → `$matchedcm = candidate`; если `(int)$matchedcm->section !== (int)$section->id` — перенос через `moveto_module($cmrec, $section)`, где `$cmrec = get_coursemodule_from_id('', $matchedcm->id, 0, false, MUST_EXIST)`; также убрать этот cm из `$existingcmlist` исходной секции (иначе удалится как leftover);
+      - >1 кандидат → warning `populateidnumberdup` и fallback на `(modname, name)`;
+      - 0 кандидатов → fallback на `(modname, name)`.
+    - **После `moveto_module()` перечитать `get_fast_modinfo($course)` и обновить курсовой `$idnumberindex`/секционный `$existingcmlist`**, если `$modinfo` используется далее по циклу, чтобы не сбить индекс оставшихся секций.
+    - `lang/en/local_mcp.php`: добавить `$string['populateerror_idnumberdup'] = 'Multiple modules share this idnumber; falling back to name-based matching.';`
+    - Тесты: `test_populate_course_idnumber_rename_preserves_cmid()` (переименование quiz/страницы с тем же `idnumber` → тот же cmid, `modulesdeleted=0`); `test_populate_course_idnumber_moves_across_sections()` (модуль с `idnumber` в другой секции → перенесён, `course_modules.section` изменился, cmid сохранён).
+  - **Ядро к проверке (`search_moodle_core`):** `moveto_module()` (`course/lib.php:1356`), `course_add_cm_to_section()` (`course/lib.php:557`), `delete_mod_from_section()` (`course/lib.php:974`), `get_coursemodule_from_id()` (`lib/modinfolib.php`), `set_coursemodule_idnumber()` (`course/lib.php:628`) — сигнатуры подтверждены при планировании
+  - **Зависимости:** шаг 2 (запись `idnumber` должна происходить до матчинга на последующих прогонах)
+  - **Проверка:** `php -l` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
+
+- [ ] **Шаг 4:** `course_schema.py` — поле `idnumber` во всех моделях модулей + прокидывание в payload
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (258 строк), `mcp-server/tests/test_moodle_mcp.py` (~2700 строк)
+  - **Точка правки:** модели `LabelModule`/`PageModule`/`BookModule`/`ResourceModule`/`UrlModule`/`QuizModule` (стр. 40–127); `section_to_payload()` (стр. 169–252)
+  - **Строк изменяется:** ~35 + тест ~30 (≤150)
   - **Модель:** local
   - **Риск:** low
-  - **Контракт:** после GPL-блока добавить `defined('MOODLE_INTERNAL') || die();`; добавить file-level docblock (`@package local_mcp`, `@copyright 2026`, `@license http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later`). Цель: `phpcs --standard=moodle version.php` → 0 ошибок (4 текущие ERROR устранены). Значения `component/version/requires/maturity/release` на этом шаге не менять.
+  - **Контракт:**
+    - Во все 6 моделей добавить `idnumber: str | None = Field(default=None, max_length=100)`.
+    - В `section_to_payload()` в каждый `modules.append({...})` добавить `"idnumber": module.idnumber or ""` (label включительно).
+    - Pytest: `test_course_schema_idnumber_validates()` — `idnumber=None` ок; строка 100 символов ок; 101 символ → `ValidationError`; `test_section_to_payload_emits_idnumber()`.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/version.php`; `docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/version.php` → exit 0
+  - **Зависимости:** нет (поле чистое, PHP примет `idnumber` после шага 2)
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+
+- [ ] **Шаг 5:** `moodle_client.py` + `server.py` — `include_system` в чтение структуры + `idnumber` в populate
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (866 строк), `mcp-server/src/moodle_mcp/server.py` (849 строк), `mcp-server/tests/test_moodle_mcp.py` (~2700 строк)
+  - **Точка правки:** `MoodleClient.get_course_structure()` (стр. 423–447) и `MoodleClient.populate_course()` (стр. 584–663); `_list_course_materials_impl()` (стр. 247–275) и инструмент `list_course_materials()` (стр. 510)
+  - **Строк изменяется:** ~40 + тест ~40 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:**
+    - `get_course_structure(courseid: int, include_system: bool = False)`: `payload = {"courseid": courseid, "include_system": 1 if include_system else 0}` (bool→int по конвенции `normalize_ws_bool`, стр. 46).
+    - `populate_course()`: в цикле модулей добавить `payload[f"{base_m}[idnumber]"] = module.get("idnumber", "")`.
+    - `ModuleMeta` (стр. 158–168): добавить `idnumber: str` и `is_system: bool`.
+    - `server.py`: `_list_course_materials_impl(settings, courseid, *, include_system: bool = False, moodle_transport=...)` и `list_course_materials(courseid: int | str, include_system: bool = False)` → проброс `include_system` в `client.get_course_structure`.
+    - Pytest: `test_get_course_structure_passes_include_system()` (форма `local_mcp_get_course_structure` с `include_system=0/1`); `test_populate_course_serializes_idnumber()`.
+  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Зависимости:** шаг 1 (PHP принимает `include_system`), шаг 2 (PHP принимает `idnumber`)
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`

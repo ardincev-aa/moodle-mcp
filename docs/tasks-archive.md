@@ -4,6 +4,16 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-15 → Этап 1 релиза v0.7.0 (#7, #6, #10, #35) — PHP-баги и техдолг
+
+- **Шаг 1 (Docs):** `.tools/moodle-rag/indexer.py` — `TARGET_PATHS` расширен (`mod/book/classes/event`, `mod/book/edit.php`, `mod/book/delete.php`), индекс пересобран (2265 чанков).
+- **Шаг 2 (#7, PHP):** `populate_course::resolve_and_prepare_section()` — `'visible' => $visible` (убран `$issectionnew ? 1 :`); тест `test_populate_course_section_visible_zero_applied()`.
+- **Шаг 3 (#6, PHP):** `populate_course::sync_book_chapters()` — чистка filearea `mod_book/chapter` + события `chapter_deleted`/`chapter_created`, ручной bump revision не добавляется; тест `test_populate_course_book_replace_syncs_chapters_and_events()`.
+- **Шаг 4 (#10, PHP):** `find_courses::execute()` — `categoryname` через `format_string(..., true)`; тест расширен.
+- **Шаг 5 (#10, PHP):** `get_course_structure::execute()` — `idnumber` курса через `format_string(..., true, ['context' => $context])`; тест `test_get_course_structure_basic()` расширен.
+- **Шаг 6 (#35, PHP):** `version.php` — file docblock + `defined('MOODLE_INTERNAL') || die();`, `phpcs --standard=moodle` → 0 ошибок.
+- **Гейты:** `phpcs --standard=moodle` — новых ошибок на затронутых строках нет; PHPUnit `local_mcp_testsuite` → `OK (87 tests, 656 assertions)`.
+
 ## 2026-12-15 → Этап 1 релиза v0.6.0 — экранирование угловых скобок + защита от усечения теста
 
 - **Шаг 1 (Python):** `quiz_builder.py` — `ALLOWED_HTML_TAGS`, `sanitize_html()` (экранирование голого `&` и тегов вне whitelist) с применением к `questiontext`/ответам/feedback в `_render_answers()`/`_render_truefalse_answers()`/`_render_question()`; `name` не трогается.

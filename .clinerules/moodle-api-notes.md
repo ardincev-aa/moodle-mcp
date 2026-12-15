@@ -21,6 +21,7 @@
 ## Поиск курсов (`local_mcp_find_courses`)
 - `read`, capability нет: `validate_context(context_system::instance())` (токен) → `$DB->get_records()` + фильтр в PHP (`mb_stripos` по shortname/fullname) — кросс-БД без `LIKE`.
 - Аргументы: `query` (PARAM_TEXT, `''`=все), `categoryid` (PARAM_INT, 0=все), `limit` (PARAM_INT 1..100, default 20). `SITEID` исключён; скрытые — без `moodle/course:viewhiddencourses`; `fullname` через `format_string(...,true)`, `shortname` сырой.
+- `format_string($text, true, ['context' => $context])` экранирует `&`→`&amp;` и угловые скобки (`<`/`>`); кавычки не трогает (entity-энкодинг только для `<`/`>`).
 
 ## Материалы курса (`local_mcp_get_module_content`)
 - Аргументы `courseid` + `cmids[]` (индексный синтаксис REST). На `cmid`: `content`, `format` (text|markdown), `truncated` (PHP отдаёт полный текст; батч-обрезка — только MCP-сервер), помодульные warnings.
@@ -73,6 +74,7 @@
 - `course_create_sections_if_missing($course,$numbers)` НЕ создаёт точные номера: `formatactions::section::create_from_object()` (course/format/classes/local/sectionactions.php) вставляет в конец (`$lastsection+1`), затем `move_section_to()`. На 1 секции 0: `range(1,3)`→1,2,3; одиночный `3`→только 1.
 - Гарантия точного номера — `range(1, max(1,$sectionnum))`; после создания перечитать `course_sections` через `$DB->get_records()`.
 - Внешний `catch (\Throwable)` в `process_module()` перехватывает `required_capability_exception` из вложенных try — ретрайз ПЕРЕД ним (иначе `populatedb`-failure).
+- `course_update_section($courseorid, $section, $data)` → `formatactions::section($courseorid)->update($sectioninfo, $data)` (`course/format/classes/local/sectionactions.php`, в т.ч. `transfer_visibility_to_cms()`); `visible` из `$sectiondata` сохраняется и для вновь созданной секции.
 
 ## Фикстуры секций PHPUnit (course/lib.php)
 - `course_create_sections_if_missing($course,$numbers)`: 2-й аргумент — **список**; скаляр `3` создаёт только секцию 3. Для 1–3 — `[1,2,3]`.
