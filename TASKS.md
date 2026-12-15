@@ -1,4 +1,73 @@
-# TASKS.md — текущий план
+# Текущий план: Этап 1 релиза v0.7.0 — PHP-баги и техдолг (#7, #6, #10, #35)
 
-План Этапа 1 (v0.6.0) полностью выполнен и перенесён в `docs/tasks-archive.md`.
-Активной задачи нет — поставьте новую через `/plan-tasks`.
+- [x] **Шаг 1:** Расширить индекс RAG ядра (`mod_book` events + edit/delete.php)
+  - **Слой:** Docs
+  - **Файлы:** `.tools/moodle-rag/indexer.py` (1 файл, правка `TARGET_PATHS`)
+  - **Точка правки:** `TARGET_PATHS` — список путей; строки 14–51 — подсказка
+  - **Строк изменяется:** ~5 (≤150)
+  - **Модель:** [CLOUD]
+  - **Риск:** low
+  - **Контракт:** добавить в `TARGET_PATHS`: `"../../moodle-code/public/mod/book/classes/event"`, `"../../moodle-code/public/mod/book/edit.php"`, `"../../moodle-code/public/mod/book/delete.php"`; пересобрать индекс `cd .tools/moodle-rag && uv run python indexer.py`.
+  - **Ядро к проверке (`search_moodle_core`):** нет (это подготовка индекса; после пересборки символы `\mod_book\event\chapter_created::create_from_chapter` / `chapter_deleted` станут доступны)
+  - **Зависимости:** нет
+  - **Проверка:** `cd .tools/moodle-rag && uv run python indexer.py` → OK (индекс пересобран, символов больше)
+
+- [ ] **Шаг 2:** #7 — `visible=0` применяется при создании новой секции
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1427 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
+  - **Точка правки:** `populate_course::resolve_and_prepare_section()` — якорь; строка 763 — подсказка
+  - **Строк изменяется:** ~1 + тест ~40 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:** заменить `'visible' => $issectionnew ? 1 : $visible,` на `'visible' => $visible,`. `$visible` уже клампится в `execute()` (`max(0,min(1,(int)$rawsection['visible']))`). Публичный WS-контракт `local_mcp_populate_course` не меняется. Тест `test_populate_course_section_visible_zero_applied()`: `populate_course` с секцией `sectionnum=1, visible=0` → `get_fast_modinfo()->get_section_info(1)->visible === 0` (образец — `test_populate_course_url_visible_zero_applied()`, строки ~4390).
+  - **Ядро к проверке (`search_moodle_core`):** `course_update_section()` (`course/lib.php`) — подтвердить, что `visible` в `$sectiondata` сохраняется и для вновь созданной секции
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
+
+- [ ] **Шаг 3:** #6 — `sync_book_chapters()`: чистка filearea + события `chapter_created`/`chapter_deleted`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1427 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
+  - **Точка правки:** `populate_course::sync_book_chapters()` — якорь; строки 1332–1382 — подсказка
+  - **Строк изменяется:** ~45 + тест ~60 (≤150)
+  - **Модель:** local
+  - **Риск:** medium
+  - **Контракт:** (сигнатура `sync_book_chapters(int $bookid, int $courseid, string $title, array $chapters, array &$warnings)` не меняется). Резолвить `$cm = get_coursemodule_from_instance('book', $bookid)` (при `false` — warning `populatebookchaptersyncfailed`); `$context = context_module::instance($cm->id)`; `$book = $DB->get_record('book', ['id' => $bookid])`. Загрузить `$existing = $DB->get_records('book_chapters', ['bookid' => $bookid])`; для каждой: `get_file_storage()->delete_area_files($context->id, 'mod_book', 'chapter', $chapter->id)` + `\mod_book\event\chapter_deleted::create_from_chapter($book, $context, $chapter)->trigger()`, затем удалить по id. Для каждой новой главы после `insert_record()` собрать chapter-объект с `id` и триггерить `\mod_book\event\chapter_created::create_from_chapter($book, $context, $chapter)->trigger()`. Ручной bump `book.revision` **не добавлять** (делается `book_update_instance()`). Ошибки → warning `populatebookchaptersyncfailed`. Тест `test_populate_course_book_replace_syncs_chapters_and_events()`: повторный `replace` с тем же именем книги → число глав = схеме, `cmid` книги сохранён, события зафиксированы через `$this->redirectEvents()` (образец — `test_populate_course_book_replace_bumps_revision()`, ~1672).
+  - **Ядро к проверке (`search_moodle_core`):** `\mod_book\event\chapter_created::create_from_chapter()`, `\mod_book\event\chapter_deleted::create_from_chapter()` (`mod/book/classes/event/`), `file_storage::delete_area_files()` (`lib/filestorage/file_storage.php`), `get_coursemodule_from_instance()` (`lib/modinfolib.php`), `context_module::instance()`
+  - **Зависимости:** шаг 1 (индекс), шаг 2 (тот же файл, править последовательно)
+  - **Проверка:** `php -l` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
+
+- [ ] **Шаг 4:** #10 — `format_string` для `categoryname` в `find_courses`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_courses.php` (233 строки), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
+  - **Точка правки:** `find_courses::execute()` — якорь; строки 196–198 — подсказка
+  - **Строк изменяется:** ~3 + тест ~15 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:** `'categoryname' => format_string((string) $categorynames[(int) $row->category], true)` (null-safe через isset, как сейчас). WS-контракт `local_mcp_find_courses` не меняется (`categoryname` — `PARAM_TEXT`). Тест: расширить `test_find_courses_category_filter_and_categoryname()` — категория с HTML-спецсимволами в имени → ассерт экранирования.
+  - **Ядро к проверке (`search_moodle_core`):** `format_string()` (`lib/weblib.php`)
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/find_courses.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `find_courses.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
+
+- [ ] **Шаг 5:** #10 — `format_string` для `idnumber` в `get_course_structure`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (505 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
+  - **Точка правки:** `get_course_structure::execute()` — якорь; строка 252 — подсказка
+  - **Строк изменяется:** ~1 + тест ~15 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:** `'idnumber' => format_string((string) $course->idnumber, true, ['context' => $context])` (консистентно с `fullname`/`shortname` в строках 250–251). WS-контракт `local_mcp_get_course_structure` не меняется. Тест: расширить `test_get_course_structure_basic()` — курс с `idnumber`, ассерт форматирования.
+  - **Ядро к проверке (`search_moodle_core`):** `format_string()` (`lib/weblib.php`)
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/get_course_structure.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `get_course_structure.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
+
+- [ ] **Шаг 6:** #35 — устранить легаси phpcs в `version.php`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/version.php` (21 строка)
+  - **Точка правки:** весь файл (перезапись целиком, ≤250 строк допустимо)
+  - **Строк изменяется:** ~15 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:** после GPL-блока добавить `defined('MOODLE_INTERNAL') || die();`; добавить file-level docblock (`@package local_mcp`, `@copyright 2026`, `@license http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later`). Цель: `phpcs --standard=moodle version.php` → 0 ошибок (4 текущие ERROR устранены). Значения `component/version/requires/maturity/release` на этом шаге не менять.
+  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/version.php`; `docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/version.php` → exit 0
