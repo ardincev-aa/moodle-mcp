@@ -3,7 +3,7 @@
 > Только подтверждённые тестами факты. Якоря ядра — `путь/файл.php:Class::method` / `:function_name()` (без номеров строк: дрейфуют между версиями).
 
 ## Каркас плагина
-- `version.php`: `component=local_mcp`, `version=2026121500`, `requires=2025100600` (Moodle 5.1+), `maturity=MATURITY_ALPHA`, `release='0.5.0'`.
+- `version.php`: `component=local_mcp`, `version=2026121501`, `requires=2025100600` (Moodle 5.1+), `maturity=MATURITY_ALPHA`, `release='0.6.0'`.
 - `db/services.php`: функция в `$functions` (+опц. сервис в `$services`); ключи `classname`/`methodname`/`description`/`type('write')`/`ajax(false)`; `capabilities` — список через запятую, `external_api::validate_context()` требует его **целиком** (И). Разные права у веток (`ensure_course`: create/update/changecategory) → `''`, `require_capability` в `execute()` под ветку.
 - External API: `namespace local_mcp\external;`, база `core_external\external_api`; три статики `execute_parameters()` / `execute(...)` / `execute_returns()`.
 
@@ -43,7 +43,8 @@
 ## Наполнение (`local_mcp_populate_course`)
 - `create_module()`: `require_capability('mod/'.$modtype.':addinstance', context_course)` для label/page/book/quiz/url (add_moduleinfo не проверяет); `process_module()` пробрасывает `required_capability_exception` (не «DB error»).
 - Матчинг `replace` — ключ `mb_strtolower(modname).'|'.mb_strtolower(trim(name))` одинаково в `index_existing_modules()` и `process_module()`.
-- Сигнатура: `execute(int $courseid, string $mode='replace', array $sections=[])`; `sections=[['sectionnum'=>1,'modules'=>[...]]]`; ответ чистить `external_api::clean_returnvalue(X::execute_returns(),...)`.
+- Сигнатура: `execute(int $courseid, string $mode='replace', array $sections=[], bool $allow_shrink=false)`; `sections=[['sectionnum'=>1,'modules'=>[...]]]`; ответ чистить `external_api::clean_returnvalue(X::execute_returns(),...)`.
+- Защита от усечения теста (#43): в `replace` уменьшение числа вопросов quiz при `allow_shrink=false` бросает `\moodle_exception` с `errorcode='quizshrinkblocked'` (текст содержит старое/новое число и `allow_shrink`); `process_module()` ретрайзит его до внешнего `catch (\Throwable)` (§74).
 
 ## Книга (`mod_book`) и кэш курса
 - `book_update_instance()` (mod/book/lib.php) сам инкрементит `book.revision` (из update_moduleinfo→update_module): ручной bump даёт двойной revision.
