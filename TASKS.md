@@ -67,7 +67,7 @@
   - **Зависимости:** шаг 3
   - **Проверка:** `php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf`/`phpcs --standard=moodle`; затем `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive && php admin/cli/purge_caches.php && php public/admin/tool/phpunit/cli/init.php`
 
-- [ ] **Шаг 5:** PHPUnit: гейт усечения + append без удаления
+- [x] **Шаг 5:** PHPUnit: гейт усечения + append без удаления
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (4363 строки, append-mostly)
   - **Точка правки:** рядом с `test_populate_course_quiz_replace_idempotent()` (:3677) / `test_populate_course_quiz_replace_applies_maxgrade()`

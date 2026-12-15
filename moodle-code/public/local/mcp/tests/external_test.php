@@ -3987,6 +3987,189 @@ XML;
     }
 
     /**
+     * Issue #33: populate_course in replace mode must refuse to shrink an existing quiz
+     * when fewer question ids are supplied and allow_shrink is not set. The request must
+     * be rejected as a whole and the existing slots must survive.
+     */
+    public function test_populate_course_quiz_replace_shrink_blocked_without_allow_shrink(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $questionids = $this->create_question_ids($courseid, 20, 'Shrink Blocked Category');
+        $this->assertCount(20, $questionids);
+
+        // First run: create the quiz with all 20 questions.
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $this->build_quiz_sections($questionids))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $this->assertSame(20, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]));
+
+        // Second run: only 6 of the 20 questions, allow_shrink not set.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $this->build_quiz_sections($questionids, 6))
+        );
+        $this->assertFalse($second['success'], 'A shrinking replace without allow_shrink must be rejected.');
+        $this->assertSame(
+            20,
+            (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'A rejected shrink must leave all existing question slots intact.'
+        );
+    }
+
+    /**
+     * Issue #33: populate_course in replace mode with allow_shrink=true must replace the
+     * quiz with the smaller question set while keeping the same cmid.
+     */
+    public function test_populate_course_quiz_replace_shrink_allowed_with_flag(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $questionids = $this->create_question_ids($courseid, 20, 'Shrink Allowed Category');
+        $this->assertCount(20, $questionids);
+
+        // First run: create the quiz with all 20 questions.
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $this->build_quiz_sections($questionids))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+
+        // Second run: only 6 questions, allow_shrink=true.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $this->build_quiz_sections($questionids, 6), true)
+        );
+        $this->assertTrue($second['success'], 'A shrinking replace with allow_shrink must succeed.');
+        $this->assertSame('updated', $second['modules'][0]['action']);
+        $this->assertSame(
+            $cmid,
+            (int) $second['modules'][0]['cmid'],
+            'An allowed shrink must keep the same course module id.'
+        );
+        $this->assertSame(
+            6,
+            (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'An allowed shrink must leave exactly the requested number of slots.'
+        );
+    }
+
+    /**
+     * Issue #33: populate_course in append mode must not touch an existing quiz at all —
+     * its slots, cmid and instance survive untouched.
+     */
+    public function test_populate_course_quiz_append_keeps_existing_quiz_slots(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $questionids = $this->create_question_ids($courseid, 20, 'Append Keeps Slots Category');
+        $this->assertCount(20, $questionids);
+
+        // First run: create the quiz with all 20 questions.
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $this->build_quiz_sections($questionids))
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+
+        // Second run: append mode re-uses the same quiz name with only 6 questions.
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', $this->build_quiz_sections($questionids, 6))
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(
+            20,
+            (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
+            'Append mode must not remove slots from the existing quiz.'
+        );
+        // The append payload carries no cmid, so the existing module is matched by
+        // name; the instance must survive untouched.
+        $this->assertSame(
+            $quizid,
+            (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST),
+            'Append mode must keep the existing course module untouched.'
+        );
+    }
+
+    /**
+     * Import $count questions through import_xml and return their ids.
+     *
+     * @param int $courseid The course to import into.
+     * @param int $count The number of question ids to return.
+     * @param string $categoryname The category name for the import.
+     * @return array The imported question ids.
+     */
+    private function create_question_ids(int $courseid, int $count, string $categoryname): array {
+        $xml = $this->get_sample_xml();
+        // The sample XML yields 2 questions; duplicate the question blocks to reach $count.
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $questions = $dom->getElementsByTagName('question');
+        $blocks = [];
+        foreach ($questions as $question) {
+            $blocks[] = $dom->saveXML($question);
+        }
+        $this->assertNotEmpty($blocks, 'The sample XML must contain question blocks.');
+        $merged = '';
+        for ($i = 0; $i < $count; $i++) {
+            $merged .= $blocks[$i % count($blocks)];
+        }
+        $newdom = new \DOMDocument('1.0', 'UTF-8');
+        $newdom->loadXML('<quiz>' . $merged . '</quiz>');
+        $fullxml = $newdom->saveXML();
+
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $fullxml, $categoryname)
+        );
+        $this->assertTrue($importres['success']);
+        return array_map('intval', (array) $importres['questionids']);
+    }
+
+    /**
+     * Build a single-quiz populate_course section payload.
+     *
+     * @param array $questionids The question ids to place in the quiz.
+     * @param int|null $limit Optional cap on the number of question ids.
+     * @return array The sections payload for populate_course.
+     */
+    private function build_quiz_sections(array $questionids, ?int $limit = null): array {
+        $ids = $limit === null ? $questionids : array_slice($questionids, 0, $limit);
+        return [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'quiz',
+                'name' => 'Тест усечения',
+                'intro' => '<p>v1</p>',
+                'maxgrade' => 10.0,
+                'visible' => 1,
+                'questionids' => $ids,
+            ]],
+        ]];
+    }
+
+    /**
      * Issue #25: an unchanged label must be updated in place (same cmid), while a label whose
      * content really changed is recreated with a new cmid.
      */
