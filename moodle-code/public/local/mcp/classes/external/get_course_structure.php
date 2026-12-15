@@ -249,7 +249,7 @@ class get_course_structure extends external_api {
             'courseid' => (int) $course->id,
             'fullname' => format_string($course->fullname, true, ['context' => $context]),
             'shortname' => format_string($course->shortname, true, ['context' => $context]),
-            'idnumber' => (string) $course->idnumber,
+            'idnumber' => format_string((string) $course->idnumber, true, ['context' => $context]),
             'sections' => $sections,
             'warnings' => [],
         ];

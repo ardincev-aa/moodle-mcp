@@ -474,7 +474,10 @@ XML;
         $this->resetAfterTest(true);
         $this->setAdminUser();
 
-        $course = $this->getDataGenerator()->create_course(['fullname' => 'Structure Test Course']);
+        $course = $this->getDataGenerator()->create_course([
+            'fullname' => 'Structure Test Course',
+            'idnumber' => 'CS <b>101</b> & "X"',
+        ]);
         $page = $this->create_page_module($course);
 
         $res = external_api::clean_returnvalue(
@@ -484,6 +487,9 @@ XML;
 
         $this->assertTrue($res['success']);
         $this->assertSame('Structure Test Course', $res['fullname']);
+        // Idnumber must be passed through format_string (HTML entities escaped).
+        $this->assertStringNotContainsString('<b>', $res['idnumber']);
+        $this->assertStringContainsString('&amp;', $res['idnumber']);
         $this->assertNotEmpty($res['sections'], 'Course should report at least one section.');
 
         // The page module must appear with supported=true and a positive estimate.

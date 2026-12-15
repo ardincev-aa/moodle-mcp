@@ -48,7 +48,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/find_courses.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `find_courses.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 5:** #10 — `format_string` для `idnumber` в `get_course_structure`
+- [x] **Шаг 5:** #10 — `format_string` для `idnumber` в `get_course_structure`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (505 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
   - **Точка правки:** `get_course_structure::execute()` — якорь; строка 252 — подсказка
