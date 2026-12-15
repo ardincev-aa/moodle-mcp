@@ -2,6 +2,31 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [v0.5.0] — 2026-12-15
+
+Минорный релиз: поддержка модуля `url` (`mod_url`), управление видимостью секций и модулей, транспорт `streamable-http` и удалённая передача файлов ресурсов.
+
+### Добавлено
+- **Модуль `url` (`mod_url`) в `populate_course`:** создание и обновление ссылок (`externalurl`, `display` 0..6, `visible`); пустой `externalurl` даёт warning `populateurlrequired`; нормализация пустого URL в `http://` учитывается при чтении.
+- **Поле `url` и `visible` (int 0/1) в структуре курса (`get_course_structure`):** секции и модули отдают `visible`; модули `url` дополнительно отдают `url` через `get_module_external_url()`.
+- **Per-module `visible` (0|1) и `UrlModule` в Python-схеме:** `CourseSchema` поддерживает `visible` у секций и каждого модуля (дефолт 1) и тип `url` с валидацией схемы `http`/`https` (`externalurl`, `display` 0..6); сериализация `externalurl` и `visible` в `populate_course`.
+- **Транспорт `streamable-http`:** конфигурация через CLI/env (`MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `MCP_PATH`, `MCP_MAX_REQUEST_BODY_SIZE`).
+- **Удалённая передача файла ресурса (`upload_course_resource`):** `file_content_base64` + `filename` (декодирование в память, проверка Path Traversal и лимита 15 МБ до сетевых вызовов).
+
+### Изменено
+- **Декомпозиция `server.py`:** курсовые impl-инструменты вынесены в `course_tools.py`, общие хелперы — в `_shared.py` (без циклического импорта).
+- **Единый `collation_key()` в `content_helper`:** коллационная эквивалентность `shortname`/категорий (`PAD SPACE`, регистр, NBSP/ZWSP/BOM) и корректный перенос категории при `ensure_course`.
+
+### Исправлено
+- **Канонизация пробелов в именах категорий (#41):** `collation_key()` схлопывает повторяющиеся/крайние пробелы, `find_or_create_category::canonical_name()` канонизирует имя до поиска и до создания категории — `" qa  wiki stage "` больше не дублирует `"QA Wiki Stage"`.
+- **Чтение `mod_url` в `get_course_materials` (#42):** добавлен `case 'url'` + `read_external_url()` (только `externalurl`, без `intro`); плейсхолдер `http://`/`https://` трактуется как отсутствие URL (warning `urlmissing`).
+- **Права `upload_draft_file` (#32):** `moodle/user:manageownfiles` проверяется в контексте пользователя (`context_user::instance($USER->id)`), а не `context_system`.
+- **Коллационный паритет shortname/категорий и переноса (#31, W2, W3):** поиск категорий и `shortname` ведётся по коллационно-эквивалентному ключу без `LIKE`.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121500`, `$plugin->release = '0.5.0'`.
+- Python MCP-сервер: версия `0.5.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
 ## [v0.4.3] — 2026-12-13
 
 Патч-релиз совместимости с MySQL 8.4, закрывающий #33 и #34.

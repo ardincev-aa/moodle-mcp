@@ -3,7 +3,7 @@
 > Только подтверждённые тестами факты. Якоря ядра — `путь/файл.php:Class::method` / `:function_name()` (без номеров строк: дрейфуют между версиями).
 
 ## Каркас плагина
-- `version.php`: `component=local_mcp`, `version=2026121200`, `requires=2025100600` (Moodle 5.1+), `maturity=MATURITY_ALPHA`, `release='0.4.1'`.
+- `version.php`: `component=local_mcp`, `version=2026121500`, `requires=2025100600` (Moodle 5.1+), `maturity=MATURITY_ALPHA`, `release='0.5.0'`.
 - `db/services.php`: функция в `$functions` (+опц. сервис в `$services`); ключи `classname`/`methodname`/`description`/`type('write')`/`ajax(false)`; `capabilities` — список через запятую, `external_api::validate_context()` требует его **целиком** (И). Разные права у веток (`ensure_course`: create/update/changecategory) → `''`, `require_capability` в `execute()` под ветку.
 - External API: `namespace local_mcp\external;`, база `core_external\external_api`; три статики `execute_parameters()` / `execute(...)` / `execute_returns()`.
 
@@ -109,3 +109,4 @@
 - `url_add_instance()`/`url_update_instance()` (mod/url/lib.php): читают externalurl, display, popupwidth/height (POPUP), printintro (AUTO/EMBED/FRAME); нормализация `url_fix_submitted_url()` (mod/url/locallib.php: trim+html_entity_decode+префикс `http://`). `url_update_instance()`: `$data->id=$data->instance` + `update_record('url',$data)`.
 - PHPUnit: phpcs запрещает `unserialize()` — проверять `assertStringContainsString('"printintro";i:0;',$urlrecord->displayoptions)`; `find_structured_module(array $result, int $cmid)` ищет по cmid. (76 tests, 568 assertions, W3.)
 - `url_add_instance()`/`url_update_instance()` нормализуют пустой `externalurl` в `'http://'` через `url_fix_submitted_url()` (mod/url/locallib.php) — при чтении контента плейсхолдер `http://`/`https://` считать пустым (#42).
+- `get_course_materials` (`local_mcp_get_module_content`) для `mod_url` возвращает только `externalurl` без `intro` — контракт «URL only» (согласован с оценкой `mb_strlen($url)` в `get_course_structure` и конвенцией `mod_page`).
