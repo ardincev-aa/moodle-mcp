@@ -306,6 +306,8 @@ class get_course_structure extends external_api {
         // Idnumber is not part of the cached cm_info payload, so read it from the
         // course_modules record (DML API, cross-DB safe).
         $idnumber = (string) $DB->get_field('course_modules', 'idnumber', ['id' => $cm->id], IGNORE_MISSING);
+        // Escape for parity with the course-level idnumber (the module idnumber is raw DB text).
+        $idnumber = format_string($idnumber, true, ['context' => $cm->context]);
         return [
             'cmid' => (int) $cm->id,
             'modname' => (string) $cm->modname,
