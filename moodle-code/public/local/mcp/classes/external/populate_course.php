@@ -110,6 +110,12 @@ class populate_course extends external_api {
             'courseid' => new external_value(PARAM_INT, 'ID of the course to populate'),
             'mode' => new external_value(PARAM_ALPHA, 'Population mode: replace (delete existing modules) or append', VALUE_DEFAULT, 'replace'),
             'sections' => new external_multiple_structure($sectionstructure, 'Sections with their modules', VALUE_DEFAULT, []),
+            'allow_shrink' => new external_value(
+                PARAM_BOOL,
+                'Allow replacing a quiz with fewer questions than it currently has',
+                VALUE_DEFAULT,
+                false
+            ),
         ]);
     }
 
@@ -138,9 +144,15 @@ class populate_course extends external_api {
      * @param int $courseid Course ID.
      * @param string $mode 'replace' or 'append'.
      * @param array $sections List of section definition arrays.
+     * @param bool $allowshrink When true, permits replacing a quiz with fewer questions.
      * @return array {success, courseid, sectionsprocessed, modulescreated, modulesupdated, modulesdeleted, modules, warnings}
      */
-    public static function execute(int $courseid, string $mode = 'replace', array $sections = []): array {
+    public static function execute(
+        int $courseid,
+        string $mode = 'replace',
+        array $sections = [],
+        bool $allowshrink = false
+    ): array {
         global $DB;
 
         // Reject any mode other than the two supported ones instead of silently
@@ -158,11 +170,13 @@ class populate_course extends external_api {
             'courseid' => (int) $courseid,
             'mode' => $mode,
             'sections' => is_array($sections) ? array_values($sections) : [],
+            'allow_shrink' => (bool) $allowshrink,
         ]);
         // Everything below works on the validated payload so defaults are always present.
         $courseid = (int) $params['courseid'];
         $mode = (string) $params['mode'];
         $sections = (array) $params['sections'];
+        $allowshrink = (bool) $params['allow_shrink'];
 
         try {
             $course = get_course($courseid);
@@ -255,6 +269,7 @@ class populate_course extends external_api {
                     (object) $section,
                     is_array($module) ? $module : [],
                     $mode,
+                    $allowshrink,
                     $existingcmlist,
                     $orderedcmids,
                     $modulereport,
@@ -456,6 +471,7 @@ class populate_course extends external_api {
      * @param object $section Target section record.
      * @param array $module Schema definition of the module.
      * @param string $mode 'replace' or 'append'.
+     * @param bool $allowshrink When true, permits replacing a quiz with fewer questions.
      * @param array &$existingcmlist Unused existing modules, consumed on match.
      * @param array &$orderedcmids Final cmid sequence of the section.
      * @param array &$modulereport Per-module action report of the response.
@@ -471,6 +487,7 @@ class populate_course extends external_api {
         object $section,
         array $module,
         string $mode,
+        bool $allowshrink,
         array &$existingcmlist,
         array &$orderedcmids,
         array &$modulereport,
@@ -517,12 +534,17 @@ class populate_course extends external_api {
                         $section,
                         $matchedcm,
                         ['modname' => $modname, 'name' => $modulename] + $module,
-                        $warnings
+                        $warnings,
+                        $allowshrink
                     );
                 } catch (\required_capability_exception $e) {
                     // A capability rejection must abort the request, not be reported as a DB error.
                     throw $e;
                 } catch (\Throwable $e) {
+                    if ($e instanceof \moodle_exception && $e->errorcode === 'quizshrinkblocked') {
+                        // The truncation gate is a hard refusal: reject the whole request.
+                        throw $e;
+                    }
                     error_log('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
                         ']: ' . $e->getMessage());
                     return self::failure(
@@ -1076,6 +1098,7 @@ class populate_course extends external_api {
      * @param object $cm Existing course module record to update in place.
      * @param array $module Validated schema definition of the module.
      * @param array &$warnings Warning list, appended on recoverable failures.
+     * @param bool $allowshrink When true, permits replacing a quiz with fewer questions.
      * @return array|false ['action' => 'updated', 'cmid' => int] on success, false on a recoverable failure.
      */
     protected static function update_module(
@@ -1083,7 +1106,8 @@ class populate_course extends external_api {
         object $section,
         object $cm,
         array $module,
-        array &$warnings
+        array &$warnings,
+        bool $allowshrink = false
     ): array|false {
         global $CFG, $DB;
 
@@ -1129,7 +1153,8 @@ class populate_course extends external_api {
                 $questionids,
                 $maxgrade,
                 $visible,
-                $warnings
+                $warnings,
+                $allowshrink
             );
         }
 
@@ -1217,6 +1242,7 @@ class populate_course extends external_api {
      * @param float $maxgrade Maximum grade of the quiz.
      * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
      * @param array &$warnings Warning list, appended on recoverable failures.
+     * @param bool $allowshrink When true, permits replacing a quiz with fewer questions.
      * @return array|false ['action' => 'updated', 'cmid' => int] on success, false on failure.
      */
     protected static function update_quiz_module(
@@ -1227,7 +1253,8 @@ class populate_course extends external_api {
         array $questionids,
         float $maxgrade,
         int $visible,
-        array &$warnings
+        array &$warnings,
+        bool $allowshrink = false
     ): array|false {
         try {
             $result = \local_mcp\external\create_quiz::update_quiz(
@@ -1237,13 +1264,18 @@ class populate_course extends external_api {
                 $intro,
                 $questionids,
                 (float) $maxgrade,
-                $visible
+                $visible,
+                $allowshrink
             );
         } catch (\required_capability_exception $e) {
             // A capability rejection must abort the request instead of being downgraded to a
             // warning: otherwise the existing quiz silently keeps its old settings.
             throw $e;
         } catch (\Throwable $e) {
+            if ($e instanceof \moodle_exception && $e->errorcode === 'quizshrinkblocked') {
+                // The truncation gate is a hard refusal: reject the whole request.
+                throw $e;
+            }
             error_log('MCPPopulateCourse quiz update delegation failure: ' . $e->getMessage());
             $result = ['success' => false, 'warnings' => []];
         }

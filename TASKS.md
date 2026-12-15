@@ -51,7 +51,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/create_quiz.php` → `phpcbf`/`phpcs --standard=moodle` по файлу; затем `find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 4:** Проброс `allow_shrink` через `populate_course` (WS-контракт)
+- [x] **Шаг 4:** Проброс `allow_shrink` через `populate_course` (WS-контракт)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1340 строк)
   - **Точка правки:** `populate_course::execute_parameters()` (:52–114), `execute()` (:143–165), `update_module()` (:1081–1134, quiz-ветка :1119–1133), `update_quiz_module()` (:1222–1273)
