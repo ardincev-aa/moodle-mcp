@@ -689,6 +689,7 @@ def build_or_update_course(
     category_name: str,
     schema: CourseSchema,
     mode: Literal["replace", "append"] = "replace",
+    allow_shrink: bool = False,
     visible_on_create: Literal[0, 1] = 0,
 ) -> BuildCourseResult | ToolFailure:
     """Создать (или обновить) курс и наполнить его из схемы CourseSchema.
@@ -737,6 +738,8 @@ def build_or_update_course(
         ``modulesupdated`` и отчёт ``modules[]`` с полем ``action`` (``created`` | ``updated``).
         append — только добавлять;
 
+    @param allow_shrink true — разрешить replace quiz-модуля с меньшим числом вопросов,
+        чем сейчас в тесте (иначе запрос отклоняется ошибкой quizshrinkblocked);
     @param visible_on_create видимость курса при создании (0 — скрыт, 1 — виден);
     @return сводка BuildCourseResult либо ToolFailure {"success": False, "error"}.
     """
@@ -755,7 +758,7 @@ def build_or_update_course(
     settings = Settings()  # pydantic BaseSettings читает MOODLE_URL/MOODLE_TOKEN из .env
     return _build_or_update_course_impl(
         settings, shortname, fullname, category_name, schema, mode=mode,
-        visible_on_create=visible_on_create,
+        allow_shrink=allow_shrink, visible_on_create=visible_on_create,
     )
 
 

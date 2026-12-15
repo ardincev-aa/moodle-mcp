@@ -586,6 +586,7 @@ class MoodleClient:
         courseid: int,
         sections: list[dict[str, object]],
         mode: Literal["replace", "append"] = "replace",
+        allow_shrink: bool = False,
     ) -> PopulateCourseResult:
         """Наполнить курс секциями и модулями (label/page/book/quiz/resource/url).
 
@@ -597,6 +598,9 @@ class MoodleClient:
             mode: ``replace`` — обновлять существующие модули целевых секций на месте
                 (сохраняя ``cmid`` и ``instance``), удалять только те, которых нет в схеме;
                 ``append`` — только добавлять.
+            allow_shrink: ``True`` — разрешить замену quiz-модуля с меньшим числом
+                вопросов, чем сейчас в тесте (иначе PHP-сторона отклоняет запрос
+                ошибкой ``quizshrinkblocked``).
 
         Returns:
             Dict от WS: ``{success, courseid, sectionsprocessed, modulescreated,
@@ -610,7 +614,11 @@ class MoodleClient:
                 наполнение курса завершилось с ``success=false``.
         """
         # REST кодирует вложенные массивы индексным синтаксисом.
-        payload: dict[str, object] = {"courseid": courseid, "mode": mode}
+        payload: dict[str, object] = {
+            "courseid": courseid,
+            "mode": mode,
+            "allow_shrink": allow_shrink,
+        }
         for i, section in enumerate(sections):
             base_s = f"sections[{i}]"
             payload[f"{base_s}[sectionnum]"] = section.get("sectionnum", -1)

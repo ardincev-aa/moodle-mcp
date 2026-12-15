@@ -317,6 +317,7 @@ def _build_or_update_course_impl(
     category_name: str,
     schema: CourseSchema,
     mode: Literal["replace", "append"] = "replace",
+    allow_shrink: bool = False,
     visible_on_create: Literal[0, 1] = 0,
     *,
     moodle_transport: httpx.BaseTransport | None = None,
@@ -334,6 +335,7 @@ def _build_or_update_course_impl(
         shortname, fullname, category_name: реквизиты курса и категории;
         schema: валидированная схема курса;
         mode: ``replace`` — пересоздать модули секций, ``append`` — только добавить;
+        allow_shrink: ``True`` — разрешить replace quiz-модуля с меньшим числом вопросов;
         visible_on_create: видимость курса при создании (0 — скрыт, 1 — виден);
         moodle_transport: транспорт httpx для мок-тестов.
 
@@ -458,7 +460,7 @@ def _build_or_update_course_impl(
             warnings.extend(course.get("warnings") or [])
 
             result_data: dict[str, object] = client.populate_course(
-                courseid, sections_payload, mode=mode
+                courseid, sections_payload, mode=mode, allow_shrink=allow_shrink
             )
             # Пробрасываем warnings WS populate_course: без этого предупреждения Moodle
             # (например, о неудачном обновлении quiz в режиме replace) терялись бы в ответе.
