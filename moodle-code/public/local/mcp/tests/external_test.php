@@ -4862,4 +4862,122 @@ XML;
             'An empty idnumber must not overwrite the stored value.'
         );
     }
+
+    /**
+     * Test that a module matched by idnumber keeps its cmid when it is renamed.
+     */
+    public function test_populate_course_idnumber_rename_preserves_cmid(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $first = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'page',
+                'name' => 'Original Page',
+                'content' => '<p>Body</p>',
+                'idnumber' => 'P-RENAME',
+                'visible' => 1,
+            ]],
+        ]];
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $first)
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+
+        // The same idnumber with a new name must update the module in place.
+        $renamed = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'page',
+                'name' => 'Renamed Page',
+                'content' => '<p>Body</p>',
+                'idnumber' => 'P-RENAME',
+                'visible' => 1,
+            ]],
+        ]];
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $renamed)
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame(0, $second['modulesdeleted'], 'The renamed module must not be deleted as a leftover.');
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid'], 'The idnumber match must keep the cmid.');
+        $this->assertSame('updated', (string) $second['modules'][0]['action']);
+
+        $instanceid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+        $this->assertSame(
+            'Renamed Page',
+            (string) $DB->get_field('page', 'name', ['id' => $instanceid]),
+            'The matched module instance must carry the new name.'
+        );
+    }
+
+    /**
+     * Test that a module matched by idnumber in another section is moved, keeping its cmid.
+     */
+    public function test_populate_course_idnumber_moves_across_sections(): void {
+        global $DB;
+
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course(['numsections' => 2]);
+        $courseid = (int) $course->id;
+
+        $initial = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'page',
+                'name' => 'Moving Page',
+                'content' => '<p>Body</p>',
+                'idnumber' => 'P-MOVE',
+                'visible' => 1,
+            ]],
+        ]];
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $initial)
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $oldsectionid = (int) $DB->get_field('course_modules', 'section', ['id' => $cmid]);
+
+        // Full schema: section 1 is processed first (its leftover must survive) and section 2
+        // claims the module through its idnumber.
+        $moved = [
+            ['sectionnum' => 1, 'modules' => []],
+            ['sectionnum' => 2, 'modules' => [[
+                'modname' => 'page',
+                'name' => 'Moving Page Renamed',
+                'content' => '<p>Body</p>',
+                'idnumber' => 'P-MOVE',
+                'visible' => 1,
+            ]]],
+        ];
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $moved)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(0, $result['modulesdeleted'], 'The moved module must not be deleted in section 1.');
+        $this->assertSame($cmid, (int) $result['modules'][0]['cmid'], 'The cross-section match must keep the cmid.');
+
+        $newsectionid = (int) $DB->get_field('course_modules', 'section', ['id' => $cmid]);
+        $this->assertNotSame($oldsectionid, $newsectionid, 'The module must be re-attached to the target section.');
+        $targetsection = $DB->get_record('course_sections', ['course' => $courseid, 'section' => 2], '*', MUST_EXIST);
+        $this->assertSame((int) $targetsection->id, $newsectionid);
+        $this->assertContains(
+            (string) $cmid,
+            explode(',', (string) $targetsection->sequence),
+            'The moved module must be listed in the target section sequence.'
+        );
+    }
 }

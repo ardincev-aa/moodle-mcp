@@ -77,6 +77,7 @@ $string['courseerror_accessdenied'] = 'You do not have permission to create or u
 // alphanumeric warning codes reported per section/module.
 $string['populateerror_courseinvalid'] = 'The specified course could not be found or is not accessible.';
 $string['populateerror_db'] = 'A database error occurred while populating the course. Check the server logs for details.';
+$string['populateerror_idnumberdup'] = 'Multiple modules share this idnumber; falling back to name-based matching.';
 $string['populateerror_idnumbertoolong'] = 'The activity idnumber exceeds 100 characters and was not applied.';
 $string['populateerror_namerequired'] = 'The activity module name cannot be empty.';
 $string['populateerror_modcreatefailed'] = 'The activity module could not be created. Check the server logs for details.';

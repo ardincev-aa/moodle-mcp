@@ -211,6 +211,21 @@ class populate_course extends external_api {
         // Per-module action report for the response (action + final cmid of every module).
         $modulereport = [];
 
+        // A module declaring an idnumber may be matched in another section, so its current row
+        // must survive the leftover cleanup of the section it still belongs to.
+        $claimedidnumbers = self::collect_claimed_idnumbers((array) $sections);
+        // Course-wide idnumber index (replace mode only): built once so a renamed or moved
+        // activity keeps its cmid; process_module() refreshes it after every move.
+        $idnumberindex = [];
+        if ($mode === 'replace') {
+            try {
+                $idnumberindex = self::index_course_modules_by_idnumber(get_fast_modinfo($course));
+            } catch (\moodle_exception $e) {
+                debugging('MCPPopulateCourse idnumber index failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+                return self::failure('populatedb', 'sections', get_string('populateerror_db', 'local_mcp'));
+            }
+        }
+
         foreach ((array) $sections as $index => $rawsection) {
             $name = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
             $summary = isset($rawsection['summary']) ? (string) $rawsection['summary'] : '';
@@ -278,7 +293,8 @@ class populate_course extends external_api {
                     $modulescreated,
                     $modulesupdated,
                     $index,
-                    $mindex
+                    $mindex,
+                    $idnumberindex
                 );
                 if ($failure !== null) {
                     return $failure;
@@ -287,7 +303,13 @@ class populate_course extends external_api {
 
             // Replace mode leftovers: delete existing modules that the schema did not match.
             if ($mode === 'replace') {
-                self::delete_leftover_modules($existingcmlist, $orderedcmids, $warnings, $modulesdeleted);
+                self::delete_leftover_modules(
+                    $existingcmlist,
+                    $orderedcmids,
+                    $warnings,
+                    $modulesdeleted,
+                    $claimedidnumbers
+                );
 
                 // Reorder the section so modules follow the schema order.
                 if (!empty($orderedcmids)) {
@@ -383,6 +405,119 @@ class populate_course extends external_api {
     }
 
     /**
+     * Build a course-wide index of the supported modules keyed by "modname|idnumber".
+     *
+     * Only modules carrying a non-empty idnumber are indexed: they can be matched across sections,
+     * so a renamed or moved activity keeps its cmid on the next population run. Modules outside
+     * SUPPORTED_MODS (qbank, forum, ...) are never part of the schema and are skipped.
+     *
+     * @param object $modinfo Fast modinfo snapshot of the course.
+     * @return array Map "lowercase modname|lowercase idnumber" => list of cm_info records.
+     */
+    protected static function index_course_modules_by_idnumber(object $modinfo): array {
+        $idnumberindex = [];
+        foreach ($modinfo->get_cms() as $cm) {
+            $modname = mb_strtolower(trim((string) $cm->modname));
+            if (!in_array($modname, self::SUPPORTED_MODS, true)) {
+                continue;
+            }
+            $idnumber = trim((string) $cm->idnumber);
+            if ($idnumber === '') {
+                continue;
+            }
+            $idnumberindex[$modname . '|' . mb_strtolower($idnumber)][] = $cm;
+        }
+        return $idnumberindex;
+    }
+
+    /**
+     * Collect the "modname|idnumber" keys declared by the schema of the request.
+     *
+     * A module that declares an idnumber may be matched in another section, so its current row
+     * must survive the leftover cleanup of the section it still belongs to.
+     *
+     * @param array $sections Validated section definitions of the request.
+     * @return array Map "lowercase modname|lowercase idnumber" => true.
+     */
+    protected static function collect_claimed_idnumbers(array $sections): array {
+        $claimed = [];
+        foreach ($sections as $rawsection) {
+            $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
+            foreach ($modules as $module) {
+                $modname = mb_strtolower(trim((string) ($module['modname'] ?? '')));
+                $idnumber = trim((string) ($module['idnumber'] ?? ''));
+                if ($modname !== '' && $idnumber !== '') {
+                    $claimed[$modname . '|' . mb_strtolower($idnumber)] = true;
+                }
+            }
+        }
+        return $claimed;
+    }
+
+    /**
+     * Drop one course module from the FIFO leftover map of a section.
+     *
+     * An idnumber-matched module may still be indexed under its old name (rename) or under a
+     * label content key, so every key is scanned by cmid; empty keys are removed so the leftover
+     * cleanup never iterates over consumed modules.
+     *
+     * @param array &$existingcmlist FIFO map of existing modules, modified in place.
+     * @param int $cmid Course module id to drop.
+     */
+    protected static function remove_cm_from_existing_list(array &$existingcmlist, int $cmid): void {
+        foreach ($existingcmlist as $key => $cms) {
+            foreach ((array) $cms as $position => $cm) {
+                if ((int) $cm->id === $cmid) {
+                    unset($existingcmlist[$key][$position]);
+                }
+            }
+            if (empty($existingcmlist[$key])) {
+                unset($existingcmlist[$key]);
+            } else {
+                $existingcmlist[$key] = array_values($existingcmlist[$key]);
+            }
+        }
+    }
+
+    /**
+     * Bring an idnumber-matched module into the target section, keeping its cmid.
+     *
+     * When the module currently belongs to another section it is moved through moveto_module(),
+     * which rewrites both course_sections.sequence rows. The course modinfo cache is refreshed by
+     * the core setter, so the idnumber index is rebuilt to keep the remaining sections accurate.
+     *
+     * @param object $course Course record.
+     * @param object $section Target course_sections record.
+     * @param \cm_info $matchedcm Existing module matched by idnumber.
+     * @param array &$idnumberindex Course idnumber index, refreshed after the move.
+     * @return \cm_info The same module reference (its cmid is unchanged).
+     */
+    protected static function move_matched_module(
+        object $course,
+        object $section,
+        \cm_info $matchedcm,
+        array &$idnumberindex
+    ): \cm_info {
+        global $DB;
+
+        $cmid = (int) $matchedcm->id;
+        $currentsection = (int) $DB->get_field('course_modules', 'section', ['id' => $cmid], IGNORE_MISSING);
+        if ($currentsection === (int) $section->id) {
+            // Already in the target section: nothing to move.
+            return $matchedcm;
+        }
+
+        $cmrecord = get_coursemodule_from_id('', $cmid, 0, false, MUST_EXIST);
+        moveto_module($cmrecord, $section);
+        try {
+            $idnumberindex = self::index_course_modules_by_idnumber(get_fast_modinfo($course));
+        } catch (\moodle_exception $e) {
+            debugging('MCPPopulateCourse idnumber index refresh failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+        }
+        return $matchedcm;
+    }
+
+    /**
      * Collect the cmids of the modules of one section that the plugin does not manage.
      *
      * Modules outside SUPPORTED_MODS (qbank, forum, ...) belong to the course itself: replace mode
@@ -423,17 +558,29 @@ class populate_course extends external_api {
      * @param array &$orderedcmids Final cmid sequence of the section, extended with failed deletes.
      * @param array &$warnings Warning list, appended on every failed delete.
      * @param int &$modulesdeleted Deleted module counter, incremented on success.
+     * @param array $claimedidnumbers "modname|idnumber" keys requested by the schema (any section).
      */
     protected static function delete_leftover_modules(
         array $existingcmlist,
         array &$orderedcmids,
         array &$warnings,
-        int &$modulesdeleted
+        int &$modulesdeleted,
+        array $claimedidnumbers = []
     ): void {
         $faileddeletecmids = [];
         foreach ($existingcmlist as $leftovercms) {
             foreach ((array) $leftovercms as $leftovercm) {
                 $cmidtodelete = (int) $leftovercm->id;
+                $modname = mb_strtolower(trim((string) $leftovercm->modname));
+                $idnumber = trim((string) ($leftovercm->idnumber ?? ''));
+                if ($idnumber !== '' && !empty($claimedidnumbers[$modname . '|' . mb_strtolower($idnumber)])) {
+                    // Claimed by idnumber in another section of the request: keep the row attached to
+                    // the section sequence until that section moves it.
+                    if (!in_array($cmidtodelete, $orderedcmids, true)) {
+                        $orderedcmids[] = $cmidtodelete;
+                    }
+                    continue;
+                }
                 try {
                     course_delete_module($cmidtodelete);
                     $modulesdeleted++;
@@ -481,6 +628,7 @@ class populate_course extends external_api {
      * @param int &$modulesupdated Updated module counter.
      * @param int $index Request section index, used in error items.
      * @param int $mindex Module index inside the section, used in error items.
+     * @param array &$idnumberindex Course-wide idnumber index ("modname|idnumber" => cm list).
      * @return array|null Failure payload for a short circuit, null when the module was handled.
      */
     protected static function process_module(
@@ -496,15 +644,38 @@ class populate_course extends external_api {
         int &$modulescreated,
         int &$modulesupdated,
         int $index,
-        int $mindex
+        int $mindex,
+        array &$idnumberindex
     ): ?array {
         try {
             $modname = mb_strtolower(trim((string) ($module['modname'] ?? '')));
             $modulename = trim((string) ($module['name'] ?? ''));
 
-            // Replace mode: consume the first unused existing module with the same (modname, name).
+            // Replace mode, stage 1: an explicit idnumber identifies the module course-wide, so a
+            // renamed or moved activity keeps its cmid instead of being recreated elsewhere.
             $matchedcm = null;
             if ($mode === 'replace') {
+                $requestedidnumber = trim((string) ($module['idnumber'] ?? ''));
+                if ($requestedidnumber !== '') {
+                    $idnumberkey = $modname . '|' . mb_strtolower($requestedidnumber);
+                    $candidates = $idnumberindex[$idnumberkey] ?? [];
+                    if (count($candidates) === 1) {
+                        $matchedcm = $candidates[0];
+                        // The module is claimed by this schema entry: drop it from the leftover list
+                        // so the rename/move is not followed by deleting it as a leftover.
+                        self::remove_cm_from_existing_list($existingcmlist, (int) $matchedcm->id);
+                        $matchedcm = self::move_matched_module($course, $section, $matchedcm, $idnumberindex);
+                    } else if (count($candidates) > 1) {
+                        // Ambiguous idnumber: report it and fall back to name-based matching.
+                        $warnings[] = ['warningcode' => 'populateidnumberdup', 'item' => $modulename,
+                            'message' => get_string('populateerror_idnumberdup', 'local_mcp')];
+                    }
+                }
+            }
+
+            // Replace mode, stage 2 (fallback): consume the first unused existing module with the
+            // same (modname, name).
+            if ($mode === 'replace' && $matchedcm === null) {
                 if ($modname === 'label') {
                     // Labels are matched by their effective text, because their module name is not
                     // stable: an unchanged label keeps its cmid, while changed content produces a
