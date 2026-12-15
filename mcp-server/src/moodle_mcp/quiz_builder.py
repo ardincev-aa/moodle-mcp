@@ -107,22 +107,37 @@ class QuizAnswerSpec(BaseModel):
     )
 
 
+class ShortAnswerSpec(BaseModel):
+    """Вариант ответа вопроса ``shortanswer``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, description="Текст варианта ответа")
+    fraction: int | float = Field(default=100, description="Доля (100 — правильный ответ)")
+    feedback: str = Field(default="", description="Пояснение к варианту (необязательно)")
+
+
 class QuizQuestionSpec(BaseModel):
     """Структурированное описание одного вопроса Moodle XML."""
 
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["multichoice", "truefalse"] = Field(
+    type: Literal["multichoice", "truefalse", "shortanswer"] = Field(
         default="multichoice", description="Тип вопроса"
+    )
+    usecase: bool = Field(
+        default=False,
+        description="Для shortanswer: False — регистронезависимый ответ, True — регистрозависимый",
     )
     name: str = Field(
         default="", description=f"Заголовок; пусто — первые {NAME_PREVIEW_CHARS} символов текста"
     )
     questiontext: str = Field(min_length=1, description="Текст вопроса или утверждения")
-    answers: list[QuizAnswerSpec] = Field(
+    answers: list[QuizAnswerSpec | ShortAnswerSpec | str] = Field(
         default_factory=list,
         description=(
-            "Варианты multichoice (>= 2, ровно один correct); для truefalse не используется"
+            "Варианты multichoice (>= 2, ровно один correct); для shortanswer — "
+            "список строк/ShortAnswerSpec (>= 1 с fraction=100); для truefalse не используется"
         ),
     )
     truefalse_answer: bool | None = Field(
@@ -220,6 +235,49 @@ def _render_truefalse_answers(spec: QuizQuestionSpec) -> list[str]:
     ]
 
 
+def _shortanswer_spec(answer: QuizAnswerSpec | ShortAnswerSpec | str) -> ShortAnswerSpec:
+    """Приводит элемент ``answers`` shortanswer к :class:`ShortAnswerSpec`."""
+    if isinstance(answer, str):
+        return ShortAnswerSpec(text=answer, fraction=100)
+    if isinstance(answer, ShortAnswerSpec):
+        return answer
+    if isinstance(answer, QuizAnswerSpec):
+        return ShortAnswerSpec(
+            text=answer.text,
+            fraction=100 if answer.correct else 0,
+            feedback=answer.feedback,
+        )
+    raise QuizBuildError("неподдерживаемый тип варианта ответа shortanswer")
+
+
+def _render_shortanswer_answers(spec: QuizQuestionSpec) -> list[str]:
+    """Собирает блоки ``<answer>`` для shortanswer с долями и feedback."""
+    answers = [_shortanswer_spec(answer) for answer in spec.answers]
+    if not answers:
+        raise QuizBuildError("shortanswer требует минимум один вариант в answers")
+    if not any(int(float(answer.fraction)) == 100 for answer in answers):
+        raise QuizBuildError("shortanswer требует минимум один вариант с fraction=100")
+
+    lines: list[str] = [f"    <usecase>{1 if spec.usecase else 0}</usecase>"]
+    for answer in answers:
+        text = sanitize_html(answer.text.strip())
+        if not text:
+            raise QuizBuildError("текст варианта ответа не может быть пустым")
+        fraction = int(float(answer.fraction))
+        feedback = sanitize_html(answer.feedback.strip())
+        answer_lines = [
+            f'    <answer fraction="{fraction}" format="html">',
+            f"      <text>{_cdata(text)}</text>",
+        ]
+        if feedback:
+            answer_lines.append(
+                f'      <feedback format="html"><text>{_cdata(feedback)}</text></feedback>'
+            )
+        answer_lines.append("    </answer>")
+        lines.extend(answer_lines)
+    return lines
+
+
 def _render_question(spec: QuizQuestionSpec) -> list[str]:
     """Собирает один элемент ``<question>`` по структуре агента."""
     questiontext = sanitize_html(spec.questiontext.strip())
@@ -236,6 +294,8 @@ def _render_question(spec: QuizQuestionSpec) -> list[str]:
     ]
     if spec.type == "truefalse":
         lines.extend(_render_truefalse_answers(spec))
+    elif spec.type == "shortanswer":
+        lines.extend(_render_shortanswer_answers(spec))
     else:
         lines.extend(_render_answers(spec))
     lines.append("  </question>")

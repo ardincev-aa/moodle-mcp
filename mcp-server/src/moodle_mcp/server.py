@@ -31,7 +31,7 @@ from mcp.server.mcpserver import MCPServer  # в SDK mcp 2.x FastMCP переи�
 from pydantic import ValidationError
 
 from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id
-from moodle_mcp.course_schema import CourseSchema
+from moodle_mcp.course_schema import CourseSchema, sanitize_html_fragment
 from moodle_mcp.course_tools import (
     BuildCourseResult,
     _build_or_update_course_impl,
@@ -461,7 +461,8 @@ def _create_quiz_impl(
             data = client.create_quiz(
                 courseid,
                 name,
-                intro=intro,
+                # intro приходит от агента: чистим по whitelist до отправки в Moodle.
+                intro=sanitize_html_fragment(intro),
                 section=section,
                 questionids=normalized_ids or None,
                 maxgrade=maxgrade,

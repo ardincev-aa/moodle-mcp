@@ -33,6 +33,10 @@ TRUEFALSE_TYPE = "truefalse"
 TRUEFALSE_CORRECT_FRACTION = 100.0
 TRUEFALSE_WRONG_FRACTION = 0.0
 
+# Тип вопроса «краткий ответ»: проверяется <usecase> и правильный вариант.
+SHORTANSWER_TYPE = "shortanswer"
+SHORTANSWER_CORRECT_FRACTION = 100.0
+
 # Тексты вариантов truefalse, которые Moodle распознаёт как «верно/неверно».
 # Иной текст (например, локализованный «Да»/«Нет») не блокирует импорт, но
 # Moodle угадывает правильный ответ по порядку, а не по fraction.
@@ -136,6 +140,8 @@ def validate_quiz_xml(xmlcontent: str) -> QuizInfo:
         if qtype == TRUEFALSE_TYPE:
             # Семантика truefalse: fraction=100 обязан иметь подтверждающий feedback.
             _check_truefalse_feedback(question, warnings)
+        if qtype == SHORTANSWER_TYPE:
+            _check_shortanswer(question, warnings)
 
     return QuizInfo(question_count=len(questions), types=types, warnings=tuple(warnings))
 
@@ -232,6 +238,37 @@ def _check_truefalse_feedback(question: ET.Element, warnings: list[str]) -> None
                 f"'true'/'false' (найдено '{answer_text}'), иначе Moodle угадывает "
                 "правильный ответ по порядку, а не по fraction"
             )
+
+
+def _check_shortanswer(question: ET.Element, warnings: list[str]) -> None:
+    """Проверяет структуру вопроса shortanswer: ``<usecase>`` и правильный вариант.
+
+    Args:
+        question: элемент ``<question type="shortanswer">``;
+        warnings: накопитель некритичных замечаний (не используется).
+
+    Raises:
+        QuizXmlError: если ``<usecase>`` отсутствует или не 0/1, либо нет ни
+            одного варианта с ``fraction="100"`` и непустым ``<text>``.
+    """
+    label = _question_label(question)
+    usecase = _plain_text(question.find("usecase"))
+    if usecase not in {"0", "1"}:
+        raise QuizXmlError(
+            f"Вопрос shortanswer '{label}': требуется <usecase> со значением 0 или 1 "
+            f"(найдено '{usecase}')."
+        )
+    correct = [
+        answer
+        for answer in question.findall("answer")
+        if _answer_fraction(answer) == SHORTANSWER_CORRECT_FRACTION
+        and _plain_text(answer.find("text")).strip()
+    ]
+    if not correct:
+        raise QuizXmlError(
+            f"Вопрос shortanswer '{label}': нужен хотя бы один вариант "
+            'с fraction="100" и непустым <text>.'
+        )
 
 
 def _local_tag_name(element: ET.Element) -> str:
