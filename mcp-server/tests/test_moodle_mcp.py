@@ -1325,6 +1325,7 @@ def test_build_or_update_course_populates_form_fields() -> None:
         if function == "local_mcp_populate_course":
             captured["quiz_questionids"] = [v for k, v in form.items() if "[questionids][" in k]
             captured["quiz_maxgrade"] = [v for k, v in form.items() if "[maxgrade]" in k]
+            captured["allow_shrink"] = [v for k, v in form.items() if k == "allow_shrink"]
             return httpx.Response(200, json={
                 "success": True, "courseid": 15, "sectionsprocessed": 1,
                 "modulescreated": 2, "modulesupdated": 0, "modulesdeleted": 1,
@@ -1358,6 +1359,89 @@ def test_build_or_update_course_populates_form_fields() -> None:
     assert captured["quiz_questionids"] == ["42"]
     # populate_course: maxgrade quiz-модуля доезжает до формы (не теряется в сериализации).
     assert captured["quiz_maxgrade"] == ["25.5"]
+    # populate_course: allow_shrink по умолчанию выключен (0).
+    assert captured["allow_shrink"] == ["0"]
+
+
+def test_build_or_update_course_passes_allow_shrink_true() -> None:
+    """_build_or_update_course_impl(allow_shrink=True) шлёт allow_shrink=1 в populate_course."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": False,
+                "visible": form.get("visible", "0"), "warnings": [],
+            })
+        assert function == "local_mcp_populate_course"
+        captured.update(form)
+        return httpx.Response(200, json={
+            "success": True, "courseid": 15, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [], "warnings": [],
+        })
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "sections": [{"modules": [
+            {"type": "page", "name": "Страница", "content": "Текст"},
+        ]}],
+    })
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        mode="replace", allow_shrink=True,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert captured["wsfunction"] == "local_mcp_populate_course"
+    assert captured["allow_shrink"] == "1"
+    assert captured["mode"] == "replace"
+
+
+def test_build_or_update_course_append_passes_mode_and_default_allow_shrink() -> None:
+    """mode=append доезжает до populate_course; allow_shrink по умолчанию 0."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": False,
+                "visible": form.get("visible", "0"), "warnings": [],
+            })
+        assert function == "local_mcp_populate_course"
+        captured.update(form)
+        return httpx.Response(200, json={
+            "success": True, "courseid": 15, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [], "warnings": [],
+        })
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "sections": [{"modules": [
+            {"type": "page", "name": "Страница", "content": "Текст"},
+        ]}],
+    })
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        mode="append",
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert captured["mode"] == "append"
+    assert captured["allow_shrink"] == "0"
 
 
 def test_build_or_update_course_empty_args_tool_failure() -> None:
@@ -2208,6 +2292,63 @@ def test_module_visible_serialized() -> None:
     assert payload["modules"][1]["visible"] == 1  # дефолт модуля, не секции
 
 
+def test_populate_course_serializes_allow_shrink() -> None:
+    """allow_shrink сериализуется в форму как 1/0 (bool → int через normalize_ws_bool)."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(200, json={
+            "success": True, "courseid": 2, "sectionsprocessed": 1,
+            "modulescreated": 0, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [], "warnings": [],
+        })
+
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"sectionnum": 1, "modules": [
+            {"type": "page", "name": "Страница", "content": "Текст"},
+        ]}],
+    })
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.populate_course(
+            2, [section_to_payload(schema.sections[0])], allow_shrink=True,
+        )
+
+    assert result["success"] is True
+    assert captured["wsfunction"] == "local_mcp_populate_course"
+    assert captured["allow_shrink"] == "1"
+
+
+def test_populate_course_allow_shrink_defaults_to_zero() -> None:
+    """По умолчанию allow_shrink выключен: в форму уходит 0."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(200, json={
+            "success": True, "courseid": 2, "sectionsprocessed": 1,
+            "modulescreated": 0, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [], "warnings": [],
+        })
+
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{"sectionnum": 1, "modules": [
+            {"type": "page", "name": "Страница", "content": "Текст"},
+        ]}],
+    })
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.populate_course(2, [section_to_payload(schema.sections[0])])
+
+    assert result["success"] is True
+    assert captured["allow_shrink"] == "0"
+
+
 def test_populate_course_serializes_url_fields() -> None:
     """populate_course шлёт externalurl/display/visible url-модуля и visible секции раздельно."""
     captured: dict[str, str] = {}
@@ -2356,6 +2497,7 @@ def test_upload_course_resource_success(tmp_path: Path) -> None:
             })
         assert function == "local_mcp_populate_course"
         captured.update(form)
+        assert form["allow_shrink"] == "0"
         return httpx.Response(200, json={
             "success": True, "courseid": 15, "sectionsprocessed": 1,
             "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,

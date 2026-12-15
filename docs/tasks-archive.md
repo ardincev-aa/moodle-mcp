@@ -1,8 +1,19 @@
-]633;E;sed -n '1,6p' docs/tasks-archive.md;027f4566-0318-40e5-9e49-09f569116ed3]633;C# Архив завершённых шагов `TASKS.md`
+# Архив завершённых шагов `TASKS.md`
 
 Сюда переносятся выполненные (`[x]`) шаги при перезаписи `TASKS.md` (`/plan-tasks`), чтобы прогресс не терялся (`.clinerules/db-and-workflow.md` §15). Формат: дата → краткий итог шага (без кусков кода).
 
 <!-- append-only: новые записи сверху -->
+
+## 2026-12-15 → Этап 1 релиза v0.6.0 — экранирование угловых скобок + защита от усечения теста
+
+- **Шаг 1 (Python):** `quiz_builder.py` — `ALLOWED_HTML_TAGS`, `sanitize_html()` (экранирование голого `&` и тегов вне whitelist) с применением к `questiontext`/ответам/feedback в `_render_answers()`/`_render_truefalse_answers()`/`_render_question()`; `name` не трогается.
+- **Шаг 2 (Python):** `quiz_xml.py` — `_check_unescaped_tags()`: некритичное warning о `<...>` вне `ALLOWED_HTML_TAGS` в `<text>` вне `<name>` (обход стеком, без `iterancestors()`).
+- **Шаг 3 (PHP):** `create_quiz::update_quiz()` — гейт усечения: отказ `moodle_exception('quizshrinkblocked')` при уменьшении числа слотов без `allow_shrink`; lang-строка `quizshrinkblocked`.
+- **Шаг 4 (PHP):** `populate_course` — параметр `allow_shrink` (PARAM_BOOL, default false) в `execute_parameters()`, проброс через `execute()`/`process_module()`/`update_module()`/`update_quiz_module()`; `quizshrinkblocked` перевыбрасывается наружу в двух местах.
+- **Шаг 5 (PHP):** PHPUnit — 3 теста: shrink blocked / shrink allowed с флагом / `mode=append` сохраняет слоты; хелперы `create_question_ids()` и `build_quiz_sections()`.
+- **Шаг 6 (Python):** `allow_shrink` в `MoodleClient.populate_course()`, `_build_or_update_course_impl()` и MCP-инструменте `build_or_update_course` (payload `allow_shrink` как `1`/`0` через `normalize_ws_bool()`).
+- **Шаг 7 (Python):** pytest — сериализация `allow_shrink=1/0`, передача `mode`, прямой вызов `MoodleClient.populate_course`.
+- **Гейты:** `ruff check .` → All checks passed; `pytest` → 131 passed; PHPUnit (PostgreSQL 17) → `OK (84 tests, 627 assertions)`.
 
 ## 2026-12-15 → Этап 3 (финальный) релиза v0.5.0 — mod_url и управление видимостью visible
 

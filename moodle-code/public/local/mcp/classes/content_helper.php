@@ -105,6 +105,26 @@ class content_helper {
     }
 
     /**
+     * Normalise a stored external URL of a url module, folding the empty placeholder.
+     *
+     * The url module normalises an empty link to 'http://' via url_fix_submitted_url() in
+     * url_add_instance()/url_update_instance(), so the raw column never holds an empty string.
+     * Both the structure phase (get_course_structure) and the content phase
+     * (get_module_content) must treat that placeholder as "no URL" to stay consistent, so
+     * every caller goes through this single helper instead of re-implementing the check.
+     *
+     * @param string|null $url Raw externalurl column value (may be null for a missing row).
+     * @return string Trimmed URL, or '' when the value is empty or the 'http://'/'https://' placeholder.
+     */
+    public static function normalize_external_url(?string $url): string {
+        $url = trim((string) $url);
+        if ($url === '' || in_array(\core_text::strtolower($url), ['http://', 'https://'], true)) {
+            return '';
+        }
+        return $url;
+    }
+
+    /**
      * Extract paragraph text from a .docx file without any composer dependency.
      *
      * A docx is a ZIP archive; the main document body lives in word/document.xml where

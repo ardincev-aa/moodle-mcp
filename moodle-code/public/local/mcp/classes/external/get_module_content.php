@@ -383,18 +383,9 @@ class get_module_content extends external_api {
             return '';
         }
 
-        $externalurl = trim((string) $urlrecord->externalurl);
-        if ($externalurl === '') {
-            return '';
-        }
-
-        // The url_add_instance() function normalizes an empty link to 'http://' via url_fix_submitted_url().
-        // so treat that placeholder as "no URL" to stay consistent with the structure phase.
-        if (in_array($externalurl, ['http://', 'https://'], true)) {
-            return '';
-        }
-
-        return $externalurl;
+        // Delegate the placeholder folding ('http://'/'https://' → '') to the shared helper
+        // so the content phase stays consistent with the structure phase.
+        return content_helper::normalize_external_url((string) $urlrecord->externalurl);
     }
 
     /**

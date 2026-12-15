@@ -36,6 +36,7 @@
 - `quiz_update_instance()` (mod/quiz/lib.php) держит `$quiz->grade`: `$data->grade` через `update_moduleinfo()` отбрасывается. Максимум — только `grade_calculator::update_quiz_maximum_grade()` (обновляет `quiz.grade`, рескейлит `quiz_grades`/`quiz_feedback`, зовёт `quiz_grade_item_update()`; no-op при `abs(delta)<ALMOST_ZERO`) (#34).
 - После пересчёта — `quiz_grade_item_update($quiz)` с `$quiz->cmid = $cmid`.
 - `quiz_add_quiz_question($qid,$quiz)` (5.1): `false` только если вопрос уже есть; успех — `null` (void), проверять `!== false`.
+- `quiz_slots` в Moodle 5.1 НЕ имеет колонки `questionid` (колонка — `questionbankentryid`): `get_records('quiz_slots', ..., 'id, questionid')` бросает `dml_read_exception`; порядок вопросов читать через `quiz_settings::create($quizid)->get_structure()->get_slots()` (`->questionid`).
 - В `$moduleinfo` для `add_moduleinfo()` обязательно `'cmidnumber' => ''` (иначе Warning из course/modlib.php).
 - `warningcode` в `external_warnings()` — `PARAM_ALPHANUM`: без `_` в кодах.
 

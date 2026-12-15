@@ -303,7 +303,12 @@ class get_course_structure extends external_api {
         }
         global $DB;
         $externalurl = $DB->get_field('url', 'externalurl', ['id' => $cm->instance], IGNORE_MISSING);
-        return is_string($externalurl) ? $externalurl : '';
+        if (!is_string($externalurl)) {
+            return '';
+        }
+        // Fold the normalized 'http://' placeholder to '' so the structure phase agrees
+        // with the content phase (get_module_content reports urlmissing for it).
+        return content_helper::normalize_external_url($externalurl);
     }
     /**
      * Determine whether a module's content is extractable and estimate its length.

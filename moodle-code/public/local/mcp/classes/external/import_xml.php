@@ -99,7 +99,7 @@ class import_xml extends external_api {
         // Well-formedness check so broken XML is reported as a warning, not an exception.
         $previous = libxml_use_internal_errors(true);
         $dom = new \DOMDocument();
-        $parseok = $dom->loadXML($xmlcontent);
+        $parseok = $dom->loadXML($xmlcontent, LIBXML_NONET);
         $libxmlevents = array_map(static fn(\LIBXMLError $e): string => trim($e->message), libxml_get_errors());
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
@@ -188,7 +188,7 @@ class import_xml extends external_api {
         try {
             $xdom = new \DOMDocument('1.0', 'UTF-8');
             $previouserrors = libxml_use_internal_errors(true);
-            if (!$xdom->loadXML($xmlcontent)) {
+            if (!$xdom->loadXML($xmlcontent, LIBXML_NONET)) {
                 return self::failure('invalidxml', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcp'));
             }
 

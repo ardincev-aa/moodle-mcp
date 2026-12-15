@@ -925,6 +925,43 @@ XML;
     }
 
     /**
+     * W1: a url module whose externalurl holds the normalized 'http://' placeholder
+     * (written by url_add_instance()/url_fix_submitted_url()) must be treated as
+     * "no URL" consistently by both phases: get_course_structure reports an empty url
+     * with supported=false and estimate 0, and get_module_content raises urlmissing.
+     */
+    public function test_url_placeholder_http_folds_to_empty_in_both_phases(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $urlmod = $this->create_url_module($course, 'http://');
+        // Force the exact placeholder so the test does not depend on generator normalisation.
+        $DB->set_field('url', 'externalurl', 'http://', ['id' => (int) $urlmod->id]);
+
+        $structure = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute((int) $course->id)
+        );
+        $module = $this->find_structured_module($structure, (int) $urlmod->cmid);
+        $this->assertNotNull($module, 'The url module must be listed in the structure.');
+        $this->assertSame('', $module['url'], 'The http:// placeholder must fold to an empty url in the structure.');
+        $this->assertFalse((bool) $module['supported'], 'A url module with only a placeholder must not be supported.');
+        $this->assertSame(0, (int) $module['char_count_estimate'], 'A placeholder url must report a zero estimate.');
+
+        $content = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $urlmod->cmid])
+        );
+        $mod = $this->find_content_module($content, (int) $urlmod->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('', $mod['content']);
+        $codes = array_column((array) ($mod['warnings'] ?? []), 'warningcode');
+        $this->assertSame(['urlmissing'], $codes);
+    }
+
+    /**
      * Test that every warningcode returned by both web services is alphanumeric only.
      */
     public function test_new_warning_codes_alphanumeric(): void {
