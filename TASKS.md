@@ -33,7 +33,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 3:** Гейт усечения в `create_quiz::update_quiz()`
+- [x] **Шаг 3:** Гейт усечения в `create_quiz::update_quiz()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/create_quiz.php` (568 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (107 строк)
   - **Точка правки:** `create_quiz::update_quiz()` (:326–478; пересборка слотов :410–426), новая lang-строка в `local_mcp.php`
@@ -78,7 +78,7 @@
     - `test_populate_course_quiz_replace_shrink_blocked_without_allow_shrink()`: quiz с 20 вопросами + `populate_course(mode=replace)` с 6 → запрос отклонён, слоты остаются 20.
     - `test_populate_course_quiz_replace_shrink_allowed_with_flag()`: то же с `allow_shrink=true` → слотов 6, `cmid` сохранён.
     - `test_populate_course_quiz_append_keeps_existing_quiz_slots()`: существующий quiz (20) + `mode=append` (6) → у старого остаётся 20 слотов.
-    - Актуализировать существующие replace-тесты, если они заменяют quiz меньшим числом вопросов (при равенстве гейт не срабатывает).
+    - Актуализировать существующие replace-тесты, если они заменяют quiz меньшим числом вопросов (при равенстве гейт не срабатывает). _(`test_populate_course_quiz_replace_rebuilds_slots` уже актуализирован в Шаге 3 — равное число вопросов, перестановка.)_
   - **Ядро к проверке (`search_moodle_core`):** `mod/quiz/classes/quiz_settings.php::create()->get_structure()->get_slots()`, `question_generator`, `quiz_add_quiz_question()`
   - **Зависимости:** шаги 3–4
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`

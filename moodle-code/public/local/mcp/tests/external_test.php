@@ -3197,10 +3197,11 @@ XML;
         $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
         $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]));
 
-        // Second run carries a single question: slots are rebuilt in place, the cmid survives.
+        // Second run swaps the two questions: an equal-sized replacement is not a truncation,
+        // so slots are rebuilt in place and the cmid survives.
         $second = external_api::clean_returnvalue(
             populate_course::execute_returns(),
-            populate_course::execute($courseid, 'replace', $buildsections([$questionids[0]]))
+            populate_course::execute($courseid, 'replace', $buildsections(array_reverse($questionids)))
         );
         $this->assertTrue($second['success']);
         $this->assertSame(1, (int) $second['modulesupdated']);
@@ -3219,9 +3220,18 @@ XML;
             MUST_EXIST
         ));
         $this->assertSame(
-            1,
+            2,
             (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]),
             'The rebuilt quiz must carry exactly the requested question slots.'
+        );
+        $slotquestionids = array_map(
+            static fn($slot): int => (int) ($slot->questionid ?? 0),
+            array_values(\mod_quiz\quiz_settings::create($quizid)->get_structure()->get_slots())
+        );
+        $this->assertSame(
+            array_reverse($questionids),
+            $slotquestionids,
+            'The rebuilt quiz must attach the questions in the requested order.'
         );
     }
 

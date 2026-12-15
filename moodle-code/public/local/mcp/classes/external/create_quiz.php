@@ -320,8 +320,11 @@ class create_quiz extends external_api {
      * @param array<int,int> $questionids Question ids to attach after rebuilding the slots.
      * @param float $maxgrade Maximum activity grade; defaults to 10.0 (the Python schema always serializes a concrete value).
      * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
+     * @param bool $allowshrink When true, permits replacing a populated quiz with fewer questions.
      * @return array {success, quizid, cmid, warnings}
      * @throws \required_capability_exception When the caller cannot edit activities or manage this quiz.
+     * @throws \moodle_exception With errorcode quizshrinkblocked when the question list would shrink
+     * the quiz and $allowshrink is false.
      */
     public static function update_quiz(
         int $courseid,
@@ -330,7 +333,8 @@ class create_quiz extends external_api {
         string $intro = '',
         array $questionids = [],
         float $maxgrade = 10.0,
-        int $visible = -1
+        int $visible = -1,
+        bool $allowshrink = false
     ): array {
         global $DB;
 
@@ -412,6 +416,21 @@ class create_quiz extends external_api {
             if (!quiz_has_attempts((int) $quiz->id)) {
                 $structure = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
                 $qids = self::sanitize_question_ids($questionids);
+                // Truncation gate: replacing a populated quiz with fewer questions silently destroys
+                // slots, so refuse unless the caller explicitly allows the shrink.
+                $existingcount = count(array_column($structure->get_slots(), 'slot'));
+                $incomingcount = count($qids);
+                if (
+                    $qids !== [] && $existingcount > 0 && $incomingcount < $existingcount
+                    && !$allowshrink
+                ) {
+                    throw new \moodle_exception(
+                        'quizshrinkblocked',
+                        'local_mcp',
+                        '',
+                        (object) ['existing' => $existingcount, 'incoming' => $incomingcount]
+                    );
+                }
                 // An empty question list must not wipe an existing quiz: keep the current slots.
                 if ($qids !== []) {
                     $slotnumbers = array_column($structure->get_slots(), 'slot');
@@ -461,6 +480,11 @@ class create_quiz extends external_api {
                 quiz_grade_item_update($quiz);
             }
         } catch (\Throwable $e) {
+            // The truncation gate is a hard refusal: let it propagate so the caller can reject
+            // the whole request instead of reporting a generic update failure.
+            if ($e instanceof \moodle_exception && $e->errorcode === 'quizshrinkblocked') {
+                throw $e;
+            }
             error_log('MCPCreateQuiz update slot/grade failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
             return self::update_failure(
                 'populatequizupdatefailed',
