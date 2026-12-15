@@ -1,8 +1,19 @@
-# Архив завершённых шагов `TASKS.md`
+]633;E;sed -n '1,6p' docs/tasks-archive.md;027f4566-0318-40e5-9e49-09f569116ed3]633;C# Архив завершённых шагов `TASKS.md`
 
 Сюда переносятся выполненные (`[x]`) шаги при перезаписи `TASKS.md` (`/plan-tasks`), чтобы прогресс не терялся (`.clinerules/db-and-workflow.md` §15). Формат: дата → краткий итог шага (без кусков кода).
 
 <!-- append-only: новые записи сверху -->
+
+## 2026-12-15 → Этап 3 (финальный) релиза v0.5.0 — mod_url и управление видимостью visible
+
+- **Шаг 1 (PHP):** `populate_course` — модуль `url` (`mod_url`): `SUPPORTED_MODS` += `url`, поле `externalurl` в структуре, ветки `create_module()`/`update_module()`/`build_module_info()` (`case 'url'`), lang-строки `populateerror_urlrequired` и обновлённый `populateerror_unsupportedmod`.
+- **Шаг 2 (PHP):** `get_course_structure` — `visible` возвращается как `int` (0|1) у секций и модулей; поле `url` (`get_module_external_url()`) — `url.externalurl` для `mod_url`, `''` у прочих.
+- **Шаг 3 (PHP):** PHPUnit — создание/обновление `url` в replace-режиме (сохранение `cmid`, `externalurl`/`display`/`visible`), валидация непустого `externalurl`, `visible` секции/модуля, возврат `url`/`visible` в `get_course_structure`.
+- **Шаг 4 (Python):** `course_schema.py` — `UrlModule` (валидация `externalurl` http/https + `display` 0..6), per-module `visible` во всех схемах, `section_to_payload()`.
+- **Шаг 5 (Python):** `moodle_client.py` — `ModuleMeta.visible`/`Section.visible` → `int`, поле `url`, сериализация `externalurl`/`display` в `populate_course()`.
+- **Шаг 6 (Python):** pytest — `UrlModule` в схеме, отклонение невалидного URL, `section_to_payload`, сериализация `externalurl`/`visible`, форматирование `get_course_structure`.
+- **Шаг 7 (Docs):** docstring `list_course_materials`/`build_or_update_course` (server.py), `docs/ARCHITECTURE.md`, `README.md` — `visible`/`url`/`UrlModule`.
+- **Гейты:** PHPUnit dev (PostgreSQL 17) и staging (MySQL 8.4) — `OK (81 tests, 604 assertions)`; `ruff check .` → All checks passed; `pytest` → 123 passed.
 
 ## 2026-12-14 → Этап 2 релиза v0.5.0 (streamable-http, удалённая передача файлов)
 

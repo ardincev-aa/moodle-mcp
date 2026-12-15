@@ -1,121 +1,116 @@
-# Текущий план: Этап 3 (финальный) релиза v0.5.0 — mod_url и управление видимостью visible
+# Текущий план: Этап 1 v0.6.0 — экранирование угловых скобок + защита от усечения теста
 
-- [x] **Шаг 1:** `populate_course.php` — поддержка модуля `url` (`mod_url`) + строка локализации
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1340 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (107 строк)
-  - **Точка правки:** `populate_course::SUPPORTED_MODS` (строка 49); `populate_course::execute_parameters()` (модульная структура, строки 53–88); `populate_course::create_module()` (проверка имени 787–792, resource-ветка 825–831); `populate_course::build_module_info()` (switch 944–976, добавить `case 'url'` после `resource` 968–975); `populate_course::update_module()` (проверка имени 1072–1077, else-if 1118–1145); `lang/en/local_mcp.php` (строка ~90, рядом с `populateerror_invalidmode`)
-  - **Строк изменяется:** ~80 (≤150)
+- [ ] **Шаг 1:** Санитайзер угловых скобок/`&` в `generate_quiz_xml`
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/quiz_builder.py` (215 строк), `mcp-server/tests/test_moodle_mcp.py` (2653 строк)
+  - **Точка правки:** `quiz_builder.py` — новая `sanitize_html()` рядом с `_TAG_PATTERN` (:34) и `_cdata()` (:86); применение в `_render_answers()` (:110–142), `_render_truefalse_answers()` (:145–166), `_render_question()` (:169–188)
+  - **Строк изменяется:** ~135 (≤150)
   - **Модель:** local
+  - **Риск:** medium (правка затрагивает все текстовые поля вопроса)
+  - **Контракт:**
+    - `ALLOWED_HTML_TAGS: frozenset[str]` = `{b, strong, i, em, u, code, pre, br, p, ul, ol, li, sub, sup}`.
+    - `sanitize_html(text: str) -> str`: (1) экранировать «голый» `&` (не входящий в валидную entity `&amp;|&lt;|&gt;|&quot;|&apos;|&#\d+;|&#x[0-9a-fA-F]+;`) → `&amp;`; (2) для каждого `<...>`: открывающий/закрывающий тег из `ALLOWED_HTML_TAGS` оставить, иначе `<` → `&lt;`, `>` → `&gt;`.
+    - Применять **до** `_cdata()` к `questiontext`, тексту `answer`, `feedback` (multichoice и truefalse). **Не** применять к `name` и литералам `true`/`false` вариантов truefalse.
+    - Выход по-прежнему в CDATA: `&lt;`/`&gt;`/`&amp;` внутри CDATA либеральны для XML-парсера и декодируются HTML-слоем Moodle в литеральные `<`/`>`/`&` (не теги); разрешённые `<b>` и т.п. остаются реальными тегами.
+    - pytest: плейсхолдер `<порт>`/`<ВАШ_ТОКЕН>` → `&lt;...&gt;`; `<b>жирный</b>` сохранён; `<script>` и `<unknown>` экранированы; голый `&` → `&amp;`, валидный `&amp;` не задваивается; `name` не тронут.
+  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Зависимости:** нет
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+
+- [ ] **Шаг 2:** Предупреждение о неэкранированных `<...>` в `validate_quiz_xml`
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/quiz_xml.py` (262 строки), `mcp-server/tests/test_moodle_mcp.py` (2653 строк)
+  - **Точка правки:** `quiz_xml.py` — `validate_quiz_xml()` (:79–131), новый хелпер `_check_unescaped_tags()`; константы :20–46
+  - **Строк изменяется:** ~85 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:**
+    - Импортировать `ALLOWED_HTML_TAGS` из `quiz_builder` (циклического импорта нет).
+    - Для каждого не-category `<question>` обойти `<text>`-узлы **вне** `<name>`: если внутри текста есть дочерний элемент (или raw-паттерн `<...>`) с именем тега вне `ALLOWED_HTML_TAGS` — добавить некритичное `warning` вида `вопрос '<label>': обнаружены неэкранированные угловые скобки '<tag>' (будут вырезаны Moodle при импорте)`.
+    - Не блокирует (`valid` остаётся `True`); санитизированный Шагом 1 XML предупреждений не даёт.
+    - pytest: XML с литеральным `<порт>` в `<text>` → `valid=True` + warning; XML с `<b>` — без warning.
+  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Зависимости:** нет
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+
+- [ ] **Шаг 3:** Гейт усечения в `create_quiz::update_quiz()`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/create_quiz.php` (568 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (107 строк)
+  - **Точка правки:** `create_quiz::update_quiz()` (:326–478; пересборка слотов :410–426), новая lang-строка в `local_mcp.php`
+  - **Строк изменяется:** ~27 (≤150)
+  - **Модель:** local (точечная правка одного метода в файле >400 строк, §8)
+  - **Риск:** high (безопасность данных теста)
+  - **Контракт:**
+    - Сигнатура: `update_quiz(int $courseid, int $cmid, string $name, string $intro = '', array $questionids = [], float $maxgrade = 10.0, int $visible = -1, bool $allow_shrink = false)`.
+    - После `$qids = self::sanitize_question_ids($questionids)` и получения `$structure`, до цикла `remove_slot()`: `$existing_count = count(array_column($structure->get_slots(), 'slot'))`; `$incoming_count = count($qids)`.
+    - Если `$qids !== []` && `$existing_count > 0` && `$incoming_count < $existing_count` && `!$allow_shrink` → **жёсткий отказ**: `throw new \moodle_exception('quizshrinkblocked', 'local_mcp', '', (object)['existing' => $existing_count, 'incoming' => $incoming_count])`.
+    - `$allow_shrink = true` разрешает замену с сокращением; `append`-режим в `update_quiz` не попадает (см. Шаг 4).
+    - Lang: `$string['quizshrinkblocked'] = 'Refusing to shrink the quiz from {$a->existing} to {$a->incoming} question(s). Pass allow_shrink=true to override.'`.
+    - Пустой `$qids` (0 вопросов) по-прежнему сохраняет слоты (не считается усечением).
+  - **Ядро к проверке (`search_moodle_core`):** `mod/quiz/classes/quiz_settings.php::get_structure()`, `mod/quiz/classes/structure.php::get_slots()` / `remove_slot()`, `lib/moodlelib.php::moodle_exception`, `mod/quiz/locallib.php::quiz_has_attempts()`
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/create_quiz.php` → `phpcbf`/`phpcs --standard=moodle` по файлу; затем `find public/local/mcp -name '*.php' -exec php -l {} +`
+
+- [ ] **Шаг 4:** Проброс `allow_shrink` через `populate_course` (WS-контракт)
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1340 строк)
+  - **Точка правки:** `populate_course::execute_parameters()` (:52–114), `execute()` (:143–165), `update_module()` (:1081–1134, quiz-ветка :1119–1133), `update_quiz_module()` (:1222–1273)
+  - **Строк изменяется:** ~30 (≤150)
+  - **Модель:** [CLOUD] (смена сигнатуры WS `local_mcp_populate_course`)
   - **Риск:** medium
   - **Контракт:**
-    - `SUPPORTED_MODS` += `'url'`.
-    - В модульную структуру `execute_parameters()` добавить `'externalurl' => new external_value(PARAM_URL, 'External URL (url modules only)', VALUE_DEFAULT, '')`; описание `display` расширить до `resource|url` (дефолт `0`).
-    - `create_module()`: после проверки `name` добавить — `if ($modtype === 'url' && trim((string)($module['externalurl'] ?? '')) === '')` → warning `populateurlrequired` (строго alphanumeric, без `_`) + `return false`. После `build_module_info()` добавить url-ветку по образцу resource (825–831): `$moduleinfo->externalurl = (string)($module['externalurl'] ?? ''); $moduleinfo->display = max(0, min(6, (int)($module['display'] ?? 0))); $moduleinfo->printintro = 0;`
-    - `build_module_info()` `case 'url':` — `$moduleinfo->popupwidth = 620; $moduleinfo->popupheight = 450;` (url_add_instance читает их при `RESOURCELIB_DISPLAY_POPUP`, иначе PHP Warning).
-    - `update_module()`: та же проверка непустого `externalurl` после проверки `name`; в else-if после resource-ветки (1138–1145) добавить url-ветку: `$data->externalurl = (string)($module['externalurl'] ?? ''); $data->display = max(0, min(6, (int)($module['display'] ?? 0))); $data->printintro = 0; $data->popupwidth = 620; $data->popupheight = 450;`
-    - `lang/en/local_mcp.php`: `$string['populateerror_urlrequired'] = 'The external URL cannot be empty for a url activity.';` и обновить текст `populateerror_unsupportedmod` (добавить `url`).
-  - **Ядро к проверке (`search_moodle_core`):** `add_moduleinfo()` / `update_moduleinfo()` (`course/modlib.php`) — уже применяют `visible`; `url_add_instance()`/`url_update_instance()` (`mod/url/lib.php`) и `url_fix_submitted_url()` (`mod/url/locallib.php`) — индекс RAG не покрывает (`mod/url` вне `TARGET_PATHS`); сигнатуры сверены в плане: `url_add_instance($data, $mform)` читает `externalurl` (через `url_fix_submitted_url`), `display`, `popupwidth`/`popupheight` (при POPUP), `printintro` (при AUTO/EMBED/FRAME); `url_update_instance($data, $mform)` — `$data->id = $data->instance` и `update_record('url', $data)`. Расширить `TARGET_PATHS` на `mod/url` — отдельной Docs/Cloud-задачей.
-  - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle`; `find public/local/mcp -name '*.php' -exec php -l {} +`; затем PHPUnit по всему сьюту `vendor/bin/phpunit --testsuite local_mcp_testsuite`
+    - `execute_parameters()`: добавить `'allow_shrink' => new external_value(PARAM_BOOL, 'Allow replacing a quiz with fewer questions than it currently has', VALUE_DEFAULT, false)`.
+    - `execute(int $courseid, string $mode = 'replace', array $sections = [], bool $allow_shrink = false)`; валидация `'allow_shrink' => (bool) $allow_shrink`; пробросить в `update_module()` → `update_quiz_module()` → `create_quiz::update_quiz(..., $allow_shrink)`.
+    - В `update_quiz_module()` добавить `catch (\moodle_exception $e)` **перед** общим `catch (\Throwable)`: если `$e->errorcode === 'quizshrinkblocked'` — перевыбросить (как `required_capability_exception`), чтобы запрос отклонился целиком.
+    - В `append`-режиме `update_quiz()` не вызывается (append только создаёт новые модули) — существующий квиз не трогается; зафиксировать тестом в Шаге 5.
+  - **Ядро к проверке (`search_moodle_core`):** `lib/external/classes/external_api.php::validate_parameters` (PARAM_BOOL), `lib/classes/param.php::param` (BOOL-ветка) — уже подтверждено в `moodle-api-notes.md`
+  - **Зависимости:** шаг 3
+  - **Проверка:** `php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf`/`phpcs --standard=moodle`; затем `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive && php admin/cli/purge_caches.php && php public/admin/tool/phpunit/cli/init.php`
 
-- [x] **Шаг 2:** `get_course_structure.php` — возврат `url` (externalurl) и `visible` как `int` (0|1)
+- [ ] **Шаг 5:** PHPUnit: гейт усечения + append без удаления
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (474 строки)
-  - **Точка правки:** `get_course_structure::section_structure()` (строка 98); `get_course_structure::module_structure()` (строки 112–127); `get_course_structure::execute()` (массив секции, строка 240); `get_course_structure::build_module_structure()` (строки 266–291); новый хелпер рядом с `get_resource_file()` (строка 410)
-  - **Строк изменяется:** ~30 (≤150)
-  - **Модель:** local
+  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (4363 строки, append-mostly)
+  - **Точка правки:** рядом с `test_populate_course_quiz_replace_idempotent()` (:3677) / `test_populate_course_quiz_replace_applies_maxgrade()`
+  - **Строк изменяется:** ~90 (≤150)
+  - **Модель:** local (тестовые файлы не подпадают под `/split-file`)
   - **Риск:** low
   - **Контракт:**
-    - `section_structure()`: `'visible' => new external_value(PARAM_INT, 'Whether the section is visible (0|1)')`.
-    - `module_structure()`: `'visible' => new external_value(PARAM_INT, ...)`; добавить `'url' => new external_value(PARAM_RAW, 'External URL for url modules (empty for other module types)')`.
-    - `execute()` (массив секции): `'visible' => (int) $sectioninfo->visible` (вместо `(bool)`).
-    - `build_module_structure()`: `'visible' => (int) $cm->visible` (вместо `(bool)`); добавить `'url' => self::get_module_external_url($cm)`.
-    - Новый `protected static function get_module_external_url(\cm_info $cm): string` — для `modname === 'url'` возвращает `$DB->get_field('url', 'externalurl', ['id' => $cm->instance])` (IGNORE_MISSING → `''`), иначе `''`.
-  - **Ядро к проверке (`search_moodle_core`):** нет (только DML-чтение колонки `url.externalurl`; `get_fast_modinfo()`/`cm_info` уже используются).
-  - **Зависимости:** шаг 1
-  - **Проверка:** та же связка `php -l` → `phpcbf` → `phpcs` по файлу + полный PHPUnit-сьют
-
-- [x] **Шаг 3:** PHPUnit — `mod_url` создание/обновление, `visible`, возврат `url`/`visible`
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/tests/external_test.php` (3929 строк, append-mostly)
-  - **Точка правки:** рядом с `test_populate_course_resource_replace()` (строка ~2787) и `test_get_course_structure_resource_char_estimate()` (строка ~3580)
-  - **Строк изменяется:** ~150 (≤150)
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:**
-    - `test_populate_course_url_create()` — создание `url` (externalurl `https://wiki.example.com/Page`, display 0) → в БД `url.externalurl`/`url.display` верны, `course_modules.visible == 1`.
-    - `test_populate_course_url_replace_updates_in_place()` — replace-режим: обновить externalurl/display/visible=0 у существующего url, `cmid` сохранён, `course_modules.visible == 0`.
-    - `test_populate_course_url_requires_externalurl()` — пустой `externalurl` → warning `populateurlrequired`, модуль не создан.
-    - `test_populate_course_visible_section_and_module()` — `visible=0` для секции и модуля → `course_sections.visible == 0` и `course_modules.visible == 0` (создание и replace).
-    - `test_get_course_structure_returns_url_and_visible_int()` — `visible` возвращается как `int` (строго `0`/`1`, не bool), для url-модуля поле `url` == `externalurl`, для остальных `''`.
-  - **Ядро к проверке (`search_moodle_core`):** нет (фикстуры через `$this->getDataGenerator()->create_module('url', ...)`, ассерты через `$DB`).
-  - **Зависимости:** шаги 1–2
+    - `test_populate_course_quiz_replace_shrink_blocked_without_allow_shrink()`: quiz с 20 вопросами + `populate_course(mode=replace)` с 6 → запрос отклонён, слоты остаются 20.
+    - `test_populate_course_quiz_replace_shrink_allowed_with_flag()`: то же с `allow_shrink=true` → слотов 6, `cmid` сохранён.
+    - `test_populate_course_quiz_append_keeps_existing_quiz_slots()`: существующий quiz (20) + `mode=append` (6) → у старого остаётся 20 слотов.
+    - Актуализировать существующие replace-тесты, если они заменяют quiz меньшим числом вопросов (при равенстве гейт не срабатывает).
+  - **Ядро к проверке (`search_moodle_core`):** `mod/quiz/classes/quiz_settings.php::create()->get_structure()->get_slots()`, `question_generator`, `quiz_add_quiz_question()`
+  - **Зависимости:** шаги 3–4
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [x] **Шаг 4:** `course_schema.py` — `UrlModule`, per-module `visible`, сериализация
+- [ ] **Шаг 6:** Проброс `allow_shrink` в Python-обвязке `build_or_update_course`
   - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (222 строки)
-  - **Точка правки:** модульные схемы (строки 39–106); `UrlModule` после `ResourceModule` (64–76); union `CourseModule` (103–106); `section_to_payload()` (143–216)
-  - **Строк изменяется:** ~70 (≤150)
-  - **Модель:** local
-  - **Риск:** medium (валидация URL + смена источника `visible` для модулей)
+  - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (855 строк), `mcp-server/src/moodle_mcp/course_tools.py` (510 строк), `mcp-server/src/moodle_mcp/server.py` (846 строк)
+  - **Точка правки:** `moodle_client.py::populate_course()` (:584–660), `course_tools.py::_build_or_update_course_impl()` (:313–323 сигнатура, :460–462 вызов), `server.py::build_or_update_course()` (:686–759)
+  - **Строк изменяется:** ~30 (≤150)
+  - **Модель:** [CLOUD] (смена сигнатуры MCP-инструмента + клиентского метода, 3 связанных файла)
+  - **Риск:** medium
   - **Контракт:**
-    - `class UrlModule(BaseModel)`: `type: Literal["url"]`, `name: str`, `intro: str = ""`, `externalurl: str = Field(min_length=1)`, `display: int = Field(default=0, ge=0, le=6)`, `visible: int = Field(1, ge=0, le=1)`; `field_validator("externalurl")` — `urlparse()` → scheme `http`/`https` и непустой `hostname`, иначе `ValueError`.
-    - Добавить `visible: int = Field(1, ge=0, le=1)` в `LabelModule`/`PageModule`/`BookModule`/`ResourceModule`/`QuizModule`.
-    - `CourseModule` union += `UrlModule`.
-    - `section_to_payload()`: во всех ветках заменить `"visible": section.visible` → `"visible": int(module.visible)`; добавить ветку `elif isinstance(module, UrlModule):` → `{"modname": "url", "name": module.name, "intro": markdown_to_html(module.intro), "content": "", "visible": int(module.visible), "externalurl": module.externalurl, "display": int(module.display)}`.
+    - `MoodleClient.populate_course(self, courseid, sections, mode="replace", allow_shrink: bool = False)` — добавить `"allow_shrink": allow_shrink` в payload (bool сериализуется в `1/0` через `normalize_ws_bool()`).
+    - `_build_or_update_course_impl(..., mode="replace", allow_shrink: bool = False, visible_on_create=0, *, moodle_transport=None)` → `client.populate_course(courseid, sections_payload, mode=mode, allow_shrink=allow_shrink)`.
+    - `build_or_update_course(..., mode="replace", allow_shrink: bool = False, visible_on_create=0)` + обновить docstring.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** нет
+  - **Зависимости:** шаги 3–4
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 5:** `moodle_client.py` — типы `visible`/`url` и сериализация `externalurl` в `populate_course`
+- [ ] **Шаг 7:** pytest: сериализация `allow_shrink` и append-режим
   - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (849 строк)
-  - **Точка правки:** `ModuleMeta` (строки 158–167); `Section` (170–179); `populate_course()` (583–655, url-ветка после resource 629–631)
-  - **Строк изменяется:** ~20 (≤150)
+  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (2653 строки, append-mostly)
+  - **Точка правки:** рядом с `test_upload_course_resource_success()` (:2256) / тестами `build_or_update_course`
+  - **Строк изменяется:** ~60 (≤150)
   - **Модель:** local
   - **Риск:** low
   - **Контракт:**
-    - `ModuleMeta.visible: bool` → `int`; добавить `url: str` в `ModuleMeta` (PHP всегда отдаёт поле, для не-url — `''`).
-    - `Section.visible: bool` → `int`.
-    - `populate_course()`: добавить `if module.get("modname") == "url": payload[f"{base_m}[externalurl]"] = module.get("externalurl", ""); payload[f"{base_m}[display]"] = module.get("display", 0)`.
+    - MockTransport-тест: `_build_or_update_course_impl(..., mode="replace", allow_shrink=True)` ловит в payload `allow_shrink == "1"`; без флага — `"0"`.
+    - Тест: при `mode="append"` в `populate_course` передаётся `mode == "append"` (контракт сохраняется).
+    - Тест `MoodleClient.populate_course` напрямую: в payload присутствует `allow_shrink`.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 4
+  - **Зависимости:** шаг 6
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 6:** pytest — валидация схемы, `section_to_payload`, сериализация `externalurl`/`visible`, форматирование `get_course_structure`
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (2527 строк, append-mostly)
-  - **Точка правки:** импорт `UrlModule` в блок `from moodle_mcp.course_schema import (...)` (строки 21–26); новые тесты рядом с `test_resource_module_in_schema()` (строка ~2050) и `test_course_schema_valid_parses()` (~1473)
-  - **Строк изменяется:** ~120 (≤150)
-  - **Модель:** local
-  - **Риск:** medium (существующие тесты `section_to_payload` могут ассертить `visible == section.visible`)
-  - **Контракт:**
-    - `test_url_module_in_schema()` — `UrlModule` парсится, `externalurl`/`display` валидируются; `section_to_payload` отдаёт `modname=url`, `externalurl`, `display`.
-    - `test_url_module_invalid_externalurl_rejected()` — не-URL (`"not a url"`) → `ValidationError`.
-    - `test_module_visible_serialized()` — per-module `visible=0` в payload, секция `visible` отдельно.
-    - `test_populate_course_serializes_url_fields()` — MockTransport ловит `sections[0][modules][0][externalurl]` и `[display]` и `[visible]`.
-    - `test_get_course_structure_visible_int_and_url()` — ответ с `visible: 0/1` (int) и `url` у url-модуля проходит в `CourseStructureResult`.
-    - При необходимости обновить существующие ассерты, где `visible` модуля ожидался равным `section.visible` (теперь дефолт `1` от модуля).
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаги 4–5
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
-
-- [x] **Шаг 7:** Документация — схема курса, описание инструментов и явный вывод `visible`/`url` агенту
-  - **Слой:** Docs
-  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1366 строк, только docstring-и); `README.md`; `docs/ARCHITECTURE.md`
-  - **Точка правки:** `_list_course_materials_impl()` (строки 444–472), docstring `list_course_materials()` (строки 1040–1048), `client.get_course_structure()` в `moodle_client.py` (строки 422–440, read-only проверка) — сквозной проброс без фильтрации; docstring `build_or_update_course()` (строки 1219–1260, пример схемы); `docs/ARCHITECTURE.md` (строки 150–153 модель схемы, 141–145 цикл); `README.md` — раздел инструментов
-  - **Строк изменяется:** ~70 (≤150)
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:**
-    - **Проверка сквозного вывода (обязательно):** убедиться, что `_list_course_materials_impl()` (444–472) и `client.get_course_structure()` (`moodle_client.py:422–440`) НЕ фильтруют поля ответа — `data` возвращается «как есть» (добавляется только `success`). Тогда `visible` (int `0|1`, на секциях и модулях) и `url` (externalurl у `mod_url`, `''` у прочих) автоматически попадают агенту в JSON-ответе `list_course_materials`. Если обнаружится фильтр/маппинг полей — расширить его, не срезая `visible`/`url`.
-    - Обновить docstring тула `list_course_materials()` (1040–1048): явно описать, что каждая секция и модуль несут поле `visible` (int `0|1`; `0` — скрыто от студентов), а модули типа `url` несут поле `url` с внешней ссылкой (у остальных — `''`); агент обязан явно сообщать пользователю о скрытых (`visible == 0`) элементах при инспекции курса.
-    - Обновить docstring `build_or_update_course()` (1219–1260): пример схемы дополнить `{"type": "url", "name": "...", "externalurl": "https://...", "display": 0, "visible": 1}` и пояснить per-module `visible` (`0|1`, дефолт 1) для секций и модулей.
-    - `docs/ARCHITECTURE.md` (150–153, 141–145): в список моделей добавить `UrlModule` (`externalurl`, `display` 0..6, `visible`), описать per-module `visible` (`0|1`, дефолт 1) вместо наследования видимости секции; в шаге 7 цикла — упомянуть поддержку `url`.
-    - `README.md`: раздел инструментов — `list_course_materials` возвращает `visible` и `url`; схема `build_or_update_course` — модуль `url`.
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаги 1–6
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (регрессия после правки docstring)
-
-> **Релизная мета вне плана:** бамп версии (`pyproject.toml`, `moodle-code/public/local/mcp/version.php`, `__init__.py`) и `CHANGELOG.md` — в финальном `/release` после этого этапа.
+> **Релизная мета вне плана:** бамп версии (`pyproject.toml`, `moodle-code/public/local/mcp/version.php`, `__init__.py`) и `CHANGELOG.md` — финальным `/release` после этапа.
