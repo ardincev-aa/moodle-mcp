@@ -60,7 +60,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/get_course_structure.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `get_course_structure.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 6:** #35 — устранить легаси phpcs в `version.php`
+- [x] **Шаг 6:** #35 — устранить легаси phpcs в `version.php`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/version.php` (21 строка)
   - **Точка правки:** весь файл (перезапись целиком, ≤250 строк допустимо)

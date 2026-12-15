@@ -14,6 +14,16 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Version details for the local_mcp plugin.
+ *
+ * @package    local_mcp
+ * @copyright  2026
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+defined('MOODLE_INTERNAL') || die();
+
 $plugin->component = 'local_mcp';
 $plugin->version   = 2026121501;        // YYYYMMDDXX: v0.6.0 minor release (sanitizer, allow_shrink, #43, #44).
 $plugin->requires  = 2025100600;        // Moodle 5.1+ (branch point of MOODLE_501_STABLE).
