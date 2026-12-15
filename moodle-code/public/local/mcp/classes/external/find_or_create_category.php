@@ -90,8 +90,8 @@ class find_or_create_category extends external_api {
             'parentname' => (string) $parentname,
         ]);
 
-        $name = trim($name);
-        $parentname = trim($parentname);
+        $name = self::canonical_name($name);
+        $parentname = self::canonical_name($parentname);
 
         if ($name === '') {
             return self::failure('categoryemptyname', 'name', get_string('categoryerror_emptyname', 'local_mcp'));
@@ -224,6 +224,25 @@ class find_or_create_category extends external_api {
                 get_string('categoryerror_accessdenied', 'local_mcp'),
             );
         }
+    }
+
+    /**
+     * Canonicalise a category name before lookup and creation.
+     *
+     * The stored name is normalised (NBSP/zero-width/BOM folded to plain spaces,
+     * internal whitespace runs collapsed to a single space, trimmed) so that a
+     * caller-supplied variant such as " qa  wiki stage " resolves to the existing
+     * "QA Wiki Stage" row instead of creating a duplicate (issue #41). The same
+     * canonical form is what core_course_category::create() persists, keeping the
+     * stored value and the deduplication key consistent.
+     *
+     * @param string $name Raw category name.
+     * @return string Canonical name, or an empty string when nothing remains.
+     */
+    protected static function canonical_name(string $name): string {
+        $name = str_replace(["\u{00A0}", "\u{200B}", "\u{FEFF}"], ' ', $name);
+        $name = preg_replace('/\s+/u', ' ', $name);
+        return trim((string) $name);
     }
 
     /**

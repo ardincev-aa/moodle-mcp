@@ -347,6 +347,16 @@ class get_course_structure extends external_api {
                 }
                 return [true, mb_strlen(strip_tags((string) $label->intro))];
 
+            case 'url':
+                // A url module has no body of its own: the only content is the external
+                // link, so it counts as supported when the URL is non-empty and the
+                // estimate is the URL length (issue #41 follow-up).
+                $externalurl = self::get_module_external_url($cm);
+                if ($externalurl === '') {
+                    return [false, 0];
+                }
+                return [true, mb_strlen($externalurl)];
+
             case 'resource':
                 $file = self::get_resource_file($cm);
                 if ($file === null) {

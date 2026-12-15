@@ -4194,4 +4194,105 @@ XML;
         $this->assertSame('https://example.com', $module['url']);
         $this->assertSame(1, $module['visible']);
     }
+
+    /**
+     * Issue #41: a name with leading/trailing and doubled internal whitespace
+     * must resolve to an existing category instead of creating a duplicate,
+     * and the canonical (whitespace-collapsed) name must be the one stored.
+     */
+    public function test_find_or_create_category_whitespace_normalisation(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        // 1. Create the category with a canonical name.
+        $first = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('QA Wiki Stage')
+        );
+        $this->assertTrue($first['success']);
+        $this->assertTrue((bool) $first['created'], 'First call must create the category.');
+        $categoryid = (int) $first['categoryid'];
+
+        // 2. A whitespace-heavy variant must find the existing row, not duplicate it.
+        $second = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute(' qa  wiki stage ')
+        );
+        $this->assertTrue($second['success']);
+        $this->assertFalse((bool) $second['created'], 'A whitespace-variant name must not recreate the category.');
+        $this->assertSame(
+            $categoryid,
+            (int) $second['categoryid'],
+            'A whitespace-variant category name must resolve to the existing category.'
+        );
+
+        // 3. The stored name must be canonical (no doubled/edge whitespace).
+        $storedname = (string) $DB->get_field('course_categories', 'name', ['id' => $categoryid]);
+        $this->assertSame('QA Wiki Stage', $storedname, 'The stored name must keep its canonical form.');
+
+        // 4. Creating a new category through a whitespace-heavy name stores the
+        // canonical form, so later lookups stay consistent.
+        $third = external_api::clean_returnvalue(
+            find_or_create_category::execute_returns(),
+            find_or_create_category::execute('  New   Docs  Category  ')
+        );
+        $this->assertTrue($third['success']);
+        $this->assertTrue((bool) $third['created'], 'A brand-new category must be created.');
+        $storednew = (string) $DB->get_field('course_categories', 'name', ['id' => (int) $third['categoryid']]);
+        $this->assertSame('New Docs Category', $storednew, 'A created category must be stored in canonical form.');
+
+        // 5. Exactly one top-level row matches the canonical name.
+        $matches = 0;
+        foreach ($DB->get_records('course_categories', ['parent' => 0]) as $row) {
+            if (\local_mcp\content_helper::collation_key((string) $row->name) === 'qa wiki stage') {
+                $matches++;
+            }
+        }
+        $this->assertSame(1, $matches, 'Exactly one top-level category must match after whitespace folding.');
+    }
+
+    /**
+     * Issue #41 follow-up: get_course_structure must report a url module as
+     * supported with the external URL length as the character estimate.
+     */
+    public function test_get_course_structure_url_module_supported_estimate(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'url',
+                'name' => 'Docs Link',
+                'externalurl' => 'https://docs.example.com/guide',
+                'display' => 1,
+                'visible' => 1,
+            ]],
+        ]];
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($result['success']);
+        $cmid = (int) $result['modules'][0]['cmid'];
+
+        $structure = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid)
+        );
+
+        $module = $this->find_structured_module($structure, $cmid);
+        $this->assertNotNull($module, 'The created url module must be listed in the structure.');
+        $this->assertTrue((bool) $module['supported'], 'A url module with a non-empty URL must be supported.');
+        $this->assertSame(
+            mb_strlen('https://docs.example.com/guide'),
+            (int) $module['char_count_estimate'],
+            'The estimate must equal the external URL length.'
+        );
+    }
 }

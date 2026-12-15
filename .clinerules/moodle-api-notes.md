@@ -96,9 +96,10 @@
 - Решение: `moodle_client.py` `normalize_ws_bool()` (bool→1/0) в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `delete_empty_sections`).
 
 ## Коллация имён категорий (`course_categories`/`question_categories`)
-- MySQL 8.4 (`utf8mb4_unicode_ci`) — регистронезависимо, PostgreSQL 17 — регистрозависимо; PHP `===` всегда регистрозависим. Сравнение — коллационно: `core_text::strtolower(trim(...))` с обеих сторон, **без** сворачивания пунктуации/внутренних пробелов.
-- MySQL 8.4.13 (`mdl_course_categories.name`=utf8mb4_unicode_ci): эквивалентны регистр, хвостовые пробелы (PAD SPACE), `U+00A0`≡пробел. Значимы пунктуация и внутренние пробелы: `'C'!='C++'`, `'e2e-staging'!='e2e_staging'`, `'Python 3'!='Python3'`, `'a-b'!='a‐b'`(U+2010). Не вырезать `\p{P}\p{Z}\p{C}`.
-- `find_or_create_category::execute()`: двухпроходный (родитель и цель) — точное `trim((string)$row->name)===$name`, затем ключ `category_name_key()`=`core_text::strtolower(trim(str_replace("\u{00A0}",' ',$name)))`.
+- MySQL 8.4 (`utf8mb4_unicode_ci`) — регистронезависимо, PostgreSQL 17 — регистрозависимо; PHP `===` всегда регистрозависим. Сравнение — коллационно: `collation_key()` с обеих сторон.
+- MySQL 8.4.13 (`mdl_course_categories.name`=utf8mb4_unicode_ci): эквивалентны регистр, хвостовые пробелы (PAD SPACE), `U+00A0`≡пробел. Значимы пунктуация: `'C'!='C++'`, `'e2e-staging'!='e2e_staging'`, `'a-b'!='a‐b'`(U+2010). Не вырезать `\p{P}`.
+- `collation_key()` (#41): NBSP/ZWSP/BOM→пробел, `preg_replace('/\s+/u',' ')` (двойные/крайние пробелы схлопываются — MySQL PAD SPACE их НЕ игнорирует), затем `core_text::strtolower(trim())`. `'Python 3'!='Python3'` по-прежнему верно (пробел между словами значим).
+- `find_or_create_category::canonical_name()`: та же нормализация пробелов, но без lowercase — каноническое имя сохраняется в БД (`core_course_category::create()`) и сравнивается с ключом; `" qa  wiki stage "` → `"qa wiki stage"` матчит `"QA Wiki Stage"`.
 - Единый ключ — `\local_mcp\content_helper::collation_key(string $name): string` (все пути дедупликации; `category_name_key()` — обёртка).
 - `import_xml::find_existing_category_id()`: кандидаты по числовым `contextid`+`parent` (`$DB->get_records`), имя сегмента и top сравнивать `collation_key()` (паритет PAD SPACE) (#W3).
 - Ядровый `qformat_default::create_category_path()` (question/format.php) ищет `get_record('question_categories',['name'=>...])` — на PostgreSQL регистрозависимо; дедупликация плагина — первая линия (полный дубл не запускает qformat).

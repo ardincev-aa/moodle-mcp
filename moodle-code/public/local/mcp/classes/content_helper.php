@@ -91,13 +91,17 @@ class content_helper {
      * Single collation key shared by every name deduplication path (course categories,
      * question categories, course shortnames) so the plugin behaves identically on
      * MySQL 8.4 (case-insensitive, PAD SPACE, U+00A0 = space) and on case-sensitive
-     * PostgreSQL 17. Punctuation and internal whitespace stay significant.
+     * PostgreSQL 17. Punctuation stays significant; internal whitespace is collapsed
+     * to single spaces (issue #41: " qa  wiki stage " must match "QA Wiki Stage"),
+     * because MySQL PAD SPACE only ignores trailing spaces, not doubled ones.
      *
      * @param string $name Raw name to normalise.
      * @return string Comparison key matching the production collation.
      */
     public static function collation_key(string $name): string {
-        return \core_text::strtolower(trim(str_replace("\u{00A0}", ' ', $name)));
+        $name = str_replace(["\u{00A0}", "\u{200B}", "\u{FEFF}"], ' ', $name);
+        $name = preg_replace('/\s+/u', ' ', $name);
+        return \core_text::strtolower(trim((string) $name));
     }
 
     /**
