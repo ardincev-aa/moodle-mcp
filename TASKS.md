@@ -35,7 +35,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 3:** `populate_course` — двухступенчатый матчинг по `idnumber` + перенос между секциями
+- [x] **Шаг 3:** `populate_course` — двухступенчатый матчинг по `idnumber` + перенос между секциями
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1458 строк), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (110 строк), `moodle-code/public/local/mcp/tests/external_test.php` (~4600 строк)
   - **Точка правки:** `populate_course::execute()` (построение курсового индекса, стр. 240–263), `populate_course::index_existing_modules()` (стр. 352–382), `populate_course::process_module()` (матчинг, стр. 504–527) + новый helper `index_course_modules_by_idnumber()`
@@ -56,7 +56,7 @@
   - **Зависимости:** шаг 2 (запись `idnumber` должна происходить до матчинга на последующих прогонах)
   - **Проверка:** `php -l` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 4:** `course_schema.py` — поле `idnumber` во всех моделях модулей + прокидывание в payload
+- [x] **Шаг 4:** `course_schema.py` — поле `idnumber` во всех моделях модулей + прокидывание в payload
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (258 строк), `mcp-server/tests/test_moodle_mcp.py` (~2700 строк)
   - **Точка правки:** модели `LabelModule`/`PageModule`/`BookModule`/`ResourceModule`/`UrlModule`/`QuizModule` (стр. 40–127); `section_to_payload()` (стр. 169–252)
@@ -71,7 +71,7 @@
   - **Зависимости:** нет (поле чистое, PHP примет `idnumber` после шага 2)
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** `moodle_client.py` + `server.py` — `include_system` в чтение структуры + `idnumber` в populate
+- [x] **Шаг 5:** `moodle_client.py` + `server.py` — `include_system` в чтение структуры + `idnumber` в populate
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (866 строк), `mcp-server/src/moodle_mcp/server.py` (849 строк), `mcp-server/tests/test_moodle_mcp.py` (~2700 строк)
   - **Точка правки:** `MoodleClient.get_course_structure()` (стр. 423–447) и `MoodleClient.populate_course()` (стр. 584–663); `_list_course_materials_impl()` (стр. 247–275) и инструмент `list_course_materials()` (стр. 510)

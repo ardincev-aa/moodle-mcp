@@ -47,6 +47,7 @@
 - Сигнатура: `execute(int $courseid, string $mode='replace', array $sections=[], bool $allow_shrink=false)`; `sections=[['sectionnum'=>1,'modules'=>[...]]]`; ответ чистить `external_api::clean_returnvalue(X::execute_returns(),...)`.
 - Защита от усечения теста (#43): в `replace` уменьшение числа вопросов quiz при `allow_shrink=false` бросает `\moodle_exception` с `errorcode='quizshrinkblocked'` (текст содержит старое/новое число и `allow_shrink`); `process_module()` ретрайзит его до внешнего `catch (\Throwable)` (§74).
 - `idnumber` модуля (шаг 2 v0.7.0): параметр `idnumber` (PARAM_RAW_TRIMMED, default ''); `apply_idnumber()` в `process_module()` обеих веток (updated/created cmid) — пустое значение не затирает, `\core_text::strlen()>100` → warning `populateidnumbertoolong`; `set_coursemodule_idnumber($cmid, $idnumber)` доступна через `require_once(course/modlib.php)` (тот сам тянет `course/lib.php`).
+- Матчинг по `idnumber` (v0.7.0): `cm_info::$idnumber` (`course/classes/cm_info.php`) — `@property-read string`; `moveto_module($mod, $section)` (`course/lib.php:moveto_module`) принимает cm_info/stdClass (`id`, `section` = id строки, `visible`, `visibleold`, `modname`), `$section` — stdClass с `id` (id строки)/`section` (номер)/`course`/`visible`; сам зовёт `delete_mod_from_section()` + `course_add_cm_to_section()`.
 
 ## Книга (`mod_book`) и кэш курса
 - `book_update_instance()` (mod/book/lib.php) сам инкрементит `book.revision` (из update_moduleinfo→update_module): ручной bump даёт двойной revision.
