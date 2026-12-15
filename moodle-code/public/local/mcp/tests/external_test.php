@@ -1727,6 +1727,103 @@ XML;
     }
 
     /**
+     * Replace mode must re-synchronise the chapter set in place: every replaced chapter fires a
+     * chapter_deleted event and every new chapter a chapter_created event, while the course
+     * module id stays the same.
+     */
+    public function test_populate_course_book_replace_syncs_chapters_and_events(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // First run creates the book with two chapters.
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'book',
+                    'name' => 'Events Book',
+                    'intro' => '<p>Intro v1</p>',
+                    'chapters' => [
+                        ['title' => 'Ch1', 'content' => '<p>old one</p>'],
+                        ['title' => 'Ch2', 'content' => '<p>old two</p>'],
+                    ],
+                ]],
+            ]])
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $bookid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $oldchapters = $DB->get_records('book_chapters', ['bookid' => $bookid]);
+        $this->assertCount(2, $oldchapters, 'The first run must create exactly two chapters.');
+
+        // Second run replaces the chapter set; capture every event around it.
+        $sink = $this->redirectEvents();
+        $updated = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'book',
+                    'name' => 'Events Book',
+                    'intro' => '<p>Intro v2</p>',
+                    'chapters' => [
+                        ['title' => 'Ch1', 'content' => '<p>new one</p>'],
+                        ['title' => 'Ch2', 'content' => '<p>new two</p>'],
+                        ['title' => 'Ch3', 'content' => '<p>new three</p>'],
+                    ],
+                ]],
+            ]])
+        );
+        $events = $sink->get_events();
+        $sink->close();
+
+        $this->assertTrue($updated['success']);
+        $this->assertSame('updated', $updated['modules'][0]['action']);
+        $this->assertSame(
+            $cmid,
+            (int) $updated['modules'][0]['cmid'],
+            'Replace mode must preserve the book course module id.'
+        );
+
+        // The chapter set now matches the schema exactly, in pagenum order.
+        $chapters = $DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC');
+        $this->assertCount(3, $chapters, 'The replaced book must hold exactly the schema chapters.');
+        $titles = [];
+        foreach ($chapters as $chapter) {
+            $titles[] = (string) $chapter->title;
+        }
+        $this->assertSame(['Ch1', 'Ch2', 'Ch3'], $titles);
+
+        // Both old chapters were deleted and all three new chapters were created.
+        $deleted = [];
+        $createdevents = [];
+        foreach ($events as $event) {
+            if ($event instanceof \mod_book\event\chapter_deleted) {
+                $deleted[] = (int) $event->objectid;
+            } else if ($event instanceof \mod_book\event\chapter_created) {
+                $createdevents[] = (int) $event->objectid;
+            }
+        }
+        $oldids = [];
+        foreach ($oldchapters as $oldchapter) {
+            $oldids[] = (int) $oldchapter->id;
+        }
+        sort($oldids);
+        sort($deleted);
+        $this->assertSame(
+            $oldids,
+            $deleted,
+            'chapter_deleted events must cover exactly the replaced chapters.'
+        );
+        $this->assertCount(3, $createdevents, 'Each new chapter must fire a chapter_created event.');
+    }
+
+    /**
      * Replace mode must create a brand new module (with a new cmid) when the requested name does
      * not match any existing module, deleting the stale one.
      */

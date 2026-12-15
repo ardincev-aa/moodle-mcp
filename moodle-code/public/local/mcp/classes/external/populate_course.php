@@ -1339,8 +1339,23 @@ class populate_course extends external_api {
         global $DB;
 
         try {
-            // Drop the old chapter set first so the new one is written from a clean state.
-            $DB->delete_records('book_chapters', ['bookid' => $bookid]);
+            // Resolve the course module for context and events.
+            $cm = get_coursemodule_from_instance('book', $bookid);
+            if ($cm === false) {
+                $warnings[] = ['warningcode' => 'populatebookchaptersyncfailed', 'item' => $title,
+                    'message' => get_string('populateerror_bookchapterssyncfailed', 'local_mcp')];
+                return;
+            }
+            $context = \context_module::instance($cm->id);
+            $book = $DB->get_record('book', ['id' => $bookid], '*', MUST_EXIST);
+
+            // Remove old chapters: clean filearea and fire chapter_deleted events.
+            $existing = $DB->get_records('book_chapters', ['bookid' => $bookid]);
+            foreach ($existing as $chapter) {
+                get_file_storage()->delete_area_files($context->id, 'mod_book', 'chapter', (int) $chapter->id);
+                \mod_book\event\chapter_deleted::create_from_chapter($book, $context, $chapter)->trigger();
+                $DB->delete_records('book_chapters', ['id' => (int) $chapter->id]);
+            }
 
             // Chapter order is stored in pagenum: the first chapter gets 1.
             $pagenum = 0;
@@ -1355,7 +1370,7 @@ class populate_course extends external_api {
                 $subchapter = max(0, (int) ($rawchap['subchapter'] ?? 0));
 
                 // Column set matching the mod/book book_chapters schema in Moodle 5.1.
-                $DB->insert_record('book_chapters', [
+                $newid = $DB->insert_record('book_chapters', [
                     'bookid' => $bookid,
                     'pagenum' => ++$pagenum,
                     'subchapter' => $subchapter,
@@ -1367,6 +1382,22 @@ class populate_course extends external_api {
                     'timemodified' => $now,
                     'importsrc' => '',
                 ]);
+
+                // Fire chapter_created event for the newly inserted chapter.
+                $newchapter = (object) [
+                    'id' => (int) $newid,
+                    'bookid' => $bookid,
+                    'pagenum' => $pagenum,
+                    'subchapter' => $subchapter,
+                    'title' => $chaptername,
+                    'content' => $contenttext,
+                    'contentformat' => FORMAT_HTML,
+                    'hidden' => 0,
+                    'timecreated' => $now,
+                    'timemodified' => $now,
+                    'importsrc' => '',
+                ];
+                \mod_book\event\chapter_created::create_from_chapter($book, $context, $newchapter)->trigger();
             }
 
             // Reset the course cache so the replaced chapter set is visible immediately.

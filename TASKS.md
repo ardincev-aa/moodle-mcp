@@ -24,7 +24,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` по `populate_course.php`; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 3:** #6 — `sync_book_chapters()`: чистка filearea + события `chapter_created`/`chapter_deleted`
+- [x] **Шаг 3:** #6 — `sync_book_chapters()`: чистка filearea + события `chapter_created`/`chapter_deleted`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1427 строк), `moodle-code/public/local/mcp/tests/external_test.php` (4599 строк)
   - **Точка правки:** `populate_course::sync_book_chapters()` — якорь; строки 1332–1382 — подсказка
