@@ -21,9 +21,11 @@
 ## Архитектура
 Проект состоит из двух компонентов:
 1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`, `local_mcp_delete_empty_sections` и `local_mcp_upload_draft_file`.
-2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3`).
+2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3`). Поставляется с `mcp-server/Dockerfile` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономным `docker-compose.mcp.yml` (образ `moodle-mcp:0.7.0`, публикация `127.0.0.1:8000:8000`).
 
-Подробное описание внутренних механизмов и схемы взаимодействия см. в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Документация
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — внутреннее устройство системы, поток данных между компонентами и контракты веб-сервисов.
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — руководство по развёртыванию в Production и Staging: архитектура размещения, критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`, настройка плагина и сервисного пользователя, Docker/`systemd`, обновление релизов и smoke-проверка.
 
 ## Требования
 - **Moodle:** 5.1+ (протестировано на `5.1.10`: dev — PostgreSQL 17, staging/prod — MySQL 8.4, Docker)
@@ -79,7 +81,7 @@ MCP_TRANSPORT=streamable-http MCP_HOST=0.0.0.0 MCP_PORT=8000 uv run moodle-mcp
 uv run moodle-mcp --transport streamable-http --host 0.0.0.0 --port 8000
 ```
 
-В Docker пробросьте порт (`-p 8000:8000`) и задайте `MCP_HOST=0.0.0.0`; клиент подключается к `http://<host>:<port>/mcp` вместо запуска stdio-команды.
+В Docker пробросьте порт (`-p 8000:8000`) и задайте `MCP_HOST=0.0.0.0`; клиент подключается к `http://<host>:<port>/mcp` вместо запуска stdio-команды. Готовый образ собирается из `mcp-server/Dockerfile` (Python 3.14, `uv`), запуск — через `docker compose -f docker-compose.mcp.yml up -d`; подробности развёртывания — в [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ### 3. Подключение к MCP-клиенту (Cline / Claude Desktop / Harness)
 Добавьте конфигурацию сервера в настройки вашего клиента:

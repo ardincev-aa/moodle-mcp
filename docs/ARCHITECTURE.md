@@ -26,7 +26,7 @@
                                             +-----------------------------+
 ```
 
-> **Транспорт:** по умолчанию — `stdio` (локальный запуск). Для удалённого доступа или Docker поддерживается `streamable-http` (`MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT`/`MCP_PATH`/`MCP_MAX_REQUEST_BODY_SIZE`; подробности — README, раздел «Настройка и запуск MCP-сервера»).
+> **Транспорт:** по умолчанию — `stdio` (локальный запуск). Для удалённого доступа или Docker поддерживается `streamable-http` (`MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT`/`MCP_PATH`/`MCP_MAX_REQUEST_BODY_SIZE`; подробности — README, раздел «Настройка и запуск MCP-сервера»). Контейнеризация: `mcp-server/Dockerfile` (`ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономный `docker-compose.mcp.yml` (образ `moodle-mcp:0.7.0`, публикация `127.0.0.1:8000:8000`); пошаговая выкладка — в `docs/DEPLOYMENT.md`.
 
 Содержание вопросов формирует агент-клиент (LLM на стороне клиента): MCP-сервер не вызывает внешнюю LLM, а только собирает из присланной структуры корректный XML (`generate_quiz_xml`) и валидирует его.
 
@@ -91,7 +91,7 @@
 
 **Чтение структуры и материалов курса (`local_mcp_get_course_structure`, `local_mcp_get_module_content`):**
 - Двухэтапное чтение: WS `get_course_structure` отдаёт метаданные + дерево `course -> sections[] -> modules[]` без тел контента; WS `get_module_content` пакетно извлекает очищенный текст выбранных модулей по списку `cmids`.
-- Каноническая схема курса **симметрична**: структура чтения зеркалит будущую операцию создания курсов (`add_course`, `add_section`, `add_mod`). Поля: у секции — `sectionid/section/name/summary/visible/available`; у модуля — `cmid/modname/name/visible/uservisible/supported/char_count_estimate`.
+- Каноническая схема курса **симметрична**: структура чтения зеркалит будущую операцию создания курсов (`add_course`, `add_section`, `add_mod`). Поля: у секции — `sectionid/section/name/summary/visible/available`; у модуля — `cmid/modname/name/idnumber/visible/uservisible/is_system/url/supported/char_count_estimate`. Системный модуль `qbank` (`is_system=true`) по умолчанию отфильтрован и возвращается только при `include_system=true`.
 - Поддерживаемые модули: `page`, `book`, `label`, `resource`, `quiz`, `url` (+ `course_sections.summary`). Форматы файлов `resource`: `.txt/.md/.html/.docx/.pdf`, лимит файла 15 МБ. Для `url` читается только `externalurl` (без `intro`); для `quiz` — вопросы с вариантами и отметкой правильного (требует `mod/quiz:viewreports` либо `moodle/question:viewall`/`:useall`).
 - Внешний URL `mod_url` нормализуется единым хелпером `content_helper::normalize_external_url()`: пустая строка и плейсхолдеры `http://`/`https://` (которые `url_add_instance()`/`url_update_instance()` пишут для пустой ссылки) трактуются как отсутствие URL — одинаково в `get_course_structure` и `get_module_content` (#42).
 - Секции, недоступные текущему пользователю (`section_info::uservisible` = false: скрытые, ограниченные по доступности, осиротевшие), отдаются без утечки данных: `name` и `summary` пустые, список `modules` пуст; сама запись секции сохраняется, чтобы клиент видел её номер и флаг `visible`. Преподаватели и менеджеры (`moodle/course:viewhiddensections`, `moodle/course:ignoreavailabilityrestrictions`) видят содержимое как обычно.
@@ -120,7 +120,7 @@
 | Сервис | Запрос | Ответ (ключевые поля) |
 |---|---|---|
 | `local_mcp_find_courses` | `query: string`, `categoryid: int` (0 = все), `limit: int` (1..100, по умолчанию 20) | `success`, `courses[]`: `{id, shortname (raw), fullname (formatted), categoryid, categoryname, visible}` + `warnings[]`; `SITEID` исключён |
-| `local_mcp_get_course_structure` | `courseid: int` | `fullname/shortname/idnumber` + `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, visible, uservisible, url, supported, char_count_estimate}` + `warnings[]` |
+| `local_mcp_get_course_structure` | `courseid: int`, `include_system: bool` (default `false`) | `fullname/shortname/idnumber` + `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, idnumber, visible, uservisible, is_system, url, supported, char_count_estimate}` + `warnings[]` |
 | `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content (text/markdown), format, truncated, warnings[]}` + общие `warnings[]`; сервер отдаёт полный очищенный текст выбранных модулей (`truncated=false` на PHP-стороне) — финальная обрезка батча по `max_chars` выполняется MCP-сервером |
 
 **Кросс-БД правила чтения (PostgreSQL dev -> MySQL 8.4 prod):**
