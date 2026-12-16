@@ -1,0 +1,61 @@
+name: Build Release Artifacts (PHP + Python + Docker)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.7.0)"
+        required: true
+        default: "v0.7.0"
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build Moodle plugin ZIP
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          git archive --format=zip --prefix=mcp/ "${TAG}:moodle-code/public/local/mcp" -o "local_mcp_${TAG}.zip"
+
+      - name: Build Python wheel and sdist
+        run: |
+          uv build --project mcp-server --out-dir dist
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        with:
+          context: ./mcp-server
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/moodle-mcp:${{ env.TAG }}
+            ghcr.io/${{ github.repository_owner }}/moodle-mcp:latest
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release upload "$TAG" "local_mcp_${TAG}.zip" dist/* --clobber
