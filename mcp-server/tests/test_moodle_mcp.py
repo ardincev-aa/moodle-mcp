@@ -47,6 +47,8 @@ from moodle_mcp.quiz_builder import (
 from moodle_mcp.quiz_xml import QuizXmlError
 from moodle_mcp.quiz_xml import validate_quiz_xml as validate_xml
 from moodle_mcp.server import (
+    BearerAuthMiddleware,
+    _bearer_token_ok,
     _build_or_update_course_impl,
     _create_quiz_impl,
     _delete_empty_sections_impl,
@@ -63,6 +65,7 @@ from moodle_mcp.server import (
     get_course_materials,
     mcp,
     parse_transport_args,
+    resolve_auth_token,
 )
 from moodle_mcp.server import validate_quiz_xml as tool_validate_quiz_xml
 
@@ -447,6 +450,40 @@ def test_generate_sanitize_keeps_valid_entities_and_name() -> None:
     assert "A &amp; B и &amp; C." in xml
     assert "Верно &amp; точка." in xml
     assert tool_validate_quiz_xml(xml)["valid"] is True
+
+
+def test_generate_escapes_tags_with_attributes() -> None:
+    """Теги с атрибутами (onclick/style) экранируются и не остаются HTML-ом в XML."""
+    result = _generate_quiz_xml_impl(
+        [
+            {
+                "questiontext": '<p onclick="alert(1)">Текст</p> и <b style="x">жирный</b>',
+                "answers": [
+                    {"text": '<span onerror="x()">вариант</span>', "correct": True},
+                    {"text": "<br/>перенос"},
+                ],
+            }
+        ]
+    )
+    assert result["success"] is True
+    xml = result["xmlcontent"]
+    # Теги с атрибутами остаются только как экранированный текст.
+    assert '<p onclick="alert(1)">' not in xml
+    assert "<b style=" not in xml
+    assert '<span onerror="x()">' not in xml
+    assert '&lt;p onclick="alert(1)"&gt;' in xml
+    # Голые теги без атрибутов по-прежнему сохраняются.
+    assert "<br/>перенос" in xml
+    result2 = _generate_quiz_xml_impl(
+        [{"questiontext": "<p>текст</p>", "answers": [{"text": "<b>a</b>", "correct": True},
+                                                      {"text": "<i>b</i>"}]}]
+    )
+    assert result2["success"] is True
+    assert "<p>текст</p>" in result2["xmlcontent"]
+    assert "<b>a</b>" in result2["xmlcontent"]
+    assert "<i>b</i>" in result2["xmlcontent"]
+
+
 def test_generate_tool_schema_uses_structured_questions() -> None:
     """Схема тула отражает контракт: список вопросов вместо темы для LLM."""
     result = asyncio.run(mcp.list_tools())
@@ -1766,6 +1803,7 @@ def test_find_courses_success() -> None:
         assert form["wsfunction"] == "local_mcp_find_courses"
         assert form["query"] == "math"
         assert form["categoryid"] == "7"
+        assert form["offset"] == "0"
         assert form["limit"] == "5"
         return httpx.Response(200, json={
             "success": True,
@@ -1775,15 +1813,19 @@ def test_find_courses_success() -> None:
                     "categoryid": 7, "categoryname": "Наука", "visible": True,
                 },
             ],
+            "total": 1,
+            "has_more": False,
             "warnings": [],
         })
 
     result = _find_courses_impl(
-        make_settings(), "math", 7, 5, moodle_transport=httpx.MockTransport(handler),
+        make_settings(), "math", 7, 0, 5, moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert [course["id"] for course in result["courses"]] == [3]
     assert result["courses"][0]["categoryname"] == "Наука"
+    assert result["total"] == 1
+    assert result["has_more"] is False
 
 
 def test_find_courses_moodle_api_error() -> None:
@@ -1796,7 +1838,7 @@ def test_find_courses_moodle_api_error() -> None:
         })
 
     result = _find_courses_impl(
-        make_settings(), "", 0, 20, moodle_transport=httpx.MockTransport(handler),
+        make_settings(), "", 0, 0, 20, moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "Поиск курсов не выполнен" in result["error"]
@@ -1804,23 +1846,24 @@ def test_find_courses_moodle_api_error() -> None:
 
 def test_find_courses_tool_forwards_args(monkeypatch: pytest.MonkeyPatch) -> None:
     """Инструмент find_courses пробрасывает query/category_id/limit в impl-функцию."""
-    captured: list[tuple[str, int, int]] = []
+    captured: list[tuple[str, int, int, int]] = []
 
     def fake_impl(
         settings: Settings,
         query: str = "",
         category_id: int = 0,
+        offset: int = 0,
         limit: int = 20,
         **kwargs: object,
     ) -> dict[str, object]:
-        captured.append((query, category_id, limit))
+        captured.append((query, category_id, offset, limit))
         return {"success": True, "courses": []}
 
     monkeypatch.setattr("moodle_mcp.server._find_courses_impl", fake_impl)
 
-    result = find_courses("math", 7, 5)
+    result = find_courses("math", 7, 0, 5)
     assert result["success"] is True
-    assert captured == [("math", 7, 5)]
+    assert captured == [("math", 7, 0, 5)]
 
 
 # === _resolve_course_id (шаг 6) ===============================================
@@ -2540,7 +2583,7 @@ def test_upload_course_resource_success(tmp_path: Path) -> None:
         })
 
     result = _upload_course_resource_impl(
-        make_settings(), 15, 2, "Notes", str(file_path),
+        make_settings(resource_root=str(tmp_path)), 15, 2, "Notes", str(file_path),
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -2561,7 +2604,7 @@ def test_upload_course_resource_missing_file(tmp_path: Path) -> None:
         return httpx.Response(200, json={"success": True})
 
     result = _upload_course_resource_impl(
-        make_settings(), 15, 1, "Notes", str(tmp_path / "missing.txt"),
+        make_settings(resource_root=str(tmp_path)), 15, 1, "Notes", str(tmp_path / "missing.txt"),
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -2630,7 +2673,8 @@ def test_build_or_update_course_resource_uploads_file(tmp_path: Path) -> None:
     })
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(resource_root=str(tmp_path)),
+        "course-1", "Тестовый курс", "Категория", schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -3261,4 +3305,135 @@ def test_idnumber_duplicates_passed_through_to_payload() -> None:
     })
     payload = section_to_payload(schema.sections[0])
     assert [module["idnumber"] for module in payload["modules"]] == ["DUP", "DUP"]
+
+
+# === RESOURCE_ROOT: локальный file_path ограничен каталогом ====
+
+
+def test_upload_course_resource_without_resource_root_rejected(tmp_path: Path) -> None:
+    """Пустой RESOURCE_ROOT отключает чтение локальных файлов (без сетевых вызовов)."""
+    file_path = tmp_path / "notes.txt"
+    file_path.write_bytes(b"content")
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    result = _upload_course_resource_impl(
+        make_settings(), 15, 1, "Notes", str(file_path),
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert result["errorcode"] == "resourcerootrequired"
+    assert calls == []
+
+
+def test_upload_course_resource_path_outside_root_rejected(tmp_path: Path) -> None:
+    """file_path вне RESOURCE_ROOT (в т.ч. через ..) → отказ без сетевых вызовов."""
+    root = tmp_path / "allowed"
+    root.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"secret")
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"success": True})
+
+    for candidate in (str(secret), str(root / ".." / "secret.txt")):
+        result = _upload_course_resource_impl(
+            make_settings(resource_root=str(root)), 15, 1, "Notes", candidate,
+            moodle_transport=httpx.MockTransport(handler),
+        )
+        assert result["success"] is False
+        assert result["errorcode"] == "resourcerootdenied"
+    assert calls == []
+
+
+def test_upload_course_resource_symlink_outside_root_rejected(tmp_path: Path) -> None:
+    """Симлинк внутри RESOURCE_ROOT, ведущий наружу, отклоняется после resolve()."""
+    root = tmp_path / "allowed"
+    root.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"secret")
+    link = root / "link.txt"
+    link.symlink_to(secret)
+
+    result = _upload_course_resource_impl(
+        make_settings(resource_root=str(root)), 15, 1, "Notes", str(link),
+        moodle_transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+    )
+    assert result["success"] is False
+    assert result["errorcode"] == "resourcerootdenied"
+
+
+# === Bearer-аутентификация streamable-http ==================================
+
+
+def test_bearer_token_ok_variants() -> None:
+    """Сравнение заголовка Authorization: только точный Bearer-токен."""
+    assert _bearer_token_ok("Bearer secret", "secret") is True
+    assert _bearer_token_ok("bearer secret", "secret") is True
+    assert _bearer_token_ok("Bearer wrong", "secret") is False
+    assert _bearer_token_ok("Basic secret", "secret") is False
+    assert _bearer_token_ok("secret", "secret") is False
+    assert _bearer_token_ok(None, "secret") is False
+    assert _bearer_token_ok("Bearer secret", "") is False
+
+
+def test_resolve_auth_token_outside_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Вне loopback без MCP_AUTH_TOKEN запуск запрещён; на 127.0.0.1 — допустим."""
+    monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="MCP_AUTH_TOKEN"):
+        resolve_auth_token("0.0.0.0")
+    assert resolve_auth_token("127.0.0.1") == ""
+
+    monkeypatch.setenv("MCP_AUTH_TOKEN", "  s3cret  ")
+    assert resolve_auth_token("0.0.0.0") == "s3cret"
+
+
+def _middleware_call(authorization: str | None) -> tuple[list[dict[str, object]], list[str]]:
+    """Прогнать один HTTP-запрос через BearerAuthMiddleware (sent-сообщения и вызовы app)."""
+    sent: list[dict[str, object]] = []
+    calls: list[str] = []
+
+    async def app(scope: dict[str, object], receive: object, send: object) -> None:
+        calls.append(str(scope.get("path")))
+
+    async def receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, object]) -> None:
+        sent.append(message)
+
+    headers: list[tuple[bytes, bytes]] = []
+    if authorization is not None:
+        headers.append((b"authorization", authorization.encode("latin-1")))
+    scope: dict[str, object] = {"type": "http", "path": "/mcp", "headers": headers}
+
+    wrapped = BearerAuthMiddleware(app, "secret")  # type: ignore[arg-type]
+    asyncio.run(wrapped(scope, receive, send))  # type: ignore[arg-type]
+    return sent, calls
+
+
+def test_bearer_middleware_rejects_missing_or_wrong_token() -> None:
+    """Без верного Bearer-токена запрос получает 401 и приложение не вызывается."""
+    for header in (None, "Bearer wrong", "Basic secret"):
+        sent, calls = _middleware_call(header)
+        assert calls == []
+        assert sent[0]["type"] == "http.response.start"
+        assert sent[0]["status"] == 401
+        headers = sent[0]["headers"]
+        assert isinstance(headers, list)
+        assert (b"www-authenticate", b"Bearer") in headers
+
+
+def test_bearer_middleware_passes_authorized_request() -> None:
+    """Верный Bearer-токен пропускает запрос во внутреннее приложение."""
+    sent, calls = _middleware_call("Bearer secret")
+    assert sent == []
+    assert calls == ["/mcp"]
 

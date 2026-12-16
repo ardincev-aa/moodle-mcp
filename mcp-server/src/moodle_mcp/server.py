@@ -22,10 +22,12 @@
 from __future__ import annotations
 
 import argparse
+import hmac
 import os
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Literal, NotRequired, TypedDict, cast
 
+import anyio
 import httpx
 from mcp.server.mcpserver import MCPServer  # в SDK mcp 2.x FastMCP переименован в MCPServer
 from pydantic import ValidationError
@@ -284,7 +286,8 @@ def _find_courses_impl(
     settings: Settings,
     query: str = "",
     category_id: int = 0,
-    limit: int = 20,
+    offset: int = 0,
+    limit: int = 50,
     *,
     moodle_transport: httpx.BaseTransport | None = None,
 ) -> FindCoursesResult | ToolFailure:
@@ -293,17 +296,21 @@ def _find_courses_impl(
     @param settings конфигурация приложения;
     @param query подстрока без учёта регистра; пустая строка — все курсы, кроме курса сайта;
     @param category_id id категории для фильтрации; 0 — без фильтра;
-    @param limit максимум записей в выдаче (1..100);
+    @param offset смещение выдачи (количество пропускаемых записей; >= 0);
+    @param limit максимум записей в выдаче (1..200);
     @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
     @return FindCoursesResult либо ToolFailure с описанием ошибки.
     """
     try:
         limit = int(limit)
         category_id = int(category_id)
+        offset = int(offset)
     except (TypeError, ValueError):
-        return _failure("limit и category_id должны быть целыми числами")
-    if limit < 1 or limit > 100:
-        return _failure("limit должен быть в диапазоне 1..100")
+        return _failure("limit, category_id и offset должны быть целыми числами")
+    if offset < 0:
+        return _failure("offset не может быть отрицательным")
+    if limit < 1 or limit > 200:
+        return _failure("limit должен быть в диапазоне 1..200")
     if category_id < 0:
         return _failure("category_id не может быть отрицательным")
 
@@ -314,7 +321,7 @@ def _find_courses_impl(
 
     try:
         with build_client(settings, transport=moodle_transport) as client:
-            data = client.find_courses(query, category_id, limit)
+            data = client.find_courses(query, category_id, offset, limit)
     except MoodleApiError as exc:
         result: ToolFailure = {"success": False, "error": str(exc)}
         if exc.errorcode:
@@ -556,17 +563,18 @@ def get_course_materials(
 
 @mcp.tool()
 def find_courses(
-    query: str = "", category_id: int = 0, limit: int = 20
+    query: str = "", category_id: int = 0, offset: int = 0, limit: int = 50
 ) -> FindCoursesResult | ToolFailure:
     """Ищет курсы Moodle по подстроке shortname/fullname.
 
     @param query подстрока без учёта регистра; пустая строка — все курсы, кроме курса сайта;
     @param category_id id категории Moodle для фильтрации; 0 — без фильтра;
-    @param limit максимум записей в выдаче (1..100);
+    @param offset смещение выдачи (количество пропускаемых записей; >= 0);
+    @param limit максимум записей в выдаче (1..200);
     @return FindCoursesResult со списком courses (id, shortname, fullname, categoryid,
-        categoryname, visible) либо ToolFailure при ошибке.
+        categoryname, visible), полями total и has_more либо ToolFailure при ошибке.
     """
-    return _find_courses_impl(Settings(), query, category_id, limit)
+    return _find_courses_impl(Settings(), query, category_id, offset, limit)
 
 
 @mcp.tool()
@@ -778,6 +786,76 @@ DEFAULT_STREAMABLE_HTTP_BODY_SIZE = 26_214_400
 
 _TRANSPORTS = ("stdio", "streamable-http", "sse")
 
+# Адреса loopback: только на них streamable-http разрешено поднимать без MCP_AUTH_TOKEN.
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+# Типы ASGI-приложения/сообщений для middleware-обёртки аутентификации.
+ASGIMessage = dict[str, object]
+ASGIReceive = Callable[[], Awaitable[ASGIMessage]]
+ASGISend = Callable[[ASGIMessage], Awaitable[None]]
+ASGIApp = Callable[[ASGIMessage, ASGIReceive, ASGISend], Awaitable[None]]
+
+
+def _bearer_token_ok(authorization: str | None, expected_token: str) -> bool:
+    """Проверить ``Authorization: Bearer <token>`` (сравнение тайм-безопасное)."""
+    if not expected_token or not authorization:
+        return False
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer":
+        return False
+    return hmac.compare_digest(token.strip(), expected_token)
+
+
+class BearerAuthMiddleware:
+    """ASGI-обёртка: пропускает HTTP-запросы только с ``Authorization: Bearer <token>``.
+
+    Транспорт ``streamable-http`` даёт доступ ко всем MCP-инструментам (включая
+    чтение файлов через ``RESOURCE_ROOT`` и запись курсов в Moodle), поэтому
+    без аутентификации его нельзя выставлять за пределы loopback.
+    """
+
+    def __init__(self, app: ASGIApp, expected_token: str) -> None:
+        """Обернуть ASGI-приложение, требуя указанный bearer-токен."""
+        self._app = app
+        self._expected_token = expected_token
+
+    async def __call__(self, scope: ASGIMessage, receive: ASGIReceive, send: ASGISend) -> None:
+        """Проверить заголовок Authorization; при отказе ответить 401 без вызова приложения."""
+        if scope.get("type") != "http":
+            await self._app(scope, receive, send)
+            return
+        raw_headers = cast(list[tuple[bytes, bytes]], scope.get("headers") or [])
+        headers = {
+            key.decode("latin-1").lower(): value.decode("latin-1")
+            for key, value in raw_headers
+        }
+        if not _bearer_token_ok(headers.get("authorization"), self._expected_token):
+            body = b'{"error":"unauthorized"}'
+            await send({
+                "type": "http.response.start",
+                "status": 401,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                    (b"www-authenticate", b"Bearer"),
+                ],
+            })
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self._app(scope, receive, send)
+
+
+def resolve_auth_token(host: str) -> str:
+    """Вернуть MCP_AUTH_TOKEN и запретить запуск streamable-http без него вне loopback."""
+    token = os.environ.get("MCP_AUTH_TOKEN", "").strip()
+    if not token and host not in LOCAL_HOSTS:
+        raise ValueError(
+            "MCP_AUTH_TOKEN обязателен для streamable-http на не-loopback адресе "
+            f"({host}): задайте токен в окружении/.env или слушайте 127.0.0.1 "
+            "за аутентифицирующим reverse-proxy."
+        )
+    return token
+
 
 class TransportConfig(TypedDict):
     """Конфигурация транспорта MCP-сервера (CLI-флаги + env-фолбэк)."""
@@ -839,17 +917,39 @@ def parse_transport_args(argv: Sequence[str] | None = None) -> TransportConfig:
     )
 
 
+def _run_streamable_http(config: TransportConfig, auth_token: str) -> None:
+    """Запустить streamable-http, обернув ASGI-приложение bearer-аутентификацией.
+
+    @param config параметры транспорта (host/port/путь/лимит тела);
+    @param auth_token ожидаемый bearer-токен (пустая строка — только loopback).
+    """
+    import uvicorn
+
+    starlette_app = mcp.streamable_http_app(
+        streamable_http_path=config["streamable_http_path"],
+        max_request_body_size=config["max_request_body_size"],
+        host=config["host"],
+    )
+    asgi_app: ASGIApp = cast(ASGIApp, starlette_app)
+    if auth_token:
+        asgi_app = BearerAuthMiddleware(asgi_app, auth_token)
+    uvicorn_config = uvicorn.Config(
+        asgi_app,
+        host=config["host"],
+        port=config["port"],
+        log_level="info",
+    )
+    server = uvicorn.Server(uvicorn_config)
+    anyio.run(server.serve)
+
+
 def main() -> None:
     """Точка входа: запускает MCP-сервер на транспорте из CLI/env."""
     config = parse_transport_args()
     if config["transport"] == "streamable-http":
-        mcp.run(
-            transport=config["transport"],
-            host=config["host"],
-            port=config["port"],
-            streamable_http_path=config["streamable_http_path"],
-            max_request_body_size=config["max_request_body_size"],
-        )
+        # Вне loopback без bearer-токена сервер не поднимается (см. resolve_auth_token).
+        auth_token = resolve_auth_token(config["host"])
+        _run_streamable_http(config, auth_token)
     else:
         # stdio (и sse): без kwargs — обратная совместимость с прежним поведением.
         mcp.run(transport=config["transport"])
