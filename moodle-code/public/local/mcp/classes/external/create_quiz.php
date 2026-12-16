@@ -354,6 +354,7 @@ class create_quiz extends external_api {
                 get_string('populateerror_quizupdatefailed', 'local_mcp')
             );
         }
+        self::validate_context($context);
         require_capability('moodle/course:manageactivities', $context);
 
         $name = trim($name);
@@ -402,7 +403,7 @@ class create_quiz extends external_api {
             // dml_write_exception. Drop the field: this operation never changes gradepass.
             self::strip_localised_grade_fields($data);
 
-            [$cm, $moduleinfo] = update_moduleinfo($cm, $data, $course);
+            update_moduleinfo($cm, $data, $course);
         } catch (\Throwable $e) {
             // dml_exception::$debuginfo holds the raw driver error: without it a dml_write_exception
             // is indistinguishable from a capability or validation failure in the logs.

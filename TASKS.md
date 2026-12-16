@@ -30,7 +30,7 @@
     docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
     ```
 
-- [ ] **Шаг 2:** W2/W13 — верхняя граница `sectionnum` и `\Throwable` в `delete_leftover_modules()`
+- [x] **Шаг 2:** W2/W13 — верхняя граница `sectionnum` и `\Throwable` в `delete_leftover_modules()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1206 строк)
   - **Точка правки:** `execute()` — строка 238 (`$sectionnum = (int) (...)` → проверка `> MAX_SECTION_NUM`); `resolve_and_prepare_section()` — строки 902–927 (guard `range(1, ...)` при `$sectionnum === 0`); `delete_leftover_modules()` — строка 590 (`catch (\moodle_exception)` → `catch (\Throwable)` + `debugging`)
@@ -52,7 +52,7 @@
     docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
     ```
 
-- [ ] **Шаг 3:** W4/W6 — убрать двойной `format_string` + `update_quiz()` (validate_context/нормализация/`$moduleinfo`)
+- [x] **Шаг 3:** W4/W6 — убрать двойной `format_string` + `update_quiz()` (validate_context/нормализация/`$moduleinfo`)
   - **Слой:** PHP
   - **Файлы:** `get_course_structure.php` (535 строк), `get_module_content.php` (688 строк), `create_quiz.php` (592 строки)
   - **Точка правки:** `get_course_structure::build_module_structure()` — строка 314; `get_module_content::format_module_name()` — строка 645; `create_quiz::update_quiz()` — строки 343–352 (добавить `validate_context`), строка 400 (убрать `$moduleinfo`)

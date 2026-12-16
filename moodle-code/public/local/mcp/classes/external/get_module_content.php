@@ -642,7 +642,7 @@ class get_module_content extends external_api {
      */
     protected static function format_module_name(\core_course\cm_info $cm): string {
         try {
-            return content_helper::html_to_clean_text(format_string($cm->get_formatted_name()));
+            return content_helper::html_to_clean_text($cm->get_formatted_name());
         } catch (\Throwable $e) {
             // A broken module record must not break the whole batch.
             return '';
