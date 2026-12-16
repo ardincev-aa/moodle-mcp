@@ -395,6 +395,17 @@ def _build_or_update_course_impl(
                 "item": schema_module.name,
             })
 
+    # Пред-полёт ресурсов: читаем все локальные файлы ДО любых сетевых вызовов и
+    # upload_draft_file — при первой ошибке возвращаемся, не трогая Moodle.
+    prepared_resources: list[tuple[str, bytes]] = []
+    for schema_module in _iter_modules(schema):
+        if not isinstance(schema_module, ResourceModule):
+            continue
+        prepared = _read_resource_file(schema_module.file_path, settings.resource_root)
+        if isinstance(prepared, dict):
+            return prepared
+        prepared_resources.append(prepared)
+
     try:
         settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
     except MoodleApiError as exc:
@@ -463,21 +474,7 @@ def _build_or_update_course_impl(
 
             # Resource-модули: файл грузим в draft-зону пользователя до populate_course,
             # полученный draftitemid подставляется позиционно (порядок payload = порядок схемы).
-            # Ошибки файла (нет файла, > 15 МБ) возвращаются до create/update модулей.
-            # Пред-полёт: читаем все локальные файлы ДО любых upload_draft_file — при
-            # первой ошибке возвращаемся, не создавая/обновляя курс в Moodle.
-            prepared_resources: list[tuple[str, bytes]] = []
-            for _section_index, schema_section in enumerate(schema.sections):
-                for schema_module in schema_section.modules:
-                    if not isinstance(schema_module, ResourceModule):
-                        continue
-                    prepared = _read_resource_file(
-                        schema_module.file_path, settings.resource_root
-                    )
-                    if isinstance(prepared, dict):
-                        return prepared
-                    prepared_resources.append(prepared)
-
+            # Файлы уже прочитаны в пред-полёте до сетевых вызовов (prepared_resources).
             resource_index = 0
             for section_index, schema_section in enumerate(schema.sections):
                 payload_modules = cast(

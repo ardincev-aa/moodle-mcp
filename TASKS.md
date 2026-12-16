@@ -115,7 +115,7 @@
     cd mcp-server && uv run ruff check . && uv run pytest
     ```
 
-- [ ] **Шаг 6:** Python W9/W10/W11 — `course_schema.py` + `_shared.py` + `server.py` + pytest
+- [x] **Шаг 6:** Python W9/W10/W11 — `course_schema.py` + `_shared.py` + `server.py` + pytest
   - **Слой:** Python
   - **Файлы:** `course_schema.py` (275 строк), `_shared.py` (66 строк), `server.py` (960 строк), `tests/test_moodle_mcp.py` (3439 строк, append-mostly)
   - **Точка правки:** `course_schema.py` — строка 149 (`sectionnum`); `_shared.py::_resolve_course_id()` — строки 54–59 (пагинация); `server.py::_get_course_materials_impl()` — строки 366–367 (cap `max_chars`), `QuizValidationResult` рядом с `QuizXmlResult` (строка 89), `_import_quiz_xml_impl()` — строка 157 (единый errorcode); `tests/test_moodle_mcp.py` — новые тесты в конец файла
@@ -135,7 +135,7 @@
     cd mcp-server && uv run ruff check . && uv run pytest
     ```
 
-- [ ] **Шаг 7:** W1 — задокументировать исключение прямого SQL в `load_existing_question_names()`
+- [x] **Шаг 7:** W1 — задокументировать исключение прямого SQL в `load_existing_question_names()`
   - **Слой:** Docs
   - **Файлы:** `.clinerules/moodle-api-notes.md` (≤ 120 строк)
   - **Точка правки:** раздел «Дедупликация импорта (`local_mcp_import_xml`)»

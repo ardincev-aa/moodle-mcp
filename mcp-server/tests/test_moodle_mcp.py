@@ -28,6 +28,7 @@ from moodle_mcp.course_schema import (
     markdown_to_html,
     section_to_payload,
 )
+from moodle_mcp.course_tools import _decode_resource_content
 from moodle_mcp.moodle_client import (
     DeleteEmptySectionsResult,
     MoodleApiError,
@@ -1871,15 +1872,35 @@ def test_find_courses_tool_forwards_args(monkeypatch: pytest.MonkeyPatch) -> Non
 class _StubCourseClient:
     """Двойник MoodleClient: только find_courses (для _resolve_course_id)."""
 
-    def __init__(self, courses: list[dict[str, object]]) -> None:
-        self.courses = courses
+    def __init__(
+        self,
+        courses: list[dict[str, object]],
+        *,
+        pages: list[list[dict[str, object]]] | None = None,
+    ) -> None:
+        self.pages = pages if pages is not None else [courses]
         self.calls: list[dict[str, object]] = []
 
     def find_courses(
-        self, query: str = "", category_id: int = 0, limit: int = 20
+        self,
+        query: str = "",
+        category_id: int = 0,
+        offset: int = 0,
+        limit: int = 20,
     ) -> dict[str, object]:
-        self.calls.append({"query": query, "category_id": category_id, "limit": limit})
-        return {"success": True, "courses": self.courses}
+        self.calls.append({
+            "query": query,
+            "category_id": category_id,
+            "offset": offset,
+            "limit": limit,
+        })
+        index = len(self.calls) - 1
+        page = self.pages[index] if index < len(self.pages) else []
+        return {
+            "success": True,
+            "courses": page,
+            "has_more": index + 1 < len(self.pages),
+        }
 
 
 def test_resolve_course_id_int() -> None:
@@ -1905,7 +1926,9 @@ def test_resolve_course_id_shortname_exact_match() -> None:
 
     assert _resolve_course_id(client, "MATH") == 5  # type: ignore[arg-type]
     # Подстрочное совпадение (math-advanced) отбрасывается: резолв однозначен.
-    assert client.calls == [{"query": "MATH", "category_id": 0, "limit": 50}]
+    assert client.calls == [
+        {"query": "MATH", "category_id": 0, "offset": 0, "limit": 50}
+    ]
 
 
 def test_resolve_course_id_shortname_ambiguous() -> None:
@@ -1925,6 +1948,23 @@ def test_resolve_course_id_shortname_not_found() -> None:
 
     with pytest.raises(MoodleApiError, match="не найден"):
         _resolve_course_id(client, "physics")  # type: ignore[arg-type]
+
+
+def test_resolve_course_id_paginates_has_more() -> None:
+    """has_more=True на 1-й странице -> запрос offset=limit; совпадение на 2-й резолвится."""
+    first_page = [
+        {"id": 100 + index, "shortname": f"math-advanced-{index}"} for index in range(50)
+    ]
+    client = _StubCourseClient(
+        [],
+        pages=[
+            first_page,
+            [{"id": 7, "shortname": "math"}],
+        ],
+    )
+
+    assert _resolve_course_id(client, "math") == 7  # type: ignore[arg-type]
+    assert [call["offset"] for call in client.calls] == [0, 50]
 
 
 # === Резолв shortname в инструментах чтения материалов (шаг 6) ================
@@ -3436,4 +3476,135 @@ def test_bearer_middleware_passes_authorized_request() -> None:
     sent, calls = _middleware_call("Bearer secret")
     assert sent == []
     assert calls == ["/mcp"]
+
+
+# === W9/W10/W11: валидация и границы (шаг 6) ==================================
+
+def test_course_schema_sectionnum_over_max_rejected() -> None:
+    """sectionnum=201 выходит за верхнюю границу le=200 -> ValidationError."""
+    with pytest.raises(ValidationError):
+        CourseSectionSchema(sectionnum=201)
+
+    # Граничные значения допустимы.
+    assert CourseSectionSchema(sectionnum=-1).sectionnum == -1
+    assert CourseSectionSchema(sectionnum=200).sectionnum == 200
+
+
+def test_get_course_materials_max_chars_over_cap_rejected() -> None:
+    """max_chars=200001 -> ToolFailure без сетевых вызовов."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("При превышении cap max_chars сеть не должна вызываться")
+
+    result = _get_course_materials_impl(
+        make_settings(), 2, [10], max_chars=200001,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "max_chars" in result["error"].lower()
+
+
+def test_import_invalid_xml_has_quizvalidationfailed_errorcode() -> None:
+    """Невалидный XML в _import_quiz_xml_impl -> errorcode='quizvalidationfailed'."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("Сеть не должна вызываться при невалидном XML")
+
+    result = _import_quiz_xml_impl(
+        make_settings(), 2, "<root></root>",
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert result.get("errorcode") == "quizvalidationfailed"
+    assert "не прошёл валидацию" in result["error"]
+
+
+def test_build_course_categoryname_sanitizes_slash() -> None:
+    """fullname 'A/B' -> categoryname 'A-B/Quiz 1' (только fullname чистится от '/')."""
+    captured: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        function = form.get("wsfunction", "")
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(200, json={
+                "success": True, "categoryid": 7, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "created": False, "warnings": [],
+            })
+        if function == "local_mcp_import_xml":
+            captured.append(form.get("categoryname", ""))
+            return httpx.Response(200, json={
+                "success": True, "imported": 1, "skipped": 0, "categoryid": 8,
+                "questionids": [42], "warnings": [],
+            })
+        if function == "local_mcp_populate_course":
+            return httpx.Response(200, json={
+                "success": True, "courseid": 15, "sectionsprocessed": 1,
+                "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "quiz", "name": "Тест", "action": "created", "cmid": 72},
+                ],
+                "warnings": [],
+            })
+        raise AssertionError(f"Неожиданный wsfunction: {function}")
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "A/B",
+        "sections": [{"modules": [
+            {"type": "quiz", "name": "Тест", "xmlcontent": VALID_XML},
+        ]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(), "course-1", "A/B", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert captured == ["A-B/Quiz 1"]
+
+
+def test_build_course_resource_preflight_before_network(tmp_path: Path) -> None:
+    """Первый файл есть, второй отсутствует -> ToolFailure, ни одного сетевого вызова."""
+    existing = tmp_path / "first.txt"
+    existing.write_bytes(b"ok")
+    missing = tmp_path / "second.txt"
+    functions: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode()))
+        functions.append(form.get("wsfunction", ""))
+        return httpx.Response(200, json={"success": True})
+
+    schema = CourseSchema.model_validate({
+        "shortname": "course-1", "fullname": "Тестовый курс",
+        "sections": [{"modules": [
+            {"type": "resource", "name": "First", "file_path": str(existing)},
+            {"type": "resource", "name": "Second", "file_path": str(missing)},
+        ]}],
+    })
+
+    result = _build_or_update_course_impl(
+        make_settings(resource_root=str(tmp_path)),
+        "course-1", "Тестовый курс", "Категория", schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "не найден" in result["error"]
+    assert functions == []
+
+
+def test_decode_resource_base64_with_newlines() -> None:
+    """base64 с вставленными \\n/\\r (переносы строк) декодируется корректно."""
+    content = b"line1\nline2"
+    encoded = base64.b64encode(content).decode("ascii")
+    broken = f"{encoded[:4]}\n{encoded[4:8]}\r\n{encoded[8:]}"
+
+    prepared = _decode_resource_content("notes.txt", broken)
+    assert isinstance(prepared, tuple)
+    filename, decoded = prepared
+    assert filename == "notes.txt"
+    assert decoded == content
 

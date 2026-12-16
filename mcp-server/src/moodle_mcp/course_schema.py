@@ -146,7 +146,7 @@ CourseModule = Annotated[
 class CourseSectionSchema(BaseModel):
     """Секция курса с модулями."""
 
-    sectionnum: int = -1
+    sectionnum: int = Field(default=-1, ge=-1, le=200)
     name: str = ""
     summary: str = ""
     visible: int = Field(1, ge=0, le=1)

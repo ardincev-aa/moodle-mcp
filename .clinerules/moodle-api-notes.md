@@ -93,27 +93,25 @@
 
 ## Дедупликация импорта (`local_mcp_import_xml`)
 - `load_existing_question_names()` → map `normalisedname=>questionid` (`ORDER BY q.id DESC` — новейший). `$reuseids` (ID пропущенных дублей) **мержится в `questionids`** в полном и частичном сценарии (иначе quiz с 0 слотами, sumgrades=0).
+- Прямой SQL (`question_bank_entries`/`question_versions`/`question`) здесь **намеренный** (исключение из §1.1): штатный `question_bank::get_finder()->get_questions_from_categories()` (`question/engine/bank.php:632`) возвращает только `questionid => questionid` (без имён) и лишь статус `QUESTION_STATUS_READY`; API с map «нормализованное имя → questionid» включая HIDDEN в ядре 5.1 нет. Сырой SQL остаётся (READY+HIDDEN, `ORDER BY q.id DESC`).
 
 ## Локале-зависимый `gradepass` (PHP)
 - `get_moduleinfo_data()` кладёт `gradepass` через `format_float()` — на ru-локали `"0,00"`; `edit_module_post_actions()` сравнивает `"0,00" != 0` (PHP8) и пишет строку в `grade_items.gradepass` → PostgreSQL `invalid input syntax for type numeric: "0,00"`.
 - Фикс: перед `update_moduleinfo()` снять `gradepass` и `gradepass_<itemname>` (суффикс ПОСЛЕ имени, `grade/classes/component_gradeitems.php:component_gradeitems::get_field_name_for_itemnumber`).
 
 ## REST-сериализация `PARAM_BOOL` (Python-клиент)
-- `lib/external/classes/external_api.php:external_api::validate_parameters()` для PARAM_BOOL принимает только `bool/0/1/'0'/'1'`; `lib/classes/param.php:param::validate_param()` в BOOL-ветке кидает `invalid_parameter_exception` при `$param != $cleaned`; `httpx` кодирует Python-`bool` как `'true'/'false'`.
-- Решение: `moodle_client.py` `normalize_ws_bool()` (bool→1/0) в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `delete_empty_sections`).
+- `lib/external/classes/external_api.php:external_api::validate_parameters()` для PARAM_BOOL принимает только `bool/0/1/'0'/'1'`; `lib/classes/param.php:param::validate_param()` в BOOL-ветке кидает `invalid_parameter_exception` при `$param != $cleaned`; `httpx` кодирует Python-`bool` как `'true'/'false'`. Решение: `moodle_client.py` `normalize_ws_bool()` (bool→1/0) в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `delete_empty_sections`).
 - Ответ-WS при `moodle_exception` содержит `exception` (имя PHP-класса, напр. `core\exception\moodle_exception`), `errorcode` и `message` (человекочитаемый текст lang-строки). Клиент обязан предпочитать `message`; `exception` — только fallback при отсутствии `message` (#44).
 
 ## Коллация имён категорий (`course_categories`/`question_categories`)
-- MySQL 8.4 (`utf8mb4_unicode_ci`) — регистронезависимо, PostgreSQL 17 — регистрозависимо; PHP `===` всегда регистрозависим. Сравнение — коллационно: `collation_key()` с обеих сторон.
-- MySQL 8.4.13 (`mdl_course_categories.name`=utf8mb4_unicode_ci): эквивалентны регистр, хвостовые пробелы (PAD SPACE), `U+00A0`≡пробел. Значимы пунктуация: `'C'!='C++'`, `'e2e-staging'!='e2e_staging'`, `'a-b'!='a‐b'`(U+2010). Не вырезать `\p{P}`.
+- MySQL 8.4 (`utf8mb4_unicode_ci`) — регистронезависимо, PostgreSQL 17 — регистрозависимо; PHP `===` всегда регистрозависим. Сравнение — коллационно: `collation_key()` с обеих сторон. MySQL 8.4.13 (`mdl_course_categories.name`=utf8mb4_unicode_ci): эквивалентны регистр, хвостовые пробелы (PAD SPACE), `U+00A0`≡пробел. Значимы пунктуация: `'C'!='C++'`, `'e2e-staging'!='e2e_staging'`, `'a-b'!='a‐b'`(U+2010). Не вырезать `\p{P}`.
 - `collation_key()` (#41): NBSP/ZWSP/BOM→пробел, `preg_replace('/\s+/u',' ')` (двойные/крайние пробелы схлопываются — MySQL PAD SPACE их НЕ игнорирует), затем `core_text::strtolower(trim())`. `'Python 3'!='Python3'` по-прежнему верно (пробел между словами значим).
 - `find_or_create_category::canonical_name()`: та же нормализация пробелов, но без lowercase — каноническое имя сохраняется в БД (`core_course_category::create()`); единый ключ — `\local_mcp\content_helper::collation_key(string $name): string` (`category_name_key()` — обёртка).
 - `import_xml::find_existing_category_id()`: кандидаты по числовым `contextid`+`parent` (`$DB->get_records`), имя сегмента и top сравнивать `collation_key()` (паритет PAD SPACE) (#W3).
 - Ядровый `qformat_default::create_category_path()` (question/format.php) ищет `get_record('question_categories',['name'=>...])` — на PostgreSQL регистрозависимо; дедупликация плагина — первая линия (полный дубл не запускает qformat).
 
 ## Модуль `url` (`mod_url`)
-- Таблица `url` (mod/url/db/install.xml): `externalurl, display, displayoptions, parameters` — колонки `printintro` НЕТ (хранится в сериализованном `displayoptions`, `a:1:{s:10:"printintro";i:0;}` при display 0/1/2).
-- `url_add_instance()`/`url_update_instance()` (mod/url/lib.php): читают externalurl, display, popupwidth/height (POPUP), printintro (AUTO/EMBED/FRAME); нормализация `url_fix_submitted_url()` (mod/url/locallib.php: trim+html_entity_decode+префикс `http://`). `url_update_instance()`: `$data->id=$data->instance` + `update_record('url',$data)`.
+- Таблица `url` (mod/url/db/install.xml): `externalurl, display, displayoptions, parameters` — колонки `printintro` НЕТ (хранится в сериализованном `displayoptions`, `a:1:{s:10:"printintro";i:0;}` при display 0/1/2). `url_add_instance()`/`url_update_instance()` (mod/url/lib.php): читают externalurl, display, popupwidth/height (POPUP), printintro (AUTO/EMBED/FRAME); нормализация `url_fix_submitted_url()` (mod/url/locallib.php: trim+html_entity_decode+префикс `http://`). `url_update_instance()`: `$data->id=$data->instance` + `update_record('url',$data)`.
 - PHPUnit: phpcs запрещает `unserialize()`; `find_structured_module(array $result, int $cmid)` ищет по cmid.
 - Пустой `externalurl` нормализуется в `'http://'` (`url_fix_submitted_url()`, mod/url/locallib.php) — при чтении контента `http://`/`https://` считать пустым (#42); `get_course_materials` для `mod_url` возвращает только `externalurl` без `intro` («URL only»).
 

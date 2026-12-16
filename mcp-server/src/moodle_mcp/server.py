@@ -96,6 +96,39 @@ class QuizXmlResult(TypedDict):
     warnings: NotRequired[list[str]]
 
 
+class QuizValidationResult(TypedDict):
+    """Успешный результат локальной валидации XML вопросов перед импортом."""
+
+    success: Literal[True]
+    question_count: int
+    types: dict[str, int]
+    warnings: NotRequired[list[str]]
+
+
+def _validate_quiz_xml_for_import(
+    xmlcontent: str,
+) -> QuizValidationResult | ToolFailure:
+    """Локально валидирует XML вопросов перед импортом (с единым errorcode).
+
+    @param xmlcontent полный документ Moodle XML с корневым тегом <quiz>;
+    @return QuizValidationResult (question_count, types, warnings?) либо ToolFailure
+        с errorcode='quizvalidationfailed'.
+    """
+    try:
+        info = _validate_quiz_xml(xmlcontent)
+    except QuizXmlError as exc:
+        return _failure(f"XML не прошёл валидацию: {exc}", "quizvalidationfailed")
+
+    result: QuizValidationResult = {
+        "success": True,
+        "question_count": info.question_count,
+        "types": dict(info.types),
+    }
+    if info.warnings:
+        result["warnings"] = list(info.warnings)
+    return result
+
+
 def _generate_quiz_xml_impl(
     questions: Sequence[QuizQuestionSpec | dict[str, object]],
 ) -> QuizXmlResult | ToolFailure:
@@ -146,20 +179,19 @@ def _import_quiz_xml_impl(
     try:
         courseid = int(courseid)
     except (TypeError, ValueError):
-        return _failure("courseid должен быть целым числом")
+        return _failure("courseid должен быть целым числом", "invalidcourseid")
     if not xmlcontent.strip():
-        return _failure("xmlcontent пуст — нечего импортировать")
+        return _failure("xmlcontent пуст — нечего импортировать", "emptyxml")
 
     # Предварительная локальная проверка: экономит сетевой вызов и даёт понятную ошибку до Moodle.
-    try:
-        _validate_quiz_xml(xmlcontent)
-    except QuizXmlError as exc:
-        return {"success": False, "error": f"XML не прошёл валидацию: {exc}"}
+    validation = _validate_quiz_xml_for_import(xmlcontent)
+    if validation.get("success") is False:
+        return cast(ToolFailure, validation)
 
     try:
         settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
     except MoodleApiError as exc:
-        return _failure(str(exc))
+        return _failure(str(exc), exc.errorcode or "moodleconfig")
 
     try:
         # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
@@ -365,6 +397,8 @@ def _get_course_materials_impl(
         return _failure("max_chars должно быть целым числом")
     if max_chars <= 0:
         return _failure("max_chars должно быть больше нуля")
+    if max_chars > 200000:
+        return _failure("max_chars не должно превышать 200000")
 
     try:
         settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN

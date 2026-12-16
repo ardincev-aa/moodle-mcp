@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict, cast
 
 from moodle_mcp.moodle_client import MoodleApiError, MoodleClient
 
@@ -49,12 +49,23 @@ def _resolve_course_id(client: MoodleClient, course_id: int | str) -> int:
     if raw.isdigit():
         return int(raw)
 
-    # Один запрос: WS фильтрует по подстроке, точное совпадение проверяем здесь —
-    # иначе 'math' совпадёт с 'math-advanced' и резолв станет неоднозначным.
-    found = client.find_courses(query=raw, limit=COURSE_ID_LOOKUP_LIMIT)
+    # WS фильтрует по подстроке и отдаёт страницы через has_more; собираем все
+    # страницы, а точное совпадение проверяем здесь — иначе 'math' совпадёт с
+    # 'math-advanced' и резолв станет неоднозначным (или потеряется на 2-й странице).
+    courses: list[dict[str, object]] = []
+    offset = 0
+    while True:
+        page = client.find_courses(
+            query=raw, limit=COURSE_ID_LOOKUP_LIMIT, offset=offset
+        )
+        page_courses = cast(list[dict[str, object]], page.get("courses") or [])
+        courses.extend(page_courses)
+        if not page.get("has_more") or not page_courses:
+            break
+        offset += len(page_courses)
     matches = [
         entry
-        for entry in found.get("courses", [])
+        for entry in courses
         if str(entry.get("shortname", "")).strip().lower() == raw.lower()
     ]
     if not matches:
