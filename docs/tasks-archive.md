@@ -4,6 +4,13 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-16 → Релиз v0.8.0 (версии, MySQL 8.4 staging, документация)
+
+- **Версии:** PHP-плагин `local_mcp` — `version.php = 2026121602`, `release = '0.8.0'`; Python MCP-сервер — `0.8.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+- **Документация:** `CHANGELOG.md` — секция `[0.8.0] - 2026-12-16` (закрывает #11, #38, #29); README/ARCHITECTURE/DEPLOYMENT и `docker-compose.mcp.yml` обновлены на v0.8.0; `moodle-api-notes.md` — 120 строк.
+- **Гейты:** dev (PostgreSQL 17) PHPUnit `local_mcp_testsuite` → `OK (114 tests, 789 assertions)`; staging (MySQL 8.4.13) → `OK (114 tests, 789 assertions)`; Python — `ruff` All checks passed, `pytest` 166 passed.
+- **Упаковка:** `git archive` плагина (32 элемента, префикс `mcp/`) — без мусорных/нетрекинговых файлов.
+
 ## 2026-12-16 → v0.8.0 Этап 3 — поддержка модуля заданий mod_assign (#29)
 
 - **Шаги 1–2 (Python):** `AssignModule` в `course_schema.py` (`type="assign"`, `name`, `intro`, `idnumber`, `duedate`, `allowsubmissionsfromdate`, `grade` > 0, `submissiontypes`, `visible`) + ветка `section_to_payload()`; `moodle_client.populate_course()` шлёт `duedate`/`allowsubmissionsfromdate`/`grade`/`submissiontypes`.

@@ -2,7 +2,7 @@
 
 Документ описывает внутреннее устройство системы, поток данных между компонентами и архитектурные решения, принятые для совместимости с **Moodle 5.1+**.
 
-> **Текущий релиз: v0.7.0** (минорный релиз, Этапы 1–3): вопросы типа `shortanswer` в `generate_quiz_xml`/`validate_quiz_xml`, санитизация `intro` в `create_quiz` через `nh3` (#8), идемпотентная адресация модулей по `course_modules.idnumber` (матчинг, перенос между секциями через `moveto_module()` с сохранением `cmid`, warning `populateidnumberdup`), фильтрация системного `qbank` по умолчанию в `list_course_materials` (`include_system=false`, поля `idnumber`/`is_system`), исправления #6 (синхронизация глав книги: чистка filearea + события), #7 (`visible=0` новой секции), #9 (оптимизация `find_or_create_category`, `Field(default_factory=list)`, негативные тесты), #10 (экранирование `categoryname`/`idnumber` через `format_string`), #35 (гигиена `version.php`), а также модульный рефакторинг `populate_course` (`local_mcp\external\populate\{module_processor,book_helper,quiz_helper}`) и разбиение `external_test.php` на 5 логических тест-файлов.
+> **Текущий релиз: v0.8.0** (минорный релиз): SQL-фильтрация в `find_courses` (#11) и пагинация `offset`/`limit` с `total`/`has_more` (#38), поддержка модуля заданий `mod_assign` (#29) — `AssignModule` в `course_schema.py`, `assign_helper` и `module_processor` в `populate_course`, чтение задания в `get_course_structure`/`get_module_content` (`read_assign()`).
 
 ## 1. Общая схема взаимодействия
 
@@ -26,7 +26,7 @@
                                             +-----------------------------+
 ```
 
-> **Транспорт:** по умолчанию — `stdio` (локальный запуск). Для удалённого доступа или Docker поддерживается `streamable-http` (`MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT`/`MCP_PATH`/`MCP_MAX_REQUEST_BODY_SIZE`; подробности — README, раздел «Настройка и запуск MCP-сервера»). Контейнеризация: `mcp-server/Dockerfile` (`ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономный `docker-compose.mcp.yml` (образ `moodle-mcp:0.7.0`, публикация `127.0.0.1:8000:8000`); пошаговая выкладка — в `docs/DEPLOYMENT.md`.
+> **Транспорт:** по умолчанию — `stdio` (локальный запуск). Для удалённого доступа или Docker поддерживается `streamable-http` (`MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT`/`MCP_PATH`/`MCP_MAX_REQUEST_BODY_SIZE`; подробности — README, раздел «Настройка и запуск MCP-сервера»). Контейнеризация: `mcp-server/Dockerfile` (`ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономный `docker-compose.mcp.yml` (образ `moodle-mcp:0.8.0`, публикация `127.0.0.1:8000:8000`); пошаговая выкладка — в `docs/DEPLOYMENT.md`.
 
 Содержание вопросов формирует агент-клиент (LLM на стороне клиента): MCP-сервер не вызывает внешнюю LLM, а только собирает из присланной структуры корректный XML (`generate_quiz_xml`) и валидирует его.
 

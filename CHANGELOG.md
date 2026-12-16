@@ -2,7 +2,7 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
-## [0.8.0] - Unreleased
+## [0.8.0] - 2026-12-16
 
 Закрывает Issues #11 (SQL-фильтрация вместо полного скана `course`) и #38 (пагинация `offset`/`limit` + `total`/`has_more`).
 
@@ -11,8 +11,9 @@
 - **Пагинация `find_courses` (#38):** аргументы `offset` (>= 0) и `limit` (1..200, по умолчанию 50) передаются в `get_records_sql()` как `limitfrom`/`limitnum`; ответ дополнен полями `total` (`COUNT(*)` по тем же условиям) и `has_more` = `($offset + count($courses)) < $total`.
 - **Поддержка модуля заданий `mod_assign` (#29):** `AssignModule` в `course_schema.py` (`type="assign"`, `name`, `intro`, `idnumber`, `duedate`, `allowsubmissionsfromdate`, `grade` > 0, `submissiontypes` — `onlinetext`/`file`/`onlinetext,file`); `populate_course` создаёт/обновляет задания (`assign_helper::apply_module_fields()` — сроки, `grade` (целое, `round`), флаги `assignsubmission_<type>_enabled`, дефолты формы); чтение — `get_course_structure`/`get_module_content` (`case 'assign'`, `read_assign()`: макс. балл, сроки, типы сдачи и очищенный `intro`).
 
-### Примечание (версии)
-- Бамп версий (`version.php`, `pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`) выполняется на отдельном релизном шаге; до него код остаётся на `0.7.0`.
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121602`, `$plugin->release = '0.8.0'`.
+- Python MCP-сервер: версия `0.8.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
 
 ## [0.7.0] - 2026-12-16
 

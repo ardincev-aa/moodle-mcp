@@ -4,7 +4,7 @@
 
 Проект связывает AI-агентов (DeepSeek Harness и др.) с Moodle 5.1+: собирает Moodle XML из структурированных описаний вопросов, которые формирует сам агент (внешняя LLM сервером не вызывается), валидирует структуру и семантику, импортирует вопросы в выбранный курс через собственный REST-веб-сервис, а также читает материалы курса (конспекты) для подготовки вопросов на их основе.
 
-> **Текущий релиз: v0.7.0** — минорный релиз (Этапы 1–3): вопросы типа `shortanswer` в `generate_quiz_xml`/`validate_quiz_xml`, санитизация `intro` в `create_quiz` через `nh3` (#8), идемпотентный матчинг и перенос модулей по `course_modules.idnumber`, фильтрация системного `qbank` по умолчанию в `list_course_materials` (`include_system=false`), исправления #6 (синхронизация глав книги), #7 (`visible=0` новой секции), #9 (изменяемые дефолты Pydantic, негативные тесты), #10 (экранирование `categoryname`/`idnumber` через `format_string`), #35 (гигиена `version.php`), а также модульный рефакторинг `populate_course` (`populate\{module_processor,book_helper,quiz_helper}`) и разбиение `external_test.php` на 5 логических тест-файлов.
+> **Текущий релиз: v0.8.0** — минорный релиз: SQL-фильтрация в `find_courses` (#11) и пагинация `offset`/`limit` с `total`/`has_more` (#38), поддержка модуля заданий `mod_assign` (#29) в `populate_course`, `get_course_structure` и `get_module_content` (`AssignModule`, `assign_helper`, чтение `read_assign()`).
 
 ## Возможности
 - **Сборка Moodle XML (`generate_quiz_xml`):** детерминированная сборка документа `<quiz>` из структурированных вопросов, присланных агентом (`type`, `questiontext`, `answers`/`truefalse_answer`, `feedback`); `fraction` и подписи вариантов выставляет сервер, поэтому инверсия «верно/неверно» невозможна. Поддерживаются типы `multichoice`, `truefalse` и `shortanswer` (`ShortAnswerSpec` + union-ответы `QuizAnswerSpec | ShortAnswerSpec | str`, `<usecase>` 0/1, обязателен ответ с `fraction == 100`). Встроенный санитайзер экранирует «голый» `&`, плейсхолдеры вида `<порт>` и любые теги вне безопасного подмножества HTML (оставляются только разрешённые теги вроде `<b>`, `<i>`, `<p>`, `<br>`).
@@ -21,7 +21,7 @@
 ## Архитектура
 Проект состоит из двух компонентов:
 1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`, `local_mcp_delete_empty_sections` и `local_mcp_upload_draft_file`.
-2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3`). Поставляется с `mcp-server/Dockerfile` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономным `docker-compose.mcp.yml` (образ `moodle-mcp:0.7.0`, публикация `127.0.0.1:8000:8000`).
+2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3`). Поставляется с `mcp-server/Dockerfile` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономным `docker-compose.mcp.yml` (образ `moodle-mcp:0.8.0`, публикация `127.0.0.1:8000:8000`).
 
 ## Документация
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — внутреннее устройство системы, поток данных между компонентами и контракты веб-сервисов.
@@ -117,7 +117,7 @@ uv run moodle-mcp --transport streamable-http --host 0.0.0.0 --port 8000
 
 Чтение материалов двухэтапное: `list_course_materials(courseid)` возвращает дерево секций/модулей с оценкой объёма (`char_count_estimate`), после чего `get_course_materials(courseid, cmids=[...])` отдаёт очищенный текст выбранных модулей. По умолчанию суммарный лимит — 60000 символов (`max_chars`); при превышении текст обрезается с маркером `[TRUNCATED: ...]`, а пропущенные `cm_ids` возвращаются в `omitted_cmids`.
 
-## Создание и наполнение курса (`build_or_update_course`, v0.7.0)
+## Создание и наполнение курса (`build_or_update_course`, v0.8.0)
 
 Инструмент `build_or_update_course` за один вызов проходит цепочку
 `find_or_create_category` -> `ensure_course` -> (импорт inline-XML вопросов quiz-модулей) -> `populate_course`,
