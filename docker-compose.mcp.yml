@@ -7,4 +7,7 @@ services:
       - "127.0.0.1:8000:8000"
     env_file:
       - ./.env
+    environment:
+      # streamable-http на 0.0.0.0 без bearer-токена не стартует (см. resolve_auth_token).
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?MCP_AUTH_TOKEN обязателен для streamable-http}
     restart: unless-stopped

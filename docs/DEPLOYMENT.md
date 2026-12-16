@@ -164,6 +164,8 @@ docker compose exec -T -w /var/www/moodle moodle php /path/to/setup_service_user
 - **Ограничьте IP-адреса для токена** в настройках токена веб-сервиса (`Allowed IP addresses`): перечислите только адреса/подсети сервера MCP (например, `203.0.113.10` или `10.0.0.0/24`).
 - В продакшене **обязателен HTTPS** для Moodle (`$CFG->wwwroot = 'https://...'`) и для доступа к MCP-серверу (TLS на reverse-proxy). REST-токен передаётся в каждом запросе — по открытому HTTP его нельзя.
 - Храните `MOODLE_TOKEN` только в `.env`/секретах (файл исключён через `.gitignore`), регулярно ротируйте токен.
+- **`MCP_AUTH_TOKEN` обязателен для `streamable-http` вне loopback:** при `MCP_HOST`, отличном от `127.0.0.1`/`localhost`/`::1`, сервер без токена не стартует. MCP-клиент передаёт заголовок `Authorization: Bearer <MCP_AUTH_TOKEN>`.
+- **`RESOURCE_ROOT`** ограничивает локальное чтение файлов (`file_path` в `build_or_update_course`/`upload_course_resource`): путь резолвится и обязан лежать внутри каталога, иначе возвращается `resourcerootdenied`. Пустой `RESOURCE_ROOT` отключает чтение с диска (файл передаётся через `filename` + `file_content_base64`).
 
 ## 4. Развёртывание `mcp-server`
 
@@ -227,6 +229,8 @@ docker run -d --name moodle-mcp --restart unless-stopped \
 | `MCP_PORT` | нет | `8000` | Порт для `streamable-http` |
 | `MCP_PATH` | нет | `/mcp` | Путь HTTP-endpoint |
 | `MCP_MAX_REQUEST_BODY_SIZE` | нет | `26214400` (25 МиБ) | Лимит тела запроса, байт (запас под файлы ≤ 15 МБ в base64) |
+| `MCP_AUTH_TOKEN` | да вне loopback | — | Bearer-токен для `streamable-http` (`Authorization: Bearer <token>`) |
+| `RESOURCE_ROOT` | нет | — (чтение файлов отключено) | Корневой каталог для локальных `file_path` ресурсов |
 
 ### 4.2 Альтернатива: `systemd` unit на хосте
 
