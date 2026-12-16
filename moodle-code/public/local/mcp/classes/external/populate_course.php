@@ -55,7 +55,7 @@ class populate_course extends external_api {
     /** @return external_function_parameters Function parameters definition. */
     public static function execute_parameters(): external_function_parameters {
         $modulestructure = new external_single_structure([
-            'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource|url'),
+            'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource|url|assign'),
             'name' => new external_value(PARAM_TEXT, 'Activity name', VALUE_DEFAULT, ''),
             'intro' => new external_value(PARAM_RAW, 'Activity description text', VALUE_DEFAULT, ''),
             'content' => new external_value(PARAM_RAW, 'Activity HTML content (label/page body)', VALUE_DEFAULT, ''),
@@ -96,6 +96,20 @@ class populate_course extends external_api {
                 ''
             ),
             'idnumber' => new external_value(PARAM_RAW_TRIMMED, 'Optional course module idnumber', VALUE_DEFAULT, ''),
+            'duedate' => new external_value(PARAM_INT, 'Assignment due date (unix timestamp, assign only)', VALUE_DEFAULT, 0),
+            'allowsubmissionsfromdate' => new external_value(
+                PARAM_INT,
+                'Assignment allow submissions from date (unix timestamp, assign only)',
+                VALUE_DEFAULT,
+                0
+            ),
+            'grade' => new external_value(PARAM_FLOAT, 'Assignment maximum grade (assign only)', VALUE_DEFAULT, 100.0),
+            'submissiontypes' => new external_value(
+                PARAM_TEXT,
+                'Assignment submission types: onlinetext|file|onlinetext,file (assign only)',
+                VALUE_DEFAULT,
+                'onlinetext'
+            ),
         ], 'Activity module definition');
 
         $sectionstructure = new external_single_structure([

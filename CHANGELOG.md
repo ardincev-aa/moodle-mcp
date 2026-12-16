@@ -9,6 +9,7 @@
 ### Добавлено
 - **SQL-фильтрация в `find_courses` (#11):** поиск курсов по `shortname`/`fullname` выполняется на стороне БД через Moodle DML API (`sql_like` + `sql_compare_text`), без выгрузки всей таблицы `course` в PHP и без `LIKE`. Содержит `c.id <> :siteid`, опциональный фильтр по категории (`c.category = :categoryid`), флаг видимости (`c.visible = 1` при отсутствии `moodle/course:viewhiddencourses`) и `ORDER BY c.fullname ASC, c.id ASC`.
 - **Пагинация `find_courses` (#38):** аргументы `offset` (>= 0) и `limit` (1..200, по умолчанию 50) передаются в `get_records_sql()` как `limitfrom`/`limitnum`; ответ дополнен полями `total` (`COUNT(*)` по тем же условиям) и `has_more` = `($offset + count($courses)) < $total`.
+- **Поддержка модуля заданий `mod_assign` (#29):** `AssignModule` в `course_schema.py` (`type="assign"`, `name`, `intro`, `idnumber`, `duedate`, `allowsubmissionsfromdate`, `grade` > 0, `submissiontypes` — `onlinetext`/`file`/`onlinetext,file`); `populate_course` создаёт/обновляет задания (`assign_helper::apply_module_fields()` — сроки, `grade` (целое, `round`), флаги `assignsubmission_<type>_enabled`, дефолты формы); чтение — `get_course_structure`/`get_module_content` (`case 'assign'`, `read_assign()`: макс. балл, сроки, типы сдачи и очищенный `intro`).
 
 ### Исправлено
 - `version.php`: `$plugin->version = 2026121602`, `$plugin->release = '0.8.0'`.

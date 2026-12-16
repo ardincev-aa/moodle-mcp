@@ -2414,4 +2414,155 @@ XML;
             'Section number 0 must not emit populatesectionnotfound.'
         );
     }
+
+    /**
+     * Test populate_course creates an assign module with grade, duedate and submission plugins.
+     */
+    public function test_populate_course_create_assign(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $duedate = 1893456000;
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'assign',
+                    'name' => 'Homework 1',
+                    'intro' => '<p>Do it</p>',
+                    'visible' => 1,
+                    'idnumber' => 'ASSIGN-1',
+                    'duedate' => $duedate,
+                    'allowsubmissionsfromdate' => 0,
+                    'grade' => 75.5,
+                    'submissiontypes' => 'onlinetext,file',
+                ]],
+            ]])
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, (int) $result['modulescreated']);
+        $this->assertSame('created', $result['modules'][0]['action']);
+
+        $cmid = (int) $result['modules'][0]['cmid'];
+        $instance = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $assign = $DB->get_record('assign', ['id' => $instance], '*', MUST_EXIST);
+        // The assign.grade column is an integer, so 75.5 is rounded up to 76.
+        $this->assertEqualsWithDelta(76.0, (float) $assign->grade, 0.001);
+        $this->assertSame($duedate, (int) $assign->duedate);
+
+        $plugins = $DB->get_fieldset_select(
+            'assign_plugin_config',
+            'plugin',
+            'assignment = ? AND subtype = ? AND name = ? AND ' . $DB->sql_compare_text('value') . ' = ?',
+            [(int) $instance, 'assignsubmission', 'enabled', '1']
+        );
+        $this->assertContains('onlinetext', $plugins, 'onlinetext submission plugin must be enabled.');
+        $this->assertContains('file', $plugins, 'file submission plugin must be enabled.');
+    }
+
+    /**
+     * Test populate_course updates an assign module matched by idnumber and keeps its cmid.
+     */
+    public function test_populate_course_update_assign_by_idnumber_keeps_cmid(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'assign',
+                    'name' => 'HW Original',
+                    'intro' => '<p>v1</p>',
+                    'visible' => 1,
+                    'idnumber' => 'ASSIGN-UP',
+                    'grade' => 50.0,
+                    'submissiontypes' => 'onlinetext',
+                ]],
+            ]])
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $instance = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+
+        $updated = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'assign',
+                    'name' => 'HW Renamed',
+                    'intro' => '<p>v2</p>',
+                    'visible' => 1,
+                    'idnumber' => 'ASSIGN-UP',
+                    'grade' => 80.0,
+                    'submissiontypes' => 'file',
+                ]],
+            ]])
+        );
+        $this->assertTrue($updated['success']);
+        $this->assertSame('updated', $updated['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $updated['modules'][0]['cmid'], 'The assign cmid must be preserved.');
+
+        $assign = $DB->get_record('assign', ['id' => $instance], '*', MUST_EXIST);
+        $this->assertSame('HW Renamed', $assign->name);
+        $this->assertEqualsWithDelta(80.0, (float) $assign->grade, 0.001);
+    }
+
+    /**
+     * Test populate_course falls back to (assign, name) matching and keeps the cmid.
+     */
+    public function test_populate_course_update_assign_by_name_keeps_cmid(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'assign',
+                    'name' => 'HW By Name',
+                    'intro' => '<p>v1</p>',
+                    'visible' => 1,
+                    'grade' => 40.0,
+                    'submissiontypes' => 'onlinetext',
+                ]],
+            ]])
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+
+        $updated = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'assign',
+                    'name' => 'HW By Name',
+                    'intro' => '<p>v2</p>',
+                    'visible' => 1,
+                    'grade' => 60.0,
+                    'submissiontypes' => 'onlinetext',
+                ]],
+            ]])
+        );
+        $this->assertTrue($updated['success']);
+        $this->assertSame('updated', $updated['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $updated['modules'][0]['cmid'], 'The name-matched cmid must be preserved.');
+    }
 }

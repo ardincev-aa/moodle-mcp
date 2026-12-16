@@ -4,6 +4,16 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-16 → v0.8.0 Этап 3 — поддержка модуля заданий mod_assign (#29)
+
+- **Шаги 1–2 (Python):** `AssignModule` в `course_schema.py` (`type="assign"`, `name`, `intro`, `idnumber`, `duedate`, `allowsubmissionsfromdate`, `grade` > 0, `submissiontypes`, `visible`) + ветка `section_to_payload()`; `moodle_client.populate_course()` шлёт `duedate`/`allowsubmissionsfromdate`/`grade`/`submissiontypes`.
+- **Шаг 3 (PHP, [CLOUD]):** новый `populate/assign_helper.php` (`apply_module_fields()`: сроки, `grade` через `round()` в int — колонка `assign.grade` bigint, дефолты формы assign, флаги `assignsubmission_<type>_enabled`); `module_processor::SUPPORTED_MODS` += `assign`, `build_module_info()` `case 'assign'`, вызовы в `create_module()`/`update_module()`; `populate_course::execute_parameters()` += 4 поля и `|assign` в описании `modname`.
+- **Шаг 4 (PHP):** `get_course_structure::evaluate_module_content_support()` `case 'assign'`; `get_module_content` `case 'assign'` + `read_assign()` (макс. балл, сроки, типы сдачи через `assign_plugin_config` с `sql_compare_text('value')`, очищенный `intro`).
+- **Шаг 5 (PHP):** PHPUnit — `test_populate_course_create_assign` (grade 75.5 → 76), `..._update_assign_by_idnumber_keeps_cmid`, `..._update_assign_by_name_keeps_cmid`, `test_get_module_content_assign` (`content_test.php`).
+- **Шаг 6 (Python):** pytest — валидация `AssignModule`, `section_to_payload()` assign, сериализация полей в `populate_course`.
+- **Шаг 7 (Docs):** README/ARCHITECTURE (assign в списках, пример схемы, поля WS, `AssignModule`), CHANGELOG `[0.8.0] — Добавлено`, `moodle-api-notes.md` — раздел «Модуль `assign`» (≤120 строк).
+- **Гейты:** PHPUnit `local_mcp_testsuite` → `OK (113 tests, 785 assertions)`; `ruff` ок; `pytest` → 166 passed; `phpcs --standard=moodle` — 0 ошибок на новых файлах, легаси-предупреждения не на изменённых строках.
+
 ## 2026-12-16 → v0.9.0 Этап 1 — безопасность/валидация (#46) и API/права (#47)
 
 - **Шаг 1 (PHP, [CLOUD]):** `$params = validate_parameters()` в `ensure_course`/`find_or_create_category`/`import_xml`/`create_quiz`; `ensure_course::execute()` пробрасывает `\required_capability_exception` до `catch (\moodle_exception)`.

@@ -17,6 +17,7 @@ import pytest
 from pydantic import ValidationError
 
 from moodle_mcp.course_schema import (
+    AssignModule,
     BookChapterSchema,
     BookModule,
     CourseSchema,
@@ -3607,4 +3608,89 @@ def test_decode_resource_base64_with_newlines() -> None:
     filename, decoded = prepared
     assert filename == "notes.txt"
     assert decoded == content
+
+
+# === Этап 3 (mod_assign): AssignModule и сериализация (шаг 6) ==================
+
+def test_assign_module_validation() -> None:
+    """AssignModule: дефолты и отказы валидации для grade/submissiontypes/idnumber."""
+    module = AssignModule(type="assign", name="HW")
+    assert module.type == "assign"
+    assert module.intro == ""
+    assert module.idnumber is None
+    assert module.duedate is None
+    assert module.allowsubmissionsfromdate == 0
+    assert module.grade == 100.0
+    assert module.submissiontypes == "onlinetext"
+    assert module.visible == 1
+
+    with pytest.raises(ValidationError):
+        AssignModule(type="assign", name="HW", grade=0)
+    with pytest.raises(ValidationError):
+        AssignModule(type="assign", name="HW", submissiontypes="pdf")
+    with pytest.raises(ValidationError):
+        AssignModule(type="assign", name="HW", idnumber="x" * 101)
+    with pytest.raises(ValidationError):
+        AssignModule(type="assign", name="")
+
+
+def test_assign_section_to_payload() -> None:
+    """section_to_payload: assign с duedate=None → 0, submissiontypes строкой."""
+    section = CourseSectionSchema.model_validate({
+        "sectionnum": 1,
+        "modules": [{
+            "type": "assign", "name": "HW", "intro": "**Do** it",
+            "duedate": None, "allowsubmissionsfromdate": 0,
+            "grade": 75.5, "submissiontypes": "onlinetext,file", "visible": 0,
+        }],
+    })
+    payload = section_to_payload(section)
+    modules = payload["modules"]
+    assert isinstance(modules, list)
+    module = modules[0]
+    assert module["modname"] == "assign"
+    assert module["name"] == "HW"
+    assert module["duedate"] == 0
+    assert module["allowsubmissionsfromdate"] == 0
+    assert module["grade"] == 75.5
+    assert module["submissiontypes"] == "onlinetext,file"
+    assert module["visible"] == 0
+    assert "<strong>" in str(module["intro"])
+
+
+def test_populate_course_serializes_assign_fields() -> None:
+    """populate_course шлёт duedate/allowsubmissionsfromdate/grade/submissiontypes assign."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(200, json={
+            "success": True, "courseid": 2, "sectionsprocessed": 1,
+            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
+            "modules": [], "warnings": [],
+        })
+
+    schema = CourseSchema.model_validate({
+        "shortname": "c-1", "fullname": "Курс",
+        "sections": [{
+            "sectionnum": 1,
+            "modules": [{
+                "type": "assign", "name": "HW", "duedate": 1893456000,
+                "allowsubmissionsfromdate": 100, "grade": 50.0,
+                "submissiontypes": "file",
+            }],
+        }],
+    })
+    with MoodleClient(
+        settings=make_settings(), transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.populate_course(2, [section_to_payload(schema.sections[0])])
+
+    assert result["success"] is True
+    assert captured["wsfunction"] == "local_mcp_populate_course"
+    assert captured["sections[0][modules][0][modname]"] == "assign"
+    assert captured["sections[0][modules][0][duedate]"] == "1893456000"
+    assert captured["sections[0][modules][0][allowsubmissionsfromdate]"] == "100"
+    assert captured["sections[0][modules][0][grade]"] == "50.0"
+    assert captured["sections[0][modules][0][submissiontypes]"] == "file"
 

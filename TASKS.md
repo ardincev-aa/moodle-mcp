@@ -5,7 +5,7 @@
 > Порядок: Python-схема → Python-клиент → PHP create/update → PHP read → PHPUnit → pytest → Docs.
 > `list_course_materials` — это MCP-инструмент (Python) поверх WS `local_mcp_get_course_structure` (PHP `get_course_structure.php`).
 
-- [ ] **Шаг 1:** Python — `AssignModule` в `course_schema.py`
+- [x] **Шаг 1:** Python — `AssignModule` в `course_schema.py`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (275 строк)
   - **Точка правки:** `course_schema.AssignModule` (новая модель после `QuizModule`, ~строка 137); `CourseModule` union (строки 140–143); `section_to_payload()` (строки 249–259)
@@ -20,7 +20,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 2:** Python — сериализация assign в `moodle_client.py::populate_course()`
+- [x] **Шаг 2:** Python — сериализация assign в `moodle_client.py::populate_course()`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (887 строк)
   - **Точка правки:** `MoodleClient::populate_course()` — строки 649–679 (ветка `if module.get("modname") == "assign":` после quiz)
@@ -32,7 +32,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 3:** PHP — `assign_helper.php` + диспетчеризация `module_processor.php` + поля `execute_parameters()`
+- [x] **Шаг 3:** PHP — `assign_helper.php` + диспетчеризация `module_processor.php` + поля `execute_parameters()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate/assign_helper.php` (новый, ~80), `.../populate/module_processor.php` (408), `.../populate_course.php` (1092)
   - **Точка правки:** `module_processor::SUPPORTED_MODS` (строка 40 — `'assign'`); `populate_course::execute_parameters()` (строки 56–99 — 4 поля в `$modulestructure` + описание `modname`); `module_processor::build_module_info()` (строки 193–233 — `case 'assign':`); `module_processor::create_module()` (после строки 130); `module_processor::update_module()` (после строки 362); новый `assign_helper::apply_module_fields()`.
@@ -47,7 +47,7 @@
   - **Зависимости:** нет (контракт самодостаточен, имена полей фиксированы шагами 1–2)
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate/assign_helper.php` + `phpcbf --standard=moodle` + `phpcs --standard=moodle` (то же для `module_processor.php`, `populate_course.php`); `find public/local/mcp -name '*.php' -exec php -l {} +`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`.
 
-- [ ] **Шаг 4:** PHP — чтение assign в `get_course_structure.php` + `get_module_content.php`
+- [x] **Шаг 4:** PHP — чтение assign в `get_course_structure.php` + `get_module_content.php`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_course_structure.php` (535), `.../get_module_content.php` (688)
   - **Точка правки:** `get_course_structure::evaluate_module_content_support()` (строки 361–433 — `case 'assign':`); `get_module_content::execute()` switch (строки 208–289 — `case 'assign':`); новый `get_module_content::read_assign()`.
@@ -62,19 +62,19 @@
   - **Зависимости:** шаг 3
   - **Проверка:** `php -l`/`phpcbf`/`phpcs --standard=moodle` по `get_course_structure.php` и `get_module_content.php`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`.
 
-- [ ] **Шаг 5:** PHP — PHPUnit-тесты assign (создание/обновление/чтение)
+- [x] **Шаг 5:** PHP — PHPUnit-тесты assign (создание/обновление/чтение)
   - **Слой:** PHP
   - **Файлы:** `tests/populate_course_test.php` (2417, append-only), `tests/content_test.php` (1008, append-only) — не под `/split-file`
   - **Точка правки:** новые тесты в конец классов (якорь — последний существующий тест)
   - **Строк изменяется:** ~150 (≤150)
   - **Модель:** local
   - **Риск:** medium
-  - **Контракт:** `test_populate_course_create_assign()` (append: `success=true`, `action=created`, `assign.grade==75.5`, `duedate>0`, `assign_plugin_config` содержит onlinetext+file); `test_populate_course_update_assign_by_idnumber_keeps_cmid()` (replace, `action=updated`, `cmid` тот же, имя и `assign.id` обновлены); `test_populate_course_update_assign_by_name_keeps_cmid()` (fallback по `(assign,name)`); `test_get_module_content_assign()` (content содержит очищенный intro и `Макс. балл`, `format==='markdown'`). Каждый: `resetAfterTest(true)` + `setAdminUser()`, результат через `external_api::clean_returnvalue()`.
+  - **Контракт:** `test_populate_course_create_assign()` (append: `success=true`, `action=created`, `assign.grade==76` (колонка `assign.grade` — bigint, `round(75.5)`), `duedate>0`, `assign_plugin_config` содержит onlinetext+file); `test_populate_course_update_assign_by_idnumber_keeps_cmid()` (replace, `action=updated`, `cmid` тот же, имя и `assign.id` обновлены); `test_populate_course_update_assign_by_name_keeps_cmid()` (fallback по `(assign,name)`); `test_get_module_content_assign()` (content содержит очищенный intro и `Макс. балл`, `format==='markdown'`). Каждый: `resetAfterTest(true)` + `setAdminUser()`, результат через `external_api::clean_returnvalue()`.
   - **Ядро к проверке (`search_moodle_core`):** нет
   - **Зависимости:** шаги 3–4
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 6:** Python — pytest для `AssignModule` + сериализации
+- [x] **Шаг 6:** Python — pytest для `AssignModule` + сериализации
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (3610, append-only)
   - **Точка правки:** новые тесты в конец файла (`httpx.MockTransport`)
@@ -86,7 +86,7 @@
   - **Зависимости:** шаги 1–2
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 7:** Docs — README / ARCHITECTURE / CHANGELOG / moodle-api-notes
+- [x] **Шаг 7:** Docs — README / ARCHITECTURE / CHANGELOG / moodle-api-notes
   - **Слой:** Docs
   - **Файлы:** `README.md` (185), `docs/ARCHITECTURE.md` (174), `CHANGELOG.md` (139), `.clinerules/moodle-api-notes.md` (120)
   - **Точка правки:** перечни поддерживаемых модулей / `CourseSchema` / `[0.8.0] — Добавлено` / новый раздел «Модуль `assign`»

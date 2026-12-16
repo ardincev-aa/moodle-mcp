@@ -668,6 +668,17 @@ class MoodleClient:
                 # (populate_course.php), для остальных типов модулей оно игнорируется.
                 if module.get("modname") == "quiz":
                     payload[f"{base_m}[maxgrade]"] = module.get("maxgrade", 10.0)
+                # Поля задания (mod_assign): PHP читает их в ветке modname=assign
+                # (populate_course.php), для остальных типов модулей игнорируются.
+                if module.get("modname") == "assign":
+                    payload[f"{base_m}[duedate]"] = module.get("duedate", 0)
+                    payload[f"{base_m}[allowsubmissionsfromdate]"] = module.get(
+                        "allowsubmissionsfromdate", 0
+                    )
+                    payload[f"{base_m}[grade]"] = module.get("grade", 100.0)
+                    payload[f"{base_m}[submissiontypes]"] = module.get(
+                        "submissiontypes", "onlinetext"
+                    )
                 chapters = cast(list[dict[str, object]], module.get("chapters") or [])
                 for k, chapter in enumerate(chapters):
                     base_c = f"{base_m}[chapters][{k}]"

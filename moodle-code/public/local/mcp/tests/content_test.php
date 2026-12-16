@@ -1005,4 +1005,34 @@ Body text", (string) $mdmod['content']);
         $this->assertFalse((bool) $res['success']);
         $this->assertSame('contenterroraccessdenied', $res['warnings'][0]['warningcode']);
     }
+
+    /**
+     * Test get_module_content reads an assignment intro and metadata as markdown.
+     */
+    public function test_get_module_content_assign(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', [
+            'course' => $course->id,
+            'name' => 'A1',
+            'intro' => '<p>Do the assignment</p>',
+            'introformat' => FORMAT_HTML,
+            'grade' => 50,
+            'duedate' => 1893456000,
+        ]);
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $assign->cmid])
+        );
+        $this->assertTrue($res['success']);
+
+        $mod = $this->find_content_module($res, (int) $assign->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('markdown', $mod['format']);
+        $this->assertStringContainsString('Do the assignment', (string) $mod['content']);
+        $this->assertStringContainsString('Макс. балл', (string) $mod['content']);
+    }
 }
