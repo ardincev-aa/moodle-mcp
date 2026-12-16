@@ -652,14 +652,14 @@ final class course_query_test extends externallib_testcase {
         $this->assertTrue($result['success']);
         $this->assertCount(1, $result['courses'], 'A limit of 0 must be clamped to the minimum of 1.');
 
-        // A limit above the maximum is clamped down; every non-site course still fits under 100.
+        // A limit above the maximum is clamped down; every non-site course still fits under 200.
         $result = external_api::clean_returnvalue(
             find_courses::execute_returns(),
             find_courses::execute('', 0, 0, 999)
         );
         $this->assertTrue($result['success']);
         $this->assertCount(
-            min(100, $expected),
+            min(200, $expected),
             $result['courses'],
             'A limit of 999 must be clamped to the maximum and return every non-site course.'
         );
@@ -776,6 +776,137 @@ final class course_query_test extends externallib_testcase {
             $ids,
             'Hidden courses must be skipped for users without moodle/course:viewhiddencourses.'
         );
+    }
+
+
+    /**
+     * find_courses::execute() must support pagination: offset skips rows, limit caps
+     * the page, total reports the full match count and has_more tells whether more
+     * rows exist beyond the returned page.
+     */
+    public function test_find_courses_pagination_offset_and_total(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $DB;
+
+        $expected = (int) $DB->count_records('course') - 1;
+        for ($i = 1; $i <= 6; $i++) {
+            $this->getDataGenerator()->create_course([
+                'shortname' => 'FCPage' . $i,
+                'fullname' => 'Pagination Test Course ' . $i,
+            ]);
+            $expected++;
+        }
+
+        // Page 2 (offset=1, limit=2): exactly 2 courses on the page, total is all matches, has_more = true.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('', 0, 1, 2)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(2, $result['courses']);
+        $this->assertSame($expected, $result['total']);
+        $this->assertIsInt($result['total']);
+        $this->assertIsBool($result['has_more']);
+        $this->assertTrue($result['has_more']);
+
+        // Offset 1000 beyond matches: empty page, has_more = false.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('', 0, 1000, 5)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(0, $result['courses']);
+        $this->assertSame($expected, $result['total']);
+        $this->assertFalse($result['has_more']);
+    }
+
+
+    /**
+     * find_courses::execute() must account hidden courses in total for administrators
+     * but exclude them for users without moodle/course:viewhiddencourses.
+     */
+    public function test_find_courses_total_excludes_hidden_for_student(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $DB;
+        $generator = $this->getDataGenerator();
+
+        $generator->create_course([
+            'shortname' => 'FCTotalVisible',
+            'fullname' => 'Visible Total Course',
+        ]);
+        $hidden = $generator->create_course([
+            'shortname' => 'FCTotalHidden',
+            'fullname' => 'Hidden Total Course',
+            'visible' => 0,
+        ]);
+
+        // Administrator sees all courses, including hidden.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('')
+        );
+        $this->assertTrue($result['success']);
+        $admintotal = (int) $DB->count_records('course') - 1;
+        $this->assertSame($admintotal, $result['total']);
+        $this->assertIsInt($result['total']);
+        $this->assertIsBool($result['has_more']);
+
+        // Regular user does not see hidden course: total is one less.
+        $user = $generator->create_user();
+        $this->setUser($user);
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame($admintotal - 1, $result['total']);
+        $this->assertIsInt($result['total']);
+        $this->assertIsBool($result['has_more']);
+    }
+
+
+    /**
+     * find_courses::execute() must escape LIKE wildcards in the search pattern so
+     * literal '%' and '_' are matched as characters, not as SQL wildcards.
+     */
+    public function test_find_courses_like_escapes_wildcards(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+
+        $generator->create_course([
+            'shortname' => 'FC%Literal',
+            'fullname' => 'Percent FC_Literal',
+        ]);
+
+        // Literal % in pattern: finds course by shortname.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FC%L')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(1, $result['courses']);
+        $this->assertSame('FC%Literal', $result['courses'][0]['shortname']);
+
+        // Literal _ in pattern: finds course by fullname.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FC_L')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(1, $result['courses']);
+        $this->assertSame('FC%Literal', $result['courses'][0]['shortname']);
+
+        // Lone % must not cause an error.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('%')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertIsInt($result['total']);
+        $this->assertIsBool($result['has_more']);
     }
 
 

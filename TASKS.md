@@ -42,7 +42,7 @@
     docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
     ```
 
-- [ ] **Шаг 2:** Обновить существующие и добавить новые PHPUnit-тесты find_courses
+- [x] **Шаг 2:** Обновить существующие и добавить новые PHPUnit-тесты find_courses
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/course_query_test.php` (1360 строк; append-mostly, НЕ под `/split-file`)
   - **Точка правки:** `course_query_test::test_find_courses_clamps_limit()` — строки 629–666; новые тесты — вставка после `test_find_courses_hides_hidden_from_student()` (заканчивается на строке 779), до `test_delete_empty_sections_...` (строка 785)
