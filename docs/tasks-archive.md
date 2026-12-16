@@ -4,6 +4,15 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-16 → Этап 1 v0.8.0 — SQL-фильтрация и пагинация find_courses (#11, #38)
+
+- **Шаг 1 (PHP):** `find_courses::execute()` — SQL-фильтрация (`id <> SITEID`, `categoryid`, `sql_like`+`sql_compare_text(c...,255)` по shortname/fullname, `visible=1` без глобального `moodle/course:viewhiddencourses`), `offset`/`limit` (clamp 1..200, default 50), `total`/`has_more` в `execute_returns()`/`failure()`; описание WS в `db/services.php:72`.
+- **Шаг 2 (PHP):** PHPUnit `course_query_test.php` — обновлены позиционные вызовы; новые тесты: `test_find_courses_pagination_offset_and_total()`, `test_find_courses_total_excludes_hidden_for_student()`, `test_find_courses_like_escapes_wildcards()`; clamp max 100→200.
+- **Шаг 3 (PHP, верификация):** `EXPLAIN ANALYZE` на PostgreSQL 17 (индекс `mdl_course_cat_ix` для категории; seq scan для ведущего `%` LIKE) — зафиксировано в `NOTES.md`.
+- **Шаг 4 (Python):** `moodle_client.FindCoursesResult` (+`total`/`has_more`), `MoodleClient.find_courses(query, category_id, offset, limit)`, `_find_courses_impl()` (валидация limit 1..200, offset>=0), tool `find_courses`; `_shared.py` не менялся.
+- **Шаг 5 (Python):** pytest — обновлены `test_find_courses_success`/`moodle_api_error`/`tool_forwards_args` под новый порядок аргументов.
+- **Шаг 6 (Docs, [CLOUD]):** README/CHANGELOG (v0.8.0)/ARCHITECTURE/moodle-api-notes (раздел «Поиск курсов», RAG-пробел по `lib/dml/moodle_database.php`).
+
 ## 2026-12-16 → Этап 3 релиза v0.7.0 — shortanswer, закрытие #8/#9, модульный рефакторинг
 
 - **Шаг 1 (Python):** `quiz_builder.py` — тип `shortanswer`: `ShortAnswerSpec` (`text`, `fraction`, `feedback`), union-ответы `QuizAnswerSpec | ShortAnswerSpec | str`, поле `usecase` в `QuizQuestionSpec`, `_render_shortanswer_answers()` (`<usecase>0|1</usecase>`, ≥ 1 ответ с `fraction == 100`); pytest на генерацию, usecase/fraction, отсутствие 100-fraction и wildcard/дефисы.

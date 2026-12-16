@@ -1,139 +1,151 @@
-# Текущий план: v0.8.0 Этап 1 — SQL-фильтрация и пагинация find_courses (#11, #38)
-**Issue:** #11
+# Текущий план: v0.9.0 Этап 1 — безопасность/валидация (#46) и API/права (#47)
+**Issue:** #46
 
-> Закрывает Issues #11 (SQL-фильтрация вместо полного скана `course`) и #38 (пагинация offset/limit + total/has_more).
-> Порядок: PHP impl → PHP tests → EXPLAIN → Python impl → Python tests → Docs.
+> Закрывает Issues #46 (W2, W3, W6, W8, W9, W10) и #47 (W1, W4, W7, W11, W12, W13).
+> Целевой Issue для трекера — #46 (первичный); #47 закрывается этим же планом.
+> Порядок: PHP-контракты → PHP populate → PHP format/update_quiz → PHP-тесты → Python tools → Python schema/resolve/server+тесты → Docs (W1).
 
-- [x] **Шаг 1:** SQL-фильтрация + offset/limit + total/has_more в `find_courses.php`
+- [ ] **Шаг 1:** W3/W12 — `$params = validate_parameters()` + проброс `\required_capability_exception`
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_courses.php` (233 строки), `moodle-code/public/local/mcp/db/services.php` (1 строка — описание WS)
-  - **Точка правки:** `find_courses::execute()` — якорь; строки 122–213; `execute_parameters()` 56–77; `execute_returns()` 84–93; `failure()` 222–232; удалить `use context_course;` (строка 27); `db/services.php:72` — описание
-  - **Строк изменяется:** ~120 (≤150)
-  - **Модель:** local
-  - **Риск:** medium
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/ensure_course.php` (320 строк), `find_or_create_category.php` (320 строк), `import_xml.php` (627 строк), `create_quiz.php` (592 строки)
+  - **Точка правки:** `ensure_course::execute()` — строки 119–128 (`validate_parameters` → `$params`), строка 251 (`catch (\moodle_exception)` → вставить `catch (\required_capability_exception $e) { throw $e; }` ПЕРЕД ним); `find_or_create_category::execute()` — строки 88–94; `import_xml::execute()` — строки 89–94; `create_quiz::execute()` — строки 169–178
+  - **Строк изменяется:** ~75 (≤150)
+  - **Модель:** [CLOUD]
+  - **Риск:** low
   - **Контракт:**
-    - Сигнатура: `execute(string $query = '', int $categoryid = 0, int $offset = 0, int $limit = 50): array`
-    - `execute_parameters()`: `query` (PARAM_TEXT, ''), `categoryid` (PARAM_INT, 0), `offset` (PARAM_INT, 0), `limit` (PARAM_INT, 50). Clamp: `$offset = max(0, ...)`, `$limit = max(1, min(200, ...))`.
-    - `$search = trim($params['query'])`. WHERE собирается массивом `$wheres` + named params:
-      1. `'c.id <> :siteid'` → `(int) SITEID`;
-      2. если `categoryid > 0`: `'c.category = :categoryid'`;
-      3. если `$search !== ''`: `$like = '%' . $DB->sql_like_escape($search) . '%';` и `'( ' . $DB->sql_like($DB->sql_compare_text('c.shortname', 255), ':search1', false) . ' OR ' . $DB->sql_like($DB->sql_compare_text('c.fullname', 255), ':search2', false) . ' )'` с `search1/search2 = $like`;
-      4. если `!has_capability('moodle/course:viewhiddencourses', context_system::instance())`: `'c.visible = 1'` (глобальный capability, чтобы COUNT и страница были консистентны).
-    - `$where = implode(' AND ', $wheres)`.
-    - `$total = $DB->count_records_sql("SELECT COUNT(*) FROM {course} c WHERE $where", $sqlparams)`.
-    - `$records = $DB->get_records_sql("SELECT c.id, c.shortname, c.fullname, c.category, c.visible FROM {course} c WHERE $where ORDER BY c.fullname ASC, c.id ASC", $sqlparams, $offset, $limit)`.
-    - `$categorynames = $DB->get_records_menu('course_categories', null, '', 'id, name')` — без изменений.
-    - Строка курса — как раньше (`id`, `shortname` сырой, `fullname` через `format_string(...,true)`, `categoryid`, `categoryname` через `format_string(...,true)`, `visible` bool). **Удалить** PHP-фильтры: skip `SITEID`, `mb_stripos`, per-course `has_capability(..., context_course::instance(...))` и ручной `break` по `$limit`.
-    - Возврат: `success=true`, `courses`, `total` (int), `has_more` (bool) = `($offset + count($courses)) < $total`, `warnings=[]`.
-    - `execute_returns()`: добавить `'total' => new external_value(PARAM_INT, ...)`, `'has_more' => new external_value(PARAM_BOOL, ...)` (после `courses`).
-    - `failure()`: добавить `'total' => 0`, `'has_more' => false`.
-    - `db/services.php:72`: описание → `'Search courses by shortname/fullname (SQL-side filtering, paginated).'`.
-    - **Справка по dml (готовые сигнатуры, НЕ вызывать RAG):** `sql_like($fieldname, $param, $casesensitive = true, $accentsensitive = true, $notlike = false, $escapechar = '\\')` — 3-й аргумент `false` = регистронезависимо (PG: `ILIKE`, MySQL: `LIKE` по collation); `sql_compare_text($fieldname, $numchars = 32)` — **явно `255`, иначе на PG усечение до 32 символов**; `sql_like_escape($text, $escapechar = '\\')`; `get_records_sql($sql, array $params, $limitfrom, $limitnum)`; `count_records_sql($sql, array $params)`.
-  - **Ядро к проверке (`search_moodle_core`):** нет — `sql_like`/`sql_compare_text`/`sql_like_escape`/`get_records_sql`/`count_records_sql` из `lib/dml/moodle_database.php` **не входят** в `TARGET_PATHS` RAG (известный пробел); сигнатуры даны выше. `has_capability`/`format_string`/`context_system` уже используются в файле — сверка не нужна.
+    - Везде: `$params = self::validate_parameters(self::execute_parameters(), [...])` и далее использовать `$params[...]`, а не сырые аргументы. Существующую нормализацию строк (trim) оставить внутри массива `[...]`, читать из `$params`.
+    - `ensure_course`: `$params['shortname']`/`['fullname']`/`['categoryid']`/`['summary']`/`['visible']`; `find_or_create_category`: `$params['name']`/`['parentname']`; `import_xml`: `$params['courseid']`/`['xmlcontent']`/`['categoryname']`; `create_quiz`: `$params['courseid']`/`['name']`/`['intro']`/`['section']`/`['questionids']`/`['maxgrade']`.
+    - `ensure_course`: `catch (\required_capability_exception $e) { throw $e; }` строго ДО `catch (\moodle_exception $e)` — единый контракт с `populate_course::process_module()` (иначе capability-исключение глохнет в `courseaccessdenied`).
+    - Сверено на этапе планирования: `\required_capability_exception` extends `\moodle_exception`; `external_api::validate_parameters()` возвращает массив очищенных параметров (паттерн уже в `populate_course.php:173`, `get_course_structure.php:154`).
+  - **Ядро к проверке (`search_moodle_core`):** нет — сигнатуры сверены на этапе планирования.
   - **Зависимости:** нет
   - **Проверка:**
     ```bash
-    docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/find_courses.php
-    docker compose exec -T -w /var/www/moodle moodle phpcbf --standard=moodle public/local/mcp/classes/external/find_courses.php
-    docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/classes/external/find_courses.php
-    docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive
-    docker compose exec -T -w /var/www/moodle moodle php admin/cli/purge_caches.php
-    docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/cli/init.php
+    docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/ensure_course.php
+    docker compose exec -T -w /var/www/moodle moodle phpcbf --standard=moodle public/local/mcp/classes/external/ensure_course.php
+    docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/classes/external/ensure_course.php
+    ```
+    (аналогично для find_or_create_category.php, import_xml.php, create_quiz.php), затем:
+    ```bash
     docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
     ```
 
-- [x] **Шаг 2:** Обновить существующие и добавить новые PHPUnit-тесты find_courses
+- [ ] **Шаг 2:** W2/W13 — верхняя граница `sectionnum` и `\Throwable` в `delete_leftover_modules()`
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/tests/course_query_test.php` (1360 строк; append-mostly, НЕ под `/split-file`)
-  - **Точка правки:** `course_query_test::test_find_courses_clamps_limit()` — строки 629–666; новые тесты — вставка после `test_find_courses_hides_hidden_from_student()` (заканчивается на строке 779), до `test_delete_empty_sections_...` (строка 785)
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1206 строк)
+  - **Точка правки:** `execute()` — строка 238 (`$sectionnum = (int) (...)` → проверка `> MAX_SECTION_NUM`); `resolve_and_prepare_section()` — строки 902–927 (guard `range(1, ...)` при `$sectionnum === 0`); `delete_leftover_modules()` — строка 590 (`catch (\moodle_exception)` → `catch (\Throwable)` + `debugging`)
+  - **Строк изменяется:** ~45 (≤150)
+  - **Модель:** local
+  - **Риск:** medium
+  - **Контракт:**
+    - Добавить `private const MAX_SECTION_NUM = 200;` в классе.
+    - В `execute()` после строки 238: при `$sectionnum > self::MAX_SECTION_NUM` → `$warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']', 'message' => get_string('populateerror_sectionnotfound', 'local_mcp')]; continue;`.
+    - В `resolve_and_prepare_section()` разделить ветку `$section === false && $sectionnum >= 0` (строка 902): `=== 0` → warning `populatesectionnotfound` + `return ['section' => null, 'failure' => null]` (секция 0 всегда существует; НЕ вызывать `course_create_sections_if_missing`); `> 0` → `course_create_sections_if_missing($course, range(1, (int) $sectionnum));` (`max(1, ...)` убрать — уже `> 0`).
+    - `delete_leftover_modules()`: `catch (\moodle_exception $e)` → `catch (\Throwable $e)`; перед `error_log` добавить `debugging('MCPPopulateCourse module delete failure (cmid ' . $cmidtodelete . '): ' . $e->getMessage(), DEBUG_DEVELOPER);`; warning `populatemoddeletefailed` (уже есть — код/сообщение не менять).
+  - **Ядро к проверке (`search_moodle_core`):** нет — `course_create_sections_if_missing` уже используется; поведение задокументировано в `.clinerules/moodle-api-notes.md` (§Секции).
+  - **Зависимости:** нет
+  - **Проверка:**
+    ```bash
+    docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php
+    docker compose exec -T -w /var/www/moodle moodle phpcbf --standard=moodle public/local/mcp/classes/external/populate_course.php
+    docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/classes/external/populate_course.php
+    docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
+    ```
+
+- [ ] **Шаг 3:** W4/W6 — убрать двойной `format_string` + `update_quiz()` (validate_context/нормализация/`$moduleinfo`)
+  - **Слой:** PHP
+  - **Файлы:** `get_course_structure.php` (535 строк), `get_module_content.php` (688 строк), `create_quiz.php` (592 строки)
+  - **Точка правки:** `get_course_structure::build_module_structure()` — строка 314; `get_module_content::format_module_name()` — строка 645; `create_quiz::update_quiz()` — строки 343–352 (добавить `validate_context`), строка 400 (убрать `$moduleinfo`)
+  - **Строк изменяется:** ~25 (≤150)
+  - **Модель:** [CLOUD]
+  - **Риск:** low
+  - **Контракт:**
+    - `get_course_structure.php:314`: `format_string($cm->get_formatted_name(), true, ['context' => $cm->context])` → `$cm->get_formatted_name()`.
+    - `get_module_content.php:645`: `content_helper::html_to_clean_text(format_string($cm->get_formatted_name()))` → `content_helper::html_to_clean_text($cm->get_formatted_name())`.
+    - Причина (сверено): `cm_info::get_formatted_name($options = [])` (`course/classes/cm_info.php:802–815`) уже делает `format_string($this->get_name(), true, $options)` — повторный `format_string` даёт двойное экранирование (`&` → `&amp;amp;`).
+    - `create_quiz::update_quiz()`: после `$context = \context_course::instance($courseid);` (строка 343) добавить `self::validate_context($context);` перед `require_capability(...)` (строка 352); строка 400 `[$cm, $moduleinfo] = update_moduleinfo($cm, $data, $course);` → `update_moduleinfo($cm, $data, $course);` (`$moduleinfo` и `$cm` далее не используются).
+  - **Ядро к проверке (`search_moodle_core`):** нет — `cm_info::get_formatted_name()` сверено на этапе планирования.
+  - **Зависимости:** нет
+  - **Проверка:**
+    ```bash
+    docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/get_course_structure.php
+    docker compose exec -T -w /var/www/moodle moodle phpcbf --standard=moodle public/local/mcp/classes/external/get_course_structure.php
+    docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/classes/external/get_course_structure.php
+    ```
+    (аналогично для get_module_content.php, create_quiz.php), затем:
+    ```bash
+    docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
+    ```
+
+- [ ] **Шаг 4:** PHPUnit-тесты W2/W3/W4 (имя с `&`, граница `sectionnum`, rethrow capability)
+  - **Слой:** PHP
+  - **Файлы:** `tests/course_query_test.php` (1579 строк), `tests/content_test.php` (973 строки), `tests/populate_course_test.php` (2354 строки) — append-mostly, НЕ под `/split-file`
+  - **Точка правки:** `course_query_test.php` — новый тест после `test_ensure_course_category_change_requires_capability()` (~строка 515) и после `test_get_course_structure_basic()` (~строка 166); `content_test.php` — после `test_get_module_content_page_book_label()` (~строка 290); `populate_course_test.php` — после `test_populate_course_creates_missing_explicit_section()` (~строка 1170)
   - **Строк изменяется:** ~110 (≤150)
   - **Модель:** local
   - **Риск:** low
   - **Контракт:**
-    - **Обязательно поправить позиционные вызовы** (3-й аргумент теперь `offset`): `find_courses::execute('', 0, 0)` → `find_courses::execute('', 0, 0, 0)`; `find_courses::execute('', 0, 999)` → `find_courses::execute('', 0, 0, 999)`; в `test_find_courses_clamps_limit` заменить `min(100, $expected)` → `min(200, $expected)` (новый max clamp 200).
-    - Остальные существующие тесты (`filters_by_shortname_and_fullname`, `category_filter_and_categoryname`, `hides_hidden_from_student`) проходят без изменений семантики (1-арг. вызовы не ломаются).
-    - Новые тесты:
-      1. `test_find_courses_pagination_offset_and_total()`: создать ≥3 курсов; `execute('', 0, 1, 2)` → `assertCount(2)`, `assertSame(<все не-site курсы>, $result['total'])`, `assertTrue($result['has_more'])`; большой `offset` → `assertFalse($result['has_more'])`.
-      2. `test_find_courses_total_excludes_hidden_for_student()`: admin → `total` включает скрытый; student → `total` НЕ включает скрытый и `has_more` согласован.
-      3. `test_find_courses_like_escapes_wildcards()`: курс `shortname='FC%Literal'` (data generator пишет в БД напрямую — `%` допустим) + `fullname='Percent FC_Literal'`; `execute('FC%L')` находит курс с литеральным `%`; `execute('FC_L')` находит курс с литеральным `_`; `execute('%')` не падает.
-    - В каждом тесте: `resetAfterTest(true)` + `setAdminUser()`/`setUser()`; результат через `external_api::clean_returnvalue(find_courses::execute_returns(), ...)`; ассертить поля `total` (int) и `has_more` (bool).
+    - `test_get_course_structure_module_name_ampersand()`: page-модуль `'A & B'` → `get_course_structure::execute($courseid)` → `sections[*].modules[*]['name'] === 'A & B'` (не `&amp;`/`&amp;amp;`).
+    - `test_get_module_content_module_name_ampersand()`: тот же модуль → `get_module_content::execute($courseid, [$cmid])` → `modules[0]['name'] === 'A & B'`.
+    - `test_ensure_course_required_capability_rethrows()`: пользователь с `moodle/course:update`, без `moodle/course:changecategory`; `ensure_course::execute(...)` с другим `categoryid` → ожидать `\required_capability_exception` (НЕ `success=false` + warning `courseaccessdenied`).
+    - `test_populate_course_sectionnum_over_max_warns()`: schema `sectionnum=201` → `success=true`, секция пропущена, в `warnings` есть `populatesectionnotfound`.
+    - Каждый тест: `resetAfterTest(true)` + `setAdminUser()`/`setUser()`; результат чистить `external_api::clean_returnvalue(X::execute_returns(), ...)`.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 1
+  - **Зависимости:** шаги 1–3
   - **Проверка:**
     ```bash
-    docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/tests/course_query_test.php
-    docker compose exec -T -w /var/www/moodle moodle phpcbf --standard=moodle public/local/mcp/tests/course_query_test.php
-    docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/tests/course_query_test.php
     docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
     ```
 
-- [x] **Шаг 3:** Замер EXPLAIN нового SQL на PostgreSQL (dev) + фиксация в NOTES.md
-  - **Слой:** PHP (верификация, без правок кода)
-  - **Файлы:** нет (результат — в `NOTES.md`)
-  - **Точка правки:** —
-  - **Строк изменяется:** 0
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:** прогнать `EXPLAIN ANALYZE` на dev-БД (`db`, PostgreSQL 17, префикс `mdl_`):
-    1. Фильтр по категории (должен использовать индекс `mdl_course_cat_ix`, без seq scan по всей таблице):
-       `docker compose exec -T db psql -U moodle -d moodle -c "EXPLAIN ANALYZE SELECT id,shortname,fullname,category,visible FROM mdl_course WHERE id <> 1 AND category = 2 ORDER BY fullname ASC, id ASC LIMIT 50 OFFSET 0;"`
-    2. LIKE-фильтр (ведущий `%` — seq scan ожидаем и допустим, но ограничен WHERE):
-       `docker compose exec -T db psql -U moodle -d moodle -c "EXPLAIN ANALYZE SELECT id,shortname,fullname,category,visible FROM mdl_course WHERE id <> 1 AND (CAST(shortname AS VARCHAR(255)) ILIKE '%math%' OR CAST(fullname AS VARCHAR(255)) ILIKE '%math%') ORDER BY fullname ASC, id ASC LIMIT 50 OFFSET 0;"`
-    - Зафиксировать в `NOTES.md`: какие индексы задействованы, где seq scan, вывод по пунктам (для архива v0.8.0).
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 1
-  - **Проверка:** сам вывод `EXPLAIN ANALYZE` (зафиксировать в `NOTES.md`; сравнить с планом до правки при необходимости)
-
-- [x] **Шаг 4:** Python-обёртка: offset + limit 50/200 + total/has_more
+- [ ] **Шаг 5:** Python W2/W7/W8 — `course_tools.py` (categoryname, пред-полётное чтение, base64)
   - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (872 строки), `mcp-server/src/moodle_mcp/server.py` (860 строк)
-  - **Точка правки:** `moodle_client.py`: `FindCoursesResult` (248–253), `MoodleClient.find_courses()` (484–514); `server.py`: `_find_courses_impl()` (283–326), `find_courses` tool (557–569)
-  - **Строк изменяется:** ~80 (≤150)
+  - **Файлы:** `mcp-server/src/moodle_mcp/course_tools.py` (538 строк)
+  - **Точка правки:** `_build_or_update_course_impl()` — строка 451 (categoryname); resource-цикл — строки 462–485 (пред-полётное чтение); `_decode_resource_content()` — строка 155 (очистка `\n`/`\r`)
+  - **Строк изменяется:** ~45 (≤150)
   - **Модель:** local
   - **Риск:** low
   - **Контракт:**
-    - `FindCoursesResult`: добавить `total: int`, `has_more: bool` (после `courses`). `CourseSearchEntry` без изменений.
-    - `MoodleClient.find_courses(self, query: str = "", category_id: int = 0, offset: int = 0, limit: int = 50) -> FindCoursesResult`; `payload = {"query": query, "categoryid": category_id, "offset": offset, "limit": limit}`.
-    - `server._find_courses_impl(settings, query="", category_id=0, offset=0, limit=50, *, moodle_transport=None)`:
-      - `int(offset)/int(category_id)`; `offset < 0` → `_failure("offset не может быть отрицательным")`; `limit < 1 or limit > 200` → `_failure("limit должен быть в диапазоне 1..200")` (было 1..100); `category_id < 0` → failure.
-      - вызов: `client.find_courses(query, category_id, offset, limit)`.
-    - `@mcp.tool() find_courses(query="", category_id=0, offset=0, limit=50)` — обновить docstring (`@return` с `total`/`has_more`).
-    - **`_shared.py` НЕ менять**: `_resolve_course_id` зовёт `client.find_courses(query=..., limit=COURSE_ID_LOOKUP_LIMIT)` по keyword-аргументам (offset дефолтный 0), `COURSE_ID_LOOKUP_LIMIT=50` в пределах 1..200.
+    - categoryname: `f"{fullname.strip().replace('/', '-')[:80]}/{_QUIZ_CATEGORY_PREFIX}{quiz_index}"` (только fullname чистится от `/`; разделитель `/Quiz N` — путь категории, остаётся).
+    - Пред-полёт: первый проход по всем `ResourceModule` собирает `prepared: list[tuple[str, bytes]]` через `_read_resource_file(...)`; при первом же `ToolFailure` → `return` до любого `upload_draft_file()`; второй проход — `upload_draft_file(filename, content)` + подстановка `draftitemid`.
+    - `_decode_resource_content()`: `content_base64 = "".join(content_base64.split())` (убирает `\n`/`\r`/пробелы) ПЕРЕД `base64.b64decode(..., validate=True)`.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 1
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
+  - **Зависимости:** нет
+  - **Проверка:**
+    ```bash
+    cd mcp-server && uv run ruff check . && uv run pytest
+    ```
 
-- [x] **Шаг 5:** Обновить Python-тесты find_courses
+- [ ] **Шаг 6:** Python W9/W10/W11 — `course_schema.py` + `_shared.py` + `server.py` + pytest
   - **Слой:** Python
-  - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (3264 строки; append-mostly)
-  - **Точка правки:** `test_find_courses_success` (1760–1786), `test_find_courses_moodle_api_error` (1789–1802), `test_find_courses_tool_forwards_args` (1805–1823); опц. `_StubCourseClient.find_courses` (1835–1839)
-  - **Строк изменяется:** ~90 (≤150)
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:**
-    - `test_find_courses_success`: вызов → `_find_courses_impl(make_settings(), "math", 7, 0, 5, moodle_transport=...)` (5 теперь `limit`, не `offset`); в handler добавить `assert form["offset"] == "0"`; mock-ответ дополнить `"total": 1, "has_more": False`; ассертить `result["total"] == 1` и `result["has_more"] is False`.
-    - `test_find_courses_moodle_api_error`: вызов → `_find_courses_impl(make_settings(), "", 0, 0, 20, moodle_transport=...)` (позиционный `offset=0`).
-    - `test_find_courses_tool_forwards_args`: `fake_impl` добавить `offset: int = 0`; captured → 4-tuple; вызов `find_courses("math", 7, 0, 5)`; assert `captured == [("math", 7, 0, 5)]`.
-    - `_StubCourseClient.find_courses` (1835): опционально добавить `offset: int = 0` в сигнатуру (не обязательно — `_resolve_course_id` зовёт только `query`/`limit`). Ассерты resolve-тестов (1865 и др.) НЕ меняются.
-    - mock-ответы `local_mcp_find_courses` в resolve-тестах (1896, 1943, 1960, 2032) можно не трогать (клиент не валидирует `total`/`has_more` на рантайме).
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 4
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
-
-- [x] **Шаг 6:** Документация: README + CHANGELOG + ARCHITECTURE + moodle-api-notes
-  - **Слой:** Docs
-  - **Файлы:** `README.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `.clinerules/moodle-api-notes.md`
-  - **Точка правки:** `README.md:17` (описание `find_courses`); `CHANGELOG.md` (новая секция v0.8.0); `docs/ARCHITECTURE.md:56` (механизм WS); `.clinerules/moodle-api-notes.md:21-23` (раздел `## Поиск курсов`)
-  - **Строк изменяется:** ~60 (docs/bookkeeping — лимит «1–2 файла / ≤150 строк» не применяется)
+  - **Файлы:** `course_schema.py` (275 строк), `_shared.py` (66 строк), `server.py` (960 строк), `tests/test_moodle_mcp.py` (3439 строк, append-mostly)
+  - **Точка правки:** `course_schema.py` — строка 149 (`sectionnum`); `_shared.py::_resolve_course_id()` — строки 54–59 (пагинация); `server.py::_get_course_materials_impl()` — строки 366–367 (cap `max_chars`), `QuizValidationResult` рядом с `QuizXmlResult` (строка 89), `_import_quiz_xml_impl()` — строка 157 (единый errorcode); `tests/test_moodle_mcp.py` — новые тесты в конец файла
+  - **Строк изменяется:** ~150 (≤150)
   - **Модель:** [CLOUD]
   - **Риск:** low
   - **Контракт:**
-    - `README.md:17`: `find_courses` — SQL-фильтрация (`sql_like` + `sql_compare_text`), `offset`/`limit` (1..200, default 50), ответ дополнен `total`/`has_more`.
-    - `CHANGELOG.md`: секция **v0.8.0 (Unreleased)** — #11 (SQL-фильтрация вместо полного скана `course`), #38 (пагинация `offset`/`limit` + `total`/`has_more`).
-    - `docs/ARCHITECTURE.md:56`: механизм `local_mcp_find_courses` — SQL `WHERE` (`id <> SITEID`, `category`, `ILIKE`/`LIKE` через `sql_like`+`sql_compare_text`, `visible=1` при отсутствии глобального `moodle/course:viewhiddencourses`), `COUNT(*)` для `total`, пагинация `offset`/`limit`.
-    - `.clinerules/moodle-api-notes.md:21-23` (## Поиск курсов): переписать — аргументы `query`/`categoryid`/`offset`/`limit` (1..200, default 50), SQL-фильтрация, `total`/`has_more`, глобальный `viewhiddencourses`; формат course-строки без изменений.
-    - Зафиксировать RAG-пробел: `lib/dml/moodle_database.php` не входит в `TARGET_PATHS` (для будущих dml-сверок).
+    - `course_schema.py`: `sectionnum: int = Field(default=-1, ge=-1, le=200)` (`Field` уже импортирован).
+    - `_shared.py`: заменить одиночный `client.find_courses(query=raw, limit=COURSE_ID_LOOKUP_LIMIT)` на цикл пагинации: `offset=0; courses=[]; while True: page = client.find_courses(query=raw, limit=COURSE_ID_LOOKUP_LIMIT, offset=offset); courses.extend(page.get("courses", [])); if not page.get("has_more"): break; offset += len(page.get("courses", []))`. Матчинг — по `courses`. (Сигнатура клиента сверена: `find_courses(query, category_id=0, offset=0, limit=50)` → `{success, courses, total, has_more, warnings}`.)
+    - `server.py` `_get_course_materials_impl()`: после `if max_chars <= 0` добавить `if max_chars > 200000: return _failure("max_chars не должно превышать 200000")`.
+    - `server.py`: ввести `class QuizValidationResult(TypedDict): success: Literal[True]; question_count: int; types: dict[str, int]; warnings: NotRequired[list[str]]`. В `_import_quiz_xml_impl()` локальную валидацию (строки 154–157) оформить через хелпер `-> QuizValidationResult | ToolFailure` с единым `errorcode="quizvalidationfailed"` (сейчас — голый `{"success": False, "error": ...}` без errorcode); все failure-ветки получают консистентный `errorcode`.
+    - pytest (в `test_moodle_mcp.py`, все через `httpx.MockTransport`): (1) `sectionnum=201` → `ValidationError`; (2) fullname `"A/B"` → categoryname `"A-B/Quiz 1"`; (3) pre-flight: первый файл есть/второй нет → `functions == []` (нет `upload_draft_file`); (4) base64 с `\n`/`\r` декодируется корректно; (5) `max_chars=200001` → `ToolFailure`; (6) `_import_quiz_xml_impl` с невалидным XML → `errorcode == "quizvalidationfailed"`; (7) `_resolve_course_id`: `has_more=True` на 1-й странице → повторный вызов с `offset=limit`, точное совпадение на 2-й странице резолвится.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаги 2, 5
-  - **Проверка:** `git --no-pager diff README.md CHANGELOG.md docs/ARCHITECTURE.md .clinerules/moodle-api-notes.md` (визуальная сверка описаний)
+  - **Зависимости:** шаг 5
+  - **Проверка:**
+    ```bash
+    cd mcp-server && uv run ruff check . && uv run pytest
+    ```
 
+- [ ] **Шаг 7:** W1 — задокументировать исключение прямого SQL в `load_existing_question_names()`
+  - **Слой:** Docs
+  - **Файлы:** `.clinerules/moodle-api-notes.md` (≤ 120 строк)
+  - **Точка правки:** раздел «Дедупликация импорта (`local_mcp_import_xml`)»
+  - **Строк изменяется:** ~6 (≤150)
+  - **Модель:** local
+  - **Риск:** low
+  - **Контракт:** зафиксировать, что `import_xml::load_existing_question_names()` намеренно использует прямой SQL (`question_bank_entries`/`question_versions`/`question`), т.к. штатный `question_bank::get_finder()->get_questions_from_categories()` (`question/engine/bank.php:632`) возвращает **только `questionid => questionid`** (без имён) и только статус `QUESTION_STATUS_READY`; API, возвращающего map «нормализованное имя → questionid» **включая HIDDEN**, в ядре 5.1 нет. Сырой SQL остаётся (статусы READY+HIDDEN, `ORDER BY q.id DESC`).
+  - **Ядро к проверке (`search_moodle_core`):** нет — сверено на этапе планирования.
+  - **Зависимости:** нет
+  - **Проверка:**
+    ```bash
+    wc -l .clinerules/moodle-api-notes.md
+    ```
