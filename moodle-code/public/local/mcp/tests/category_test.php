@@ -110,8 +110,9 @@ final class category_test extends externallib_testcase {
 
 
     /**
-     * Test find_or_create_category refuses callers lacking moodle/category:manage: neither an
-     * existing category name nor creation is allowed, so the caller cannot probe or create rows.
+     * Test find_or_create_category refuses callers lacking moodle/category:manage: the capability
+     * exception rethrows (\required_capability_exception, matching ensure_course), so the caller
+     * can neither probe an existing category nor create rows.
      */
     public function test_find_or_create_category_requires_capability(): void {
         global $DB;
@@ -137,25 +138,27 @@ final class category_test extends externallib_testcase {
         // but the prevented capability blocks both lookup and creation.
         $this->setUser($user);
 
-        // Probing an existing category name must fail without disclosing its id.
-        $found = external_api::clean_returnvalue(
-            find_or_create_category::execute_returns(),
-            find_or_create_category::execute('MCP Secret Category')
+        // Probing an existing category name must raise the capability exception (not a downgraded
+        // categoryaccessdenied warning) and must not disclose its id.
+        $probethrown = false;
+        try {
+            find_or_create_category::execute('MCP Secret Category');
+        } catch (\required_capability_exception) {
+            $probethrown = true;
+        }
+        $this->assertTrue(
+            $probethrown,
+            'Expected required_capability_exception when the user lacks moodle/category:manage.'
         );
-        $this->assertFalse($found['success']);
-        $this->assertSame(0, (int) $found['categoryid']);
-        $this->assertFalse((bool) $found['created']);
-        $this->assertSame('categoryaccessdenied', $found['warnings'][0]['warningcode']);
 
         // Attempting to create a new category must also be denied and must not insert a row.
-        $created = external_api::clean_returnvalue(
-            find_or_create_category::execute_returns(),
-            find_or_create_category::execute('MCP Forbidden New Category')
-        );
-        $this->assertFalse($created['success']);
-        $this->assertSame(0, (int) $created['categoryid']);
-        $this->assertFalse((bool) $created['created']);
-        $this->assertSame('categoryaccessdenied', $created['warnings'][0]['warningcode']);
+        $createthrown = false;
+        try {
+            find_or_create_category::execute('MCP Forbidden New Category');
+        } catch (\required_capability_exception) {
+            $createthrown = true;
+        }
+        $this->assertTrue($createthrown, 'Expected required_capability_exception on create attempt.');
         $this->assertFalse(
             $DB->record_exists('course_categories', ['name' => 'MCP Forbidden New Category']),
             'A denied caller must not create categories.'

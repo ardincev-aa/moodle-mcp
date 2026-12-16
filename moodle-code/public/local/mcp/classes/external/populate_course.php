@@ -22,9 +22,7 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
-use local_mcp\external\populate\book_helper;
 use local_mcp\external\populate\module_processor;
-use local_mcp\external\populate\quiz_helper;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -1036,72 +1034,6 @@ class populate_course extends external_api {
     }
 
     /**
-     * Create a quiz activity in the given section.
-     *
-     * Creation is delegated to create_quiz::execute() so the quiz logic (instance, grade item and
-     * question slots) lives in a single place; a delegation failure is reported as a warning so the
-     * remaining modules of the request are still processed.
-     *
-     * @param object $course Course record.
-     * @param object $section Target section record.
-     * @param string $name Quiz name.
-     * @param string $intro Quiz intro (HTML).
-     * @param array $questionids Question ids to place into the quiz.
-     * @param float $maxgrade Maximum grade of the quiz.
-     * @param array &$warnings Warning list, appended on recoverable failures.
-     * @return array|false ['cmid' => int, 'instance' => int] on success, false on failure.
-     */
-    protected static function create_quiz_module(
-        object $course,
-        object $section,
-        string $name,
-        string $intro,
-        array $questionids,
-        float $maxgrade,
-        array &$warnings
-    ): array|false {
-        return quiz_helper::create_quiz_module($course, $section, $name, $intro, $questionids, $maxgrade, $warnings);
-    }
-
-    /**
-     * Build a moduleinfo object suitable for add_moduleinfo() for the supported module types.
-     *
-     * Only label, page and book are handled here; quiz is delegated to create_quiz. The common
-     * fields below are the ones add_moduleinfo() reads unconditionally, the per-type fields are
-     * the ones the *_add_instance() callbacks of the corresponding module require.
-     */
-    protected static function build_module_info(
-        string $modtype,
-        int $courseid,
-        object $section,
-        string $name,
-        string $intro,
-        string $content = '',
-        int $visible = 1
-    ): object {
-        return module_processor::build_module_info($modtype, $courseid, $section, $name, $intro, $content, $visible);
-    }
-
-    /**
-     * Insert chapters into a book and reset the course cache.
-     *
-     * @param int $bookid Book instance id.
-     * @param int $courseid Course id used to reset the course cache after chapter changes.
-     * @param string $title Book title (used in warning messages).
-     * @param array $chapters Chapter definitions.
-     * @param array &$warnings Warning list, appended on recoverable failures.
-     */
-    protected static function add_book_chapters(
-        int $bookid,
-        int $courseid,
-        string $title,
-        array $chapters,
-        array &$warnings
-    ): void {
-        book_helper::add_book_chapters($bookid, $courseid, $title, $chapters, $warnings);
-    }
-
-    /**
      * Update an existing module in place, preserving its cmid and instance id.
      *
      * Module metadata is refreshed through update_moduleinfo(); quiz updates are delegated to
@@ -1125,69 +1057,6 @@ class populate_course extends external_api {
         bool $allowshrink = false
     ): array|false {
         return module_processor::update_module($course, $section, $cm, $module, $warnings, $allowshrink);
-    }
-
-    /**
-     * Update the quiz instance behind an existing quiz course module.
-     *
-     * The whole slot/question rebuild is delegated to create_quiz::update_quiz() so the quiz logic
-     * lives in a single place; the cmid is preserved because only the activity content is rewritten.
-     *
-     * @param object $course Course record.
-     * @param object $cm Existing quiz course module record.
-     * @param string $name Quiz name.
-     * @param string $intro Quiz intro (HTML).
-     * @param array $questionids Question ids to place into the quiz.
-     * @param float $maxgrade Maximum grade of the quiz.
-     * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
-     * @param array &$warnings Warning list, appended on recoverable failures.
-     * @param bool $allowshrink When true, permits replacing a quiz with fewer questions.
-     * @return array|false ['action' => 'updated', 'cmid' => int] on success, false on failure.
-     */
-    protected static function update_quiz_module(
-        object $course,
-        object $cm,
-        string $name,
-        string $intro,
-        array $questionids,
-        float $maxgrade,
-        int $visible,
-        array &$warnings,
-        bool $allowshrink = false
-    ): array|false {
-        return quiz_helper::update_quiz_module(
-            $course,
-            $cm,
-            $name,
-            $intro,
-            $questionids,
-            $maxgrade,
-            $visible,
-            $warnings,
-            $allowshrink
-        );
-    }
-
-    /**
-     * Replace all chapters of a book and reset the course cache.
-     *
-     * The revision bump is handled by book_update_instance() inside update_moduleinfo();
-     * this method only rewrites the chapter rows and invalidates the coursemodinfo cache.
-     *
-     * @param int $bookid Book instance id.
-     * @param int $courseid Course id used to reset the course cache after chapter changes.
-     * @param string $title Book title (used in warning messages).
-     * @param array $chapters Chapter definitions.
-     * @param array &$warnings Warning list, appended on recoverable failures.
-     */
-    protected static function sync_book_chapters(
-        int $bookid,
-        int $courseid,
-        string $title,
-        array $chapters,
-        array &$warnings
-    ): void {
-        book_helper::sync_book_chapters($bookid, $courseid, $title, $chapters, $warnings);
     }
 
     /**

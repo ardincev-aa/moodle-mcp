@@ -119,7 +119,7 @@
 
 | Сервис | Запрос | Ответ (ключевые поля) |
 |---|---|---|
-| `local_mcp_find_courses` | `query: string`, `categoryid: int` (0 = все), `limit: int` (1..100, по умолчанию 20) | `success`, `courses[]`: `{id, shortname (raw), fullname (formatted), categoryid, categoryname, visible}` + `warnings[]`; `SITEID` исключён |
+| `local_mcp_find_courses` | `query: string`, `categoryid: int` (0 = все), `offset: int` (>= 0), `limit: int` (1..200, по умолчанию 50) | `success`, `courses[]`: `{id, shortname (raw), fullname (formatted), categoryid, categoryname, visible}`, `total`, `has_more` + `warnings[]`; `SITEID` исключён |
 | `local_mcp_get_course_structure` | `courseid: int`, `include_system: bool` (default `false`) | `fullname/shortname/idnumber` + `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, idnumber, visible, uservisible, is_system, url, supported, char_count_estimate}` + `warnings[]` |
 | `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content (text/markdown), format, truncated, warnings[]}` + общие `warnings[]`; сервер отдаёт полный очищенный текст выбранных модулей (`truncated=false` на PHP-стороне) — финальная обрезка батча по `max_chars` выполняется MCP-сервером |
 

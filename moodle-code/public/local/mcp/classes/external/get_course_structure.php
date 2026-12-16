@@ -311,7 +311,7 @@ class get_course_structure extends external_api {
         return [
             'cmid' => (int) $cm->id,
             'modname' => (string) $cm->modname,
-            'name' => (string) $cm->get_name(),
+            'name' => content_helper::html_to_clean_text($cm->get_formatted_name()),
             'visible' => (int) $cm->visible,
             'uservisible' => (bool) $cm->uservisible,
             'url' => self::get_module_external_url($cm),
