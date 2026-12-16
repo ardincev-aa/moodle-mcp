@@ -285,6 +285,41 @@ XML;
 
 
     /**
+     * Test get_module_content returns a module name containing '&' unescaped
+     * (W4/W6: no double format_string encoding in format_module_name()).
+     */
+    public function test_get_module_content_module_name_ampersand(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module(
+            'page',
+            [
+                'course' => $course->id,
+                'name' => 'A & B',
+                'content' => '<p>Page text</p>',
+                'contentformat' => FORMAT_HTML,
+            ]
+        );
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $page->cmid])
+        );
+        $this->assertTrue($res['success']);
+
+        $mod = $this->find_content_module($res, (int) $page->cmid);
+        $this->assertNotNull($mod, 'The page module must be listed in the content result.');
+        $this->assertSame(
+            'A & B',
+            $mod['name'],
+            'Ampersand must not be double-encoded (&amp;/&amp;amp;).'
+        );
+    }
+
+
+    /**
      * Test get_module_content reads a .txt resource file verbatim.
      */
     public function test_get_module_content_resource_txt(): void {
@@ -969,5 +1004,54 @@ Body text", (string) $mdmod['content']);
         );
         $this->assertFalse((bool) $res['success']);
         $this->assertSame('contenterroraccessdenied', $res['warnings'][0]['warningcode']);
+    }
+
+    /**
+     * Test get_module_content reads an assignment intro and metadata as markdown.
+     */
+    public function test_get_module_content_assign(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', [
+            'course' => $course->id,
+            'name' => 'A1',
+            'intro' => '<p>Do the assignment</p>',
+            'introformat' => FORMAT_HTML,
+            'grade' => 50,
+            'duedate' => 1893456000,
+        ]);
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $assign->cmid])
+        );
+        $this->assertTrue($res['success']);
+
+        $mod = $this->find_content_module($res, (int) $assign->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('markdown', $mod['format']);
+        $this->assertStringContainsString('Do the assignment', (string) $mod['content']);
+        $this->assertStringContainsString('Макс. балл', (string) $mod['content']);
+    }
+
+    /**
+     * content_helper::strip_localised_grade_fields() drops locale formatted gradepass fields.
+     */
+    public function test_content_helper_strips_localised_grade_fields(): void {
+        $data = (object) [
+            'gradepass' => '0,00',
+            'gradepass_attempts' => '5,00',
+            'grademax' => '10',
+            'name' => 'Тест',
+        ];
+
+        content_helper::strip_localised_grade_fields($data);
+
+        $this->assertFalse(property_exists($data, 'gradepass'));
+        $this->assertFalse(property_exists($data, 'gradepass_attempts'));
+        $this->assertTrue(property_exists($data, 'grademax'));
+        $this->assertTrue(property_exists($data, 'name'));
     }
 }

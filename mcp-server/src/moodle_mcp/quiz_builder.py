@@ -42,7 +42,9 @@ ALLOWED_HTML_TAGS: frozenset[str] = frozenset(
 _VALID_ENTITY_PATTERN = re.compile(r"&(?:amp|lt|gt|quot|apos|#\d+|#[xX][0-9a-fA-F]+);")
 
 _ANGLE_BRACKET_PATTERN = re.compile(r"<[^>]*>")
-_ALLOWED_OPENING_TAG_PATTERN = re.compile(r"<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>")
+# Только «голые» теги: атрибуты (onclick/style/href/...) не разрешены и экранируются вместе
+# со скобками, иначе в банк вопросов Moodle попадал бы HTML с обработчиками событий.
+_ALLOWED_OPENING_TAG_PATTERN = re.compile(r"<([a-zA-Z][a-zA-Z0-9]*)\s*/?>")
 _ALLOWED_CLOSING_TAG_PATTERN = re.compile(r"</([a-zA-Z][a-zA-Z0-9]*)\s*>")
 
 
@@ -59,7 +61,9 @@ def sanitize_html(text: str) -> str:
     """Экранирует «голые» ``&`` и теги вне ``ALLOWED_HTML_TAGS``.
 
     Открывающий/закрывающий тег из ``ALLOWED_HTML_TAGS`` остаётся реальным
-    тегом; любой другой ``<...>`` (включая плейсхолдеры вида ``<порт>``)
+    тегом только в «голом» виде (``<p>``, ``<b>``, ``<br/>``): тег с любыми
+    атрибутами (``<p onclick="...">``, ``<b style=...>``) экранируется целиком.
+    Любой другой ``<...>`` (включая плейсхолдеры вида ``<порт>``)
     заменяется на ``&lt;...&gt;``. Голый ``&`` (не входящий в валидную
     сущность) заменяется на ``&amp;``.
 

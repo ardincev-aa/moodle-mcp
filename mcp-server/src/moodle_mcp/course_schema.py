@@ -137,8 +137,29 @@ class QuizModule(BaseModel):
         return self
 
 
+class AssignModule(BaseModel):
+    """Задание (assign) с типом сдачи и максимальным баллом."""
+
+    type: Literal["assign"]
+    name: str = Field(min_length=1)
+    intro: str = ""
+    idnumber: str | None = Field(default=None, max_length=100)
+    duedate: int | None = None
+    allowsubmissionsfromdate: int = Field(0, ge=0)
+    grade: float = Field(
+        100.0,
+        gt=0,
+        description=(
+            "Максимальный балл; на стороне Moodle округляется до целого "
+            "(колонка assign.grade — bigint)"
+        ),
+    )
+    submissiontypes: Literal["onlinetext", "file", "onlinetext,file"] = "onlinetext"
+    visible: int = Field(1, ge=0, le=1)
+
+
 CourseModule = Annotated[
-    Union[LabelModule, PageModule, BookModule, ResourceModule, UrlModule, QuizModule],  # noqa: UP007 (3.11+: Union допустим)
+    Union[LabelModule, PageModule, BookModule, ResourceModule, UrlModule, QuizModule, AssignModule],  # noqa: UP007 (3.11+: Union допустим)
     Field(discriminator="type"),
 ]
 
@@ -146,7 +167,7 @@ CourseModule = Annotated[
 class CourseSectionSchema(BaseModel):
     """Секция курса с модулями."""
 
-    sectionnum: int = -1
+    sectionnum: int = Field(default=-1, ge=-1, le=200)
     name: str = ""
     summary: str = ""
     visible: int = Field(1, ge=0, le=1)
@@ -256,6 +277,19 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 "idnumber": module.idnumber or "",
                 "questionids": list(module.question_ids),
                 "maxgrade": float(module.maxgrade),
+            })
+        elif isinstance(module, AssignModule):
+            modules.append({
+                "modname": "assign",
+                "name": module.name,
+                "intro": markdown_to_html(module.intro),
+                "content": "",
+                "visible": int(module.visible),
+                "idnumber": module.idnumber or "",
+                "duedate": int(module.duedate or 0),
+                "allowsubmissionsfromdate": int(module.allowsubmissionsfromdate),
+                "grade": float(module.grade),
+                "submissiontypes": module.submissiontypes,
             })
         else:  # pragma: no cover — защита исчерпывающего union на этапе валидации.
             raise ValueError(f"unsupported module type: {module}")

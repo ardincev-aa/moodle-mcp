@@ -86,12 +86,14 @@ class import_xml extends external_api {
     public static function execute(int $courseid, string $xmlcontent, string $categoryname = ''): array {
         global $DB;
 
-        self::validate_parameters(self::execute_parameters(), [
+        $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => (int) $courseid,
             'xmlcontent' => is_string($xmlcontent) ? trim((string) $xmlcontent) : '',
             'categoryname' => is_string($categoryname) ? trim((string) $categoryname) : '',
         ]);
-        $xmlcontent = trim($xmlcontent);
+        $courseid = (int) $params['courseid'];
+        $xmlcontent = (string) $params['xmlcontent'];
+        $categoryname = (string) $params['categoryname'];
         if ($xmlcontent === '') {
             return self::failure('emptyxml', 'xmlcontent', get_string('importerror_emptyxml', 'local_mcp'));
         }

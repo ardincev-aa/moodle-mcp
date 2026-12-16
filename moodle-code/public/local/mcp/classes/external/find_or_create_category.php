@@ -85,13 +85,13 @@ class find_or_create_category extends external_api {
     public static function execute(string $name, string $parentname = ''): array {
         global $DB;
 
-        self::validate_parameters(self::execute_parameters(), [
+        $params = self::validate_parameters(self::execute_parameters(), [
             'name' => (string) $name,
             'parentname' => (string) $parentname,
         ]);
 
-        $name = self::canonical_name($name);
-        $parentname = self::canonical_name($parentname);
+        $name = self::canonical_name($params['name']);
+        $parentname = self::canonical_name($params['parentname']);
 
         if ($name === '') {
             return self::failure('categoryemptyname', 'name', get_string('categoryerror_emptyname', 'local_mcp'));
@@ -181,8 +181,13 @@ class find_or_create_category extends external_api {
             // Database failures may contain SQL and data: log the details, expose a generic message.
             error_log('MCPFindOrCreateCategory DB failure: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
             return self::failure('categorydb', 'category', get_string('categoryerror_db', 'local_mcp'));
+        } catch (\required_capability_exception $e) {
+            // Capability failures must not be swallowed as access-denied warnings: rethrow so the
+            // caller (or Moodle's WS layer) sees the genuine capability error (matches ensure_course).
+            throw $e;
         } catch (\moodle_exception $e) {
-            // Context/capability failures surface as controlled warnings instead of raw exceptions.
+            // Non-capability Moodle failures (context errors, etc.) surface as controlled warnings
+            // instead of raw exceptions; required_capability_exception rethrows above.
             error_log('MCPFindOrCreateCategory Moodle exception: ' . $e->getMessage());
             return self::failure(
                 'categoryaccessdenied',

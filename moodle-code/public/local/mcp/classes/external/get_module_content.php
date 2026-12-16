@@ -278,6 +278,12 @@ class get_module_content extends external_api {
                     }
                     break;
 
+                case 'assign':
+                    // Assignment content is the cleaned intro plus a short metadata block
+                    // (grade, due date, submission types); see read_assign().
+                    [$content, $format] = self::read_assign($cm);
+                    break;
+
                 default:
                     // Forum and everything else has no single text body to read.
                     $warnings[] = self::warning(
@@ -386,6 +392,55 @@ class get_module_content extends external_api {
         // Delegate the placeholder folding ('http://'/'https://' → '') to the shared helper
         // so the content phase stays consistent with the structure phase.
         return content_helper::normalize_external_url((string) $urlrecord->externalurl);
+    }
+
+    /**
+     * Assemble the Markdown summary of an assignment from its settings and intro.
+     *
+     * The body is a small metadata block (maximum grade, due date, submissions start)
+     * followed by the cleaned intro text; enabled submission plugins are listed when
+     * present. A missing assign record yields an empty body instead of throwing.
+     *
+     * @param \core_course\cm_info $cm The course module record of an assign activity.
+     * @return array{0: string, 1: string} [content, format]; markdown format.
+     */
+    protected static function read_assign(\core_course\cm_info $cm): array {
+        global $DB;
+
+        $assign = $DB->get_record('assign', ['id' => $cm->instance], '*', IGNORE_MISSING);
+        if (!$assign) {
+            return ['', 'markdown'];
+        }
+
+        $blocks = [];
+        if ((float) $assign->grade > 0) {
+            $blocks[] = 'Макс. балл: ' . format_float((float) $assign->grade, 2, false, true);
+        }
+        if ((int) $assign->duedate > 0) {
+            $blocks[] = 'Срок сдачи: ' . userdate((int) $assign->duedate);
+        }
+        if ((int) $assign->allowsubmissionsfromdate > 0) {
+            $blocks[] = 'Начало приёма: ' . userdate((int) $assign->allowsubmissionsfromdate);
+        }
+
+        // The value column is TEXT, so compare it through sql_compare_text() to stay
+        // cross-database safe (PostgreSQL vs MySQL).
+        $types = $DB->get_fieldset_select(
+            'assign_plugin_config',
+            'plugin',
+            'assignment = ? AND subtype = ? AND name = ? AND ' . $DB->sql_compare_text('value') . ' = ?',
+            [(int) $cm->instance, 'assignsubmission', 'enabled', '1']
+        );
+        if (!empty($types)) {
+            $blocks[] = 'Типы сдачи: ' . implode(', ', array_map('strval', $types));
+        }
+
+        $intro = content_helper::html_to_clean_text((string) $assign->intro);
+        if ($intro !== '') {
+            $blocks[] = $intro;
+        }
+
+        return [trim(implode("\n\n", $blocks)), 'markdown'];
     }
 
     /**
@@ -642,7 +697,7 @@ class get_module_content extends external_api {
      */
     protected static function format_module_name(\core_course\cm_info $cm): string {
         try {
-            return content_helper::html_to_clean_text(format_string($cm->get_formatted_name()));
+            return content_helper::html_to_clean_text($cm->get_formatted_name());
         } catch (\Throwable $e) {
             // A broken module record must not break the whole batch.
             return '';

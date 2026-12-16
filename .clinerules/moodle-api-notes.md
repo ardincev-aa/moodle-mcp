@@ -19,17 +19,18 @@
 - `visible` (int 0/1) у секции и модуля; `url` (string) у `mod_url` — `get_module_external_url(cm_info)` (`''` не для url, иначе `$DB->get_field('url','externalurl',['id'=>$cm->instance])`).
 
 ## Поиск курсов (`local_mcp_find_courses`)
-- `read`, capability нет: `validate_context(context_system::instance())` (токен) → `$DB->get_records()` + фильтр в PHP (`mb_stripos` по shortname/fullname) — кросс-БД без `LIKE`.
-- Аргументы: `query` (PARAM_TEXT, `''`=все), `categoryid` (PARAM_INT, 0=все), `limit` (PARAM_INT 1..100, default 20). `SITEID` исключён; скрытые — без `moodle/course:viewhiddencourses`; `fullname` через `format_string(...,true)`, `shortname` сырой.
+- `read`, capability нет: `validate_context(context_system::instance())` (токен) → SQL-фильтрация через DML API (`get_records_sql`/`count_records_sql`), кросс-БД без `LIKE` в PHP.
+- Аргументы: `query` (PARAM_TEXT, `''`=все), `categoryid` (PARAM_INT, 0=все), `offset` (PARAM_INT, 0), `limit` (PARAM_INT, 50, clamp 1..200). `SITEID` исключён (`c.id <> :siteid`); фильтр по категории (`c.category = :categoryid` при `categoryid > 0`); поиск по подстроке через `$DB->sql_like($DB->sql_compare_text('c.shortname', 255), :search1, false)` + то же для `c.fullname` с `search1/search2 = '%' . sql_like_escape($search) . '%'`; без `moodle/course:viewhiddencourses` — `c.visible = 1`; `ORDER BY c.fullname ASC, c.id ASC`; `total` = `count_records_sql`, `has_more` = `($offset + count($courses)) < $total`.
+- Формат course-строки без изменений: `id`, `shortname` сырой, `fullname` через `format_string(...,true)`, `categoryid`, `categoryname` через `format_string(...,true)`, `visible` bool.
 - `format_string($text, true, ['context' => $context])` экранирует `&`→`&amp;` и угловые скобки (`<`/`>`); кавычки не трогает (entity-энкодинг только для `<`/`>`).
+- **RAG-пробел:** `lib/dml/moodle_database.php` (`sql_like`, `sql_compare_text`, `sql_like_escape`, `get_records_sql`, `count_records_sql`) не входит в `TARGET_PATHS` — сигнатуры сверяются вручную (см. TASKS.md Шаг 6).
 
 ## Материалы курса (`local_mcp_get_module_content`)
 - Аргументы `courseid` + `cmids[]` (индексный синтаксис REST). На `cmid`: `content`, `format` (text|markdown), `truncated` (PHP отдаёт полный текст; батч-обрезка — только MCP-сервер), помодульные warnings.
 - Dispatch: `page`/`label`→чищеный HTML; `book`→Markdown (`##`/`###`); `resource`→`content_helper::extract_resource_text()`.
 
 ## Файлы ресурсов (`content_helper`)
-- `.docx/.pdf` — только temp-копия `$file->copy_content_to_temp()` (`lib/filestorage/stored_file.php:stored_file::copy_content_to_temp()`), потом `@unlink`; к хранилищу напрямую не обращаться.
-- `.txt/.md` — как есть; `.html` — `html_to_clean_text()` поверх `html_to_text()`.
+- `.docx/.pdf` — только temp-копия `$file->copy_content_to_temp()` (`lib/filestorage/stored_file.php:stored_file::copy_content_to_temp()`), потом `@unlink`; к хранилищу напрямую не обращаться. `.txt/.md` — как есть; `.html` — `html_to_clean_text()` поверх `html_to_text()`.
 - `.docx` — `ZipArchive`+`DOMDocument` (`word/document.xml`, `w:p`/`w:t`), без composer. `.pdf` — `pdftotext` (poppler-utils, кастомный Dockerfile); `is_pdftotext_available()`, >15 МБ — код `filetoolarge`.
 
 ## Тест (`mod_quiz`)
@@ -38,8 +39,7 @@
 - После пересчёта — `quiz_grade_item_update($quiz)` с `$quiz->cmid = $cmid`.
 - `quiz_add_quiz_question($qid,$quiz)` (5.1): `false` только если вопрос уже есть; успех — `null` (void), проверять `!== false`.
 - `quiz_slots` в Moodle 5.1 НЕ имеет колонки `questionid` (колонка — `questionbankentryid`): `get_records('quiz_slots', ..., 'id, questionid')` бросает `dml_read_exception`; порядок вопросов читать через `quiz_settings::create($quizid)->get_structure()->get_slots()` (`->questionid`).
-- В `$moduleinfo` для `add_moduleinfo()` обязательно `'cmidnumber' => ''` (иначе Warning из course/modlib.php).
-- `warningcode` в `external_warnings()` — `PARAM_ALPHANUM`: без `_` в кодах.
+- В `$moduleinfo` для `add_moduleinfo()` обязательно `'cmidnumber' => ''` (иначе Warning из course/modlib.php). `warningcode` в `external_warnings()` — `PARAM_ALPHANUM`: без `_` в кодах.
 
 ## Наполнение (`local_mcp_populate_course`)
 - `create_module()`: `require_capability('mod/'.$modtype.':addinstance', context_course)` для label/page/book/quiz/url (add_moduleinfo не проверяет); `process_module()` пробрасывает `required_capability_exception` (не «DB error»).
@@ -84,37 +84,37 @@
 
 ## Вопросы теста (`get_module_content`, `mod_quiz`)
 - `\question_bank::load_question()` → объект `question_definition` (не stdClass): нет `options->answers` (ленивая `load_question_options()`). Ответы — публичный `$question->answers[]` (`question_answer`: `->answer`, `->fraction`). Фолбэк: `options->answers` не массив → `$question->answers ?? null`.
-- `qtype_truefalse`: варианты не в `question_definition->answers`; только `trueanswerid`/`falseanswerid`/`rightanswer`. Строки — `$DB->get_records_list('question_answers','id',[$trueanswerid,$falseanswerid])`; fraction по `rightanswer` (1→true=100%, иначе false=100%).
-- Тексты `truefalse` в XML — строго `true`/`false` (trim/lower), иначе Moodle угадывает по порядку; `validate_quiz_xml` (Python) — warning, не ошибка (#21).
+- `qtype_truefalse`: варианты не в `question_definition->answers`; только `trueanswerid`/`falseanswerid`/`rightanswer`. Строки — `$DB->get_records_list('question_answers','id',[$trueanswerid,$falseanswerid])`; fraction по `rightanswer` (1→true=100%, иначе false=100%). Тексты `truefalse` в XML — строго `true`/`false` (trim/lower), иначе Moodle угадывает по порядку; `validate_quiz_xml` (Python) — warning, не ошибка (#21).
 - `strip_tags()` склеивает слова (`Термин<br>определение`→`Терминопределение`): теги→пробел, `html_entity_decode(ENT_QUOTES|ENT_HTML5)`, NBSP/ZWSP→пробел, `preg_replace('/\s+/u',' ',…)`.
 - 4.0+: поля `question.category` нет — категория `question_bank_entries.questioncategoryid`, связь `question_versions.questionbankentryid`. После `set_field('question','name',…)` в PHPUnit — `\question_bank::notify_question_edited($qid)`.
 
 ## Дедупликация импорта (`local_mcp_import_xml`)
 - `load_existing_question_names()` → map `normalisedname=>questionid` (`ORDER BY q.id DESC` — новейший). `$reuseids` (ID пропущенных дублей) **мержится в `questionids`** в полном и частичном сценарии (иначе quiz с 0 слотами, sumgrades=0).
+- Прямой SQL (`question_bank_entries`/`question_versions`/`question`) здесь **намеренный** (исключение из §1.1): штатный `question_bank::get_finder()->get_questions_from_categories()` (`question/engine/bank.php:632`) возвращает только `questionid => questionid` (без имён) и лишь статус `QUESTION_STATUS_READY`; API с map «нормализованное имя → questionid» включая HIDDEN в ядре 5.1 нет. Сырой SQL остаётся (READY+HIDDEN, `ORDER BY q.id DESC`).
 
 ## Локале-зависимый `gradepass` (PHP)
 - `get_moduleinfo_data()` кладёт `gradepass` через `format_float()` — на ru-локали `"0,00"`; `edit_module_post_actions()` сравнивает `"0,00" != 0` (PHP8) и пишет строку в `grade_items.gradepass` → PostgreSQL `invalid input syntax for type numeric: "0,00"`.
-- Фикс: перед `update_moduleinfo()` снять `gradepass` и `gradepass_<itemname>` (суффикс ПОСЛЕ имени, `grade/classes/component_gradeitems.php:component_gradeitems::get_field_name_for_itemnumber`).
+- Фикс: перед `update_moduleinfo()` снять `gradepass` и `gradepass_<itemname>` (суффикс ПОСЛЕ имени, `grade/classes/component_gradeitems.php:component_gradeitems::get_field_name_for_itemnumber`). Общий хелпер `\local_mcp\content_helper::strip_localised_grade_fields($data)` — зовут `create_quiz` (делегирует) и `module_processor::update_module()` (все типы, вкл. assign).
 
 ## REST-сериализация `PARAM_BOOL` (Python-клиент)
-- `lib/external/classes/external_api.php:external_api::validate_parameters()` для PARAM_BOOL принимает только `bool/0/1/'0'/'1'`; `lib/classes/param.php:param::validate_param()` в BOOL-ветке кидает `invalid_parameter_exception` при `$param != $cleaned`; `httpx` кодирует Python-`bool` как `'true'/'false'`.
-- Решение: `moodle_client.py` `normalize_ws_bool()` (bool→1/0) в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `delete_empty_sections`).
+- `lib/external/classes/external_api.php:external_api::validate_parameters()` для PARAM_BOOL принимает только `bool/0/1/'0'/'1'`; `lib/classes/param.php:param::validate_param()` в BOOL-ветке кидает `invalid_parameter_exception` при `$param != $cleaned`; `httpx` кодирует Python-`bool` как `'true'/'false'`. Решение: `moodle_client.py` `normalize_ws_bool()` (bool→1/0) в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `delete_empty_sections`).
 - Ответ-WS при `moodle_exception` содержит `exception` (имя PHP-класса, напр. `core\exception\moodle_exception`), `errorcode` и `message` (человекочитаемый текст lang-строки). Клиент обязан предпочитать `message`; `exception` — только fallback при отсутствии `message` (#44).
 
 ## Коллация имён категорий (`course_categories`/`question_categories`)
-- MySQL 8.4 (`utf8mb4_unicode_ci`) — регистронезависимо, PostgreSQL 17 — регистрозависимо; PHP `===` всегда регистрозависим. Сравнение — коллационно: `collation_key()` с обеих сторон.
-- MySQL 8.4.13 (`mdl_course_categories.name`=utf8mb4_unicode_ci): эквивалентны регистр, хвостовые пробелы (PAD SPACE), `U+00A0`≡пробел. Значимы пунктуация: `'C'!='C++'`, `'e2e-staging'!='e2e_staging'`, `'a-b'!='a‐b'`(U+2010). Не вырезать `\p{P}`.
+- MySQL 8.4 (`utf8mb4_unicode_ci`) — регистронезависимо, PostgreSQL 17 — регистрозависимо; PHP `===` всегда регистрозависим. Сравнение — коллационно: `collation_key()` с обеих сторон. MySQL 8.4.13 (`mdl_course_categories.name`=utf8mb4_unicode_ci): эквивалентны регистр, хвостовые пробелы (PAD SPACE), `U+00A0`≡пробел. Значимы пунктуация: `'C'!='C++'`, `'e2e-staging'!='e2e_staging'`, `'a-b'!='a‐b'`(U+2010). Не вырезать `\p{P}`.
 - `collation_key()` (#41): NBSP/ZWSP/BOM→пробел, `preg_replace('/\s+/u',' ')` (двойные/крайние пробелы схлопываются — MySQL PAD SPACE их НЕ игнорирует), затем `core_text::strtolower(trim())`. `'Python 3'!='Python3'` по-прежнему верно (пробел между словами значим).
 - `find_or_create_category::canonical_name()`: та же нормализация пробелов, но без lowercase — каноническое имя сохраняется в БД (`core_course_category::create()`); единый ключ — `\local_mcp\content_helper::collation_key(string $name): string` (`category_name_key()` — обёртка).
 - `import_xml::find_existing_category_id()`: кандидаты по числовым `contextid`+`parent` (`$DB->get_records`), имя сегмента и top сравнивать `collation_key()` (паритет PAD SPACE) (#W3).
 - Ядровый `qformat_default::create_category_path()` (question/format.php) ищет `get_record('question_categories',['name'=>...])` — на PostgreSQL регистрозависимо; дедупликация плагина — первая линия (полный дубл не запускает qformat).
 
 ## Модуль `url` (`mod_url`)
-- Таблица `url` (mod/url/db/install.xml): `externalurl, display, displayoptions, parameters` — колонки `printintro` НЕТ (хранится в сериализованном `displayoptions`, `a:1:{s:10:"printintro";i:0;}` при display 0/1/2).
-- `url_add_instance()`/`url_update_instance()` (mod/url/lib.php): читают externalurl, display, popupwidth/height (POPUP), printintro (AUTO/EMBED/FRAME); нормализация `url_fix_submitted_url()` (mod/url/locallib.php: trim+html_entity_decode+префикс `http://`). `url_update_instance()`: `$data->id=$data->instance` + `update_record('url',$data)`.
-- PHPUnit: phpcs запрещает `unserialize()`; `find_structured_module(array $result, int $cmid)` ищет по cmid.
-- Пустой `externalurl` нормализуется в `'http://'` (`url_fix_submitted_url()`, mod/url/locallib.php) — при чтении контента `http://`/`https://` считать пустым (#42); `get_course_materials` для `mod_url` возвращает только `externalurl` без `intro` («URL only»).
+- Таблица `url` (mod/url/db/install.xml): `externalurl, display, displayoptions, parameters` — колонки `printintro` НЕТ (хранится в сериализованном `displayoptions`, `a:1:{s:10:"printintro";i:0;}` при display 0/1/2). `url_add_instance()`/`url_update_instance()` (mod/url/lib.php): читают externalurl, display, popupwidth/height (POPUP), printintro (AUTO/EMBED/FRAME); нормализация `url_fix_submitted_url()` (mod/url/locallib.php: trim+html_entity_decode+префикс `http://`). `url_update_instance()`: `$data->id=$data->instance` + `update_record('url',$data)`.
+- PHPUnit: phpcs запрещает `unserialize()`; `find_structured_module(array $result, int $cmid)` — по cmid. Пустой `externalurl` нормализуется в `'http://'` (`url_fix_submitted_url()`, mod/url/locallib.php) — при чтении контента `http://`/`https://` считать пустым (#42); `get_course_materials` для `mod_url` возвращает только `externalurl` без `intro` («URL only»).
 
 ## Рефакторинг `populate_course` / оптимизация `find_or_create_category` (v0.7.0)
-- `populate_course`: методы вынесены в `local_mcp\external\populate\{module_processor,quiz_helper,book_helper}` (`SUPPORTED_MODS` — в `module_processor`), в `populate_course` — тонкие обёртки; тесты разбиты на `tests/{quiz_test,populate_course_test,content_test,course_query_test,category_test}.php` (хелперы продублированы).
-- `find_or_create_category`: `get_records_select('course_categories', 'name = ?' [AND 'parent = ?'], [...], 'sortorder ASC')` → PHP-сверка `trim(name)`/`collation_key()`; fallback `find_category_row_by_key()` (`get_records` по `['parent'=>$id]` или вся таблица). `name` — varchar(255), `=` кросс-БД; **RAG-пробел:** `sql_compare_text` в индексе отсутствует (dml не в `TARGET_PATHS`). `get_module_content` resource warning-коды: `unsupportedfile`, `filetoolarge`, `filemissing`; course-level failure → `contenterroraccessdenied`/`contenterrorcourseinvalid`.
+- `populate_course`: методы вынесены в `local_mcp\external\populate\{module_processor,quiz_helper,book_helper,assign_helper}` (`SUPPORTED_MODS` — в `module_processor`), в `populate_course` — тонкие обёртки; тесты разбиты на `tests/{quiz_test,populate_course_test,content_test,course_query_test,category_test}.php` (хелперы продублированы). `find_or_create_category`: `get_records_select('course_categories', 'name = ?' [AND 'parent = ?'], [...], 'sortorder ASC')` → PHP-сверка `trim(name)`/`collation_key()`; fallback `find_category_row_by_key()` (`get_records` по `['parent'=>$id]` или вся таблица). `name` — varchar(255), `=` кросс-БД; **RAG-пробел:** `sql_compare_text` в индексе отсутствует (dml не в `TARGET_PATHS`). `get_module_content` resource warning-коды: `unsupportedfile`, `filetoolarge`, `filemissing`; course-level failure → `contenterroraccessdenied`/`contenterrorcourseinvalid`.
+
+## Модуль `assign` (`mod_assign`)
+- `assign_add_instance()`/`assign_update_instance()` (`mod/assign/lib.php`) → `assign::add_instance()/update_instance()` (`mod/assign/locallib.php`); `update_instance()` сам зовёт `assign_grade_item_update()` через `update_gradebook()` — вручную не звать.
+- `assign::add_instance()` читает поля формы напрямую → `assign_helper::apply_module_fields()` задаёт дефолты (`sendnotifications`/`sendlatenotifications`/`sendstudentnotifications`, `cutoffdate`, `gradingduedate`, `teamsubmission*`, `blindmarking`, `hidegrader`, `attemptreopenmethod`, `maxattempts`, `marking*`, `activityformat`, `timelimit`, `submissionattachments`).
+- Колонка `assign.grade` — `bigint` (целая): дробный `grade` (75.5) даёт `invalid input syntax for type bigint` → `round()`; флаги сдачи — `assignsubmission_<type>_enabled` (через `save_plugin_settings()`), `assign_plugin_config.value` — TEXT → сравнение через `$DB->sql_compare_text('value')`.

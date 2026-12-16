@@ -65,16 +65,36 @@ class BuildCourseResult(TypedDict):
 _QUIZ_CATEGORY_PREFIX = "Quiz "
 
 
-def _read_resource_file(file_path: str) -> tuple[str, bytes] | ToolFailure:
-    """Читает локальный файл ресурса с проверкой существования и лимита 15 МБ.
+def _read_resource_file(file_path: str, resource_root: str = "") -> tuple[str, bytes] | ToolFailure:
+    """Читает локальный файл ресурса внутри RESOURCE_ROOT (лимит 15 МБ).
 
-    Проверки выполняются до любых сетевых вызовов: несуществующий или слишком
-    крупный файл не должен создавать/обновлять курс в Moodle.
+    Доступ к файловой системе ограничен каталогом RESOURCE_ROOT: путь
+    резолвится (включая симлинки) и обязан остаться внутри корня. Пустой
+    RESOURCE_ROOT полностью отключает чтение локальных файлов — тогда файл
+    передаётся через ``filename`` + ``file_content_base64``.
+
+    Проверки выполняются до любых сетевых вызовов: несуществующий, запрещённый
+    или слишком крупный файл не должен создавать/обновлять курс в Moodle.
 
     @param file_path путь к локальному файлу на машине, где запущен MCP-сервер;
+    @param resource_root корневой каталог RESOURCE_ROOT (пусто — чтение запрещено);
     @return ``(имя файла, содержимое)`` либо ToolFailure с текстом ошибки.
     """
-    path = Path(file_path)
+    root_raw = resource_root.strip()
+    if not root_raw:
+        return _failure(
+            "Локальное чтение файлов отключено: задайте RESOURCE_ROOT в окружении/.env "
+            "или передайте файл через filename + file_content_base64",
+            errorcode="resourcerootrequired",
+        )
+    root = Path(root_raw).expanduser().resolve()
+    resolved = Path(file_path).expanduser().resolve(strict=False)
+    if not resolved.is_relative_to(root):
+        return _failure(
+            f"file_path вне разрешённого каталога RESOURCE_ROOT ({root}): {file_path}",
+            errorcode="resourcerootdenied",
+        )
+    path = resolved
     if not path.is_file():
         return _failure(f"Файл ресурса не найден: {file_path}")
     try:
@@ -131,6 +151,7 @@ def _decode_resource_content(
         return _failure(
             "filename должен быть «голым» именем файла", errorcode="invalidfilename"
         )
+    content_base64 = "".join(content_base64.split())
     try:
         decoded = base64.b64decode(content_base64, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -151,12 +172,14 @@ def _prepare_resource_source(
     file_path: str,
     filename: str,
     file_content_base64: str,
+    resource_root: str = "",
 ) -> tuple[str, bytes] | ToolFailure:
     """Определяет ровно один источник ресурса: file_path XOR (filename + base64).
 
     @param file_path путь к локальному файлу на машине MCP-сервера (опционально);
     @param filename имя файла для удалённой передачи (опционально);
     @param file_content_base64 содержимое файла в base64 (опционально);
+    @param resource_root корневой каталог RESOURCE_ROOT для локального file_path;
     @return ``(имя файла, содержимое)`` либо ToolFailure invalidparameters,
         если заданы оба источника или не задан ни один.
     """
@@ -173,7 +196,7 @@ def _prepare_resource_source(
             errorcode="invalidparameters",
         )
     if has_path:
-        return _read_resource_file(file_path)
+        return _read_resource_file(file_path, resource_root)
     return _decode_resource_content(filename, file_content_base64)
 
 
@@ -263,7 +286,9 @@ def _upload_course_resource_impl(
         return _failure("display должен быть в диапазоне 0..6")
 
     # Проверки источника (локальный файл или удалённый base64) — до любого обращения к Moodle.
-    prepared = _prepare_resource_source(file_path, filename, file_content_base64)
+    prepared = _prepare_resource_source(
+        file_path, filename, file_content_base64, settings.resource_root
+    )
     if isinstance(prepared, dict):
         return prepared
     resource_name, content = prepared
@@ -370,6 +395,17 @@ def _build_or_update_course_impl(
                 "item": schema_module.name,
             })
 
+    # Пред-полёт ресурсов: читаем все локальные файлы ДО любых сетевых вызовов и
+    # upload_draft_file — при первой ошибке возвращаемся, не трогая Moodle.
+    prepared_resources: list[tuple[str, bytes]] = []
+    for schema_module in _iter_modules(schema):
+        if not isinstance(schema_module, ResourceModule):
+            continue
+        prepared = _read_resource_file(schema_module.file_path, settings.resource_root)
+        if isinstance(prepared, dict):
+            return prepared
+        prepared_resources.append(prepared)
+
     try:
         settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
     except MoodleApiError as exc:
@@ -424,7 +460,8 @@ def _build_or_update_course_impl(
                     if not schema_module.xmlcontent.strip():
                         continue  # пустой quiz отмечен warning'ом до сетевых вызовов
                     quiz_index += 1
-                    categoryname = f"{fullname.strip()[:80]}/{_QUIZ_CATEGORY_PREFIX}{quiz_index}"
+                    safe_fullname = fullname.strip().replace("/", "-")[:80]
+                    categoryname = f"{safe_fullname}/{_QUIZ_CATEGORY_PREFIX}{quiz_index}"
                     import_result: ImportResult = client.import_quiz_xml(
                         courseid, schema_module.xmlcontent, categoryname=categoryname
                     )
@@ -437,7 +474,8 @@ def _build_or_update_course_impl(
 
             # Resource-модули: файл грузим в draft-зону пользователя до populate_course,
             # полученный draftitemid подставляется позиционно (порядок payload = порядок схемы).
-            # Ошибки файла (нет файла, > 15 МБ) возвращаются до create/update модулей.
+            # Файлы уже прочитаны в пред-полёте до сетевых вызовов (prepared_resources).
+            resource_index = 0
             for section_index, schema_section in enumerate(schema.sections):
                 payload_modules = cast(
                     list[dict[str, object]],
@@ -446,10 +484,8 @@ def _build_or_update_course_impl(
                 for module_index, schema_module in enumerate(schema_section.modules):
                     if not isinstance(schema_module, ResourceModule):
                         continue
-                    prepared = _read_resource_file(schema_module.file_path)
-                    if isinstance(prepared, dict):
-                        return prepared
-                    filename, content = prepared
+                    filename, content = prepared_resources[resource_index]
+                    resource_index += 1
                     uploaded: UploadDraftFileResult = client.upload_draft_file(
                         filename, content
                     )

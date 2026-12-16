@@ -4,6 +4,44 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-16 → Релиз v0.8.0 (версии, MySQL 8.4 staging, документация)
+
+- **Версии:** PHP-плагин `local_mcp` — `version.php = 2026121602`, `release = '0.8.0'`; Python MCP-сервер — `0.8.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+- **Документация:** `CHANGELOG.md` — секция `[0.8.0] - 2026-12-16` (закрывает #11, #38, #29); README/ARCHITECTURE/DEPLOYMENT и `docker-compose.mcp.yml` обновлены на v0.8.0; `moodle-api-notes.md` — 120 строк.
+- **Гейты:** dev (PostgreSQL 17) PHPUnit `local_mcp_testsuite` → `OK (114 tests, 789 assertions)`; staging (MySQL 8.4.13) → `OK (114 tests, 789 assertions)`; Python — `ruff` All checks passed, `pytest` 166 passed.
+- **Упаковка:** `git archive` плагина (32 элемента, префикс `mcp/`) — без мусорных/нетрекинговых файлов.
+
+## 2026-12-16 → v0.8.0 Этап 3 — поддержка модуля заданий mod_assign (#29)
+
+- **Шаги 1–2 (Python):** `AssignModule` в `course_schema.py` (`type="assign"`, `name`, `intro`, `idnumber`, `duedate`, `allowsubmissionsfromdate`, `grade` > 0, `submissiontypes`, `visible`) + ветка `section_to_payload()`; `moodle_client.populate_course()` шлёт `duedate`/`allowsubmissionsfromdate`/`grade`/`submissiontypes`.
+- **Шаг 3 (PHP, [CLOUD]):** новый `populate/assign_helper.php` (`apply_module_fields()`: сроки, `grade` через `round()` в int — колонка `assign.grade` bigint, дефолты формы assign, флаги `assignsubmission_<type>_enabled`); `module_processor::SUPPORTED_MODS` += `assign`, `build_module_info()` `case 'assign'`, вызовы в `create_module()`/`update_module()`; `populate_course::execute_parameters()` += 4 поля и `|assign` в описании `modname`.
+- **Шаг 4 (PHP):** `get_course_structure::evaluate_module_content_support()` `case 'assign'`; `get_module_content` `case 'assign'` + `read_assign()` (макс. балл, сроки, типы сдачи через `assign_plugin_config` с `sql_compare_text('value')`, очищенный `intro`).
+- **Шаг 5 (PHP):** PHPUnit — `test_populate_course_create_assign` (grade 75.5 → 76), `..._update_assign_by_idnumber_keeps_cmid`, `..._update_assign_by_name_keeps_cmid`, `test_get_module_content_assign` (`content_test.php`).
+- **Шаг 6 (Python):** pytest — валидация `AssignModule`, `section_to_payload()` assign, сериализация полей в `populate_course`.
+- **Шаг 7 (Docs):** README/ARCHITECTURE (assign в списках, пример схемы, поля WS, `AssignModule`), CHANGELOG `[0.8.0] — Добавлено`, `moodle-api-notes.md` — раздел «Модуль `assign`» (≤120 строк).
+- **Гейты:** PHPUnit `local_mcp_testsuite` → `OK (113 tests, 785 assertions)`; `ruff` ок; `pytest` → 166 passed; `phpcs --standard=moodle` — 0 ошибок на новых файлах, легаси-предупреждения не на изменённых строках.
+
+## 2026-12-16 → v0.9.0 Этап 1 — безопасность/валидация (#46) и API/права (#47)
+
+- **Шаг 1 (PHP, [CLOUD]):** `$params = validate_parameters()` в `ensure_course`/`find_or_create_category`/`import_xml`/`create_quiz`; `ensure_course::execute()` пробрасывает `\required_capability_exception` до `catch (\moodle_exception)`.
+- **Шаг 2 (PHP):** `populate_course::MAX_SECTION_NUM=200` (warning `populatesectionnotfound`); `resolve_and_prepare_section()` guard при `sectionnum===0`; `delete_leftover_modules()` `catch (\Throwable)` + `debugging`.
+- **Шаг 3 (PHP, [CLOUD]):** убран двойной `format_string` в `get_course_structure`/`get_module_content` (`cm_info::get_formatted_name()` уже экранирует); `create_quiz::update_quiz()` — `validate_context` + отброшен неиспользуемый `$moduleinfo`.
+- **Шаг 4 (PHP):** PHPUnit W2/W3/W4 (имя с `&`, граница `sectionnum`, rethrow capability) в `course_query_test.php`/`content_test.php`/`populate_course_test.php`.
+- **Шаг 5 (Python):** `course_tools.py` — очистка `/` в `categoryname`, пред-полётное чтение ресурсов, очистка `\n`/`\r` перед base64.
+- **Шаг 6 (Python, [CLOUD]):** `sectionnum` bounds (`le=200`), пагинация `_resolve_course_id()` по `has_more`, `max_chars` cap 200000, `QuizValidationResult` + единый `errorcode=quizvalidationfailed`; 7 новых pytest.
+- **Шаг 7 (Docs):** `moodle-api-notes.md` — исключение прямого SQL в `load_existing_question_names()` (≤120 строк).
+- **Гейты:** PHPUnit `local_mcp_testsuite` → `OK (109 tests, 769 assertions)`; `ruff` ок; `pytest` → 163 passed.
+
+
+## 2026-12-16 → Этап 1 v0.8.0 — SQL-фильтрация и пагинация find_courses (#11, #38)
+
+- **Шаг 1 (PHP):** `find_courses::execute()` — SQL-фильтрация (`id <> SITEID`, `categoryid`, `sql_like`+`sql_compare_text(c...,255)` по shortname/fullname, `visible=1` без глобального `moodle/course:viewhiddencourses`), `offset`/`limit` (clamp 1..200, default 50), `total`/`has_more` в `execute_returns()`/`failure()`; описание WS в `db/services.php:72`.
+- **Шаг 2 (PHP):** PHPUnit `course_query_test.php` — обновлены позиционные вызовы; новые тесты: `test_find_courses_pagination_offset_and_total()`, `test_find_courses_total_excludes_hidden_for_student()`, `test_find_courses_like_escapes_wildcards()`; clamp max 100→200.
+- **Шаг 3 (PHP, верификация):** `EXPLAIN ANALYZE` на PostgreSQL 17 (индекс `mdl_course_cat_ix` для категории; seq scan для ведущего `%` LIKE) — зафиксировано в `NOTES.md`.
+- **Шаг 4 (Python):** `moodle_client.FindCoursesResult` (+`total`/`has_more`), `MoodleClient.find_courses(query, category_id, offset, limit)`, `_find_courses_impl()` (валидация limit 1..200, offset>=0), tool `find_courses`; `_shared.py` не менялся.
+- **Шаг 5 (Python):** pytest — обновлены `test_find_courses_success`/`moodle_api_error`/`tool_forwards_args` под новый порядок аргументов.
+- **Шаг 6 (Docs, [CLOUD]):** README/CHANGELOG (v0.8.0)/ARCHITECTURE/moodle-api-notes (раздел «Поиск курсов», RAG-пробел по `lib/dml/moodle_database.php`).
+
 ## 2026-12-16 → Этап 3 релиза v0.7.0 — shortanswer, закрытие #8/#9, модульный рефакторинг
 
 - **Шаг 1 (Python):** `quiz_builder.py` — тип `shortanswer`: `ShortAnswerSpec` (`text`, `fraction`, `feedback`), union-ответы `QuizAnswerSpec | ShortAnswerSpec | str`, поле `usecase` в `QuizQuestionSpec`, `_render_shortanswer_answers()` (`<usecase>0|1</usecase>`, ≥ 1 ответ с `fraction == 100`); pytest на генерацию, usecase/fraction, отсутствие 100-fraction и wildcard/дефисы.

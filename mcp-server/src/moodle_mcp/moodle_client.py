@@ -112,6 +112,9 @@ class Settings(BaseSettings):
     moodle_url: str = ""  # например http://localhost:8080
     moodle_token: str = ""  # перманентный токен сервиса mcp
     moodle_service: str = "mcp"  # shortname сервиса (для справочных сообщений)
+    # Корневой каталог для локальных файлов ресурсов (file_path). Пусто — чтение с диска
+    # отключено: файл можно передать только через filename + file_content_base64.
+    resource_root: str = ""
 
     def validate_config(self) -> None:
         """Проверить обязательные поля и понятным образом сообщить о проблеме."""
@@ -250,6 +253,8 @@ class FindCoursesResult(TypedDict):
 
     success: Literal[True]
     courses: list[CourseSearchEntry]
+    total: int
+    has_more: bool
     warnings: NotRequired[list[object]]
 
 
@@ -482,7 +487,11 @@ class MoodleClient:
         )
 
     def find_courses(
-        self, query: str = "", category_id: int = 0, limit: int = 20
+        self,
+        query: str = "",
+        category_id: int = 0,
+        offset: int = 0,
+        limit: int = 50,
     ) -> FindCoursesResult:
         """Найти курсы по подстроке shortname/fullname.
 
@@ -490,11 +499,12 @@ class MoodleClient:
             query: фильтр по подстроке (без учёта регистра); пустая строка —
                 без фильтра (вернуть все курсы, кроме курса сайта).
             category_id: ID категории для фильтрации; 0 — без фильтра.
+            offset: смещение выдачи (количество пропускаемых записей; >= 0).
             limit: максимум записей в выдаче (на стороне WS ограничивается
-                диапазоном 1..100).
+                диапазоном 1..200).
 
         Returns:
-            Dict от WS: ``{success, courses, warnings}``.
+            Dict от WS: ``{success, courses, total, has_more, warnings}``.
 
         Raises:
             MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
@@ -503,7 +513,12 @@ class MoodleClient:
             MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
                 поиск курсов завершился с ``success=false``.
         """
-        payload = {"query": query, "categoryid": category_id, "limit": limit}
+        payload = {
+            "query": query,
+            "categoryid": category_id,
+            "offset": offset,
+            "limit": limit,
+        }
         return cast(
             FindCoursesResult,
             self._post_ws(
@@ -653,6 +668,17 @@ class MoodleClient:
                 # (populate_course.php), для остальных типов модулей оно игнорируется.
                 if module.get("modname") == "quiz":
                     payload[f"{base_m}[maxgrade]"] = module.get("maxgrade", 10.0)
+                # Поля задания (mod_assign): PHP читает их в ветке modname=assign
+                # (populate_course.php), для остальных типов модулей игнорируются.
+                if module.get("modname") == "assign":
+                    payload[f"{base_m}[duedate]"] = module.get("duedate", 0)
+                    payload[f"{base_m}[allowsubmissionsfromdate]"] = module.get(
+                        "allowsubmissionsfromdate", 0
+                    )
+                    payload[f"{base_m}[grade]"] = module.get("grade", 100.0)
+                    payload[f"{base_m}[submissiontypes]"] = module.get(
+                        "submissiontypes", "onlinetext"
+                    )
                 chapters = cast(list[dict[str, object]], module.get("chapters") or [])
                 for k, chapter in enumerate(chapters):
                     base_c = f"{base_m}[chapters][{k}]"

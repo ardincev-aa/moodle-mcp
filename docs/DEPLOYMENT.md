@@ -1,8 +1,8 @@
 # Руководство по развёртыванию (Production и Staging)
 
-Руководство описывает выкладку **Moodle MCP v0.7.0** в продакшене и на staging: установку плагина `local_mcp`, настройку сервисного пользователя Moodle, запуск Python MCP-сервера в Docker или через `systemd`, критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`, а также регламент обновления релизов и smoke-проверку.
+Руководство описывает выкладку **Moodle MCP v0.8.0** в продакшене и на staging: установку плагина `local_mcp`, настройку сервисного пользователя Moodle, запуск Python MCP-сервера в Docker или через `systemd`, критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`, а также регламент обновления релизов и smoke-проверку.
 
-> **v0.7.0:** поддержка вопросов `shortanswer`, идемпотентная адресация модулей по `course_modules.idnumber` (включая перенос между секциями с сохранением `cmid`), автоматическое скрытие системного `qbank` в `list_course_materials` (`include_system=false`), санитизация `intro` квиза через `nh3`, плюс `mcp-server/Dockerfile` (`ghcr.io/astral-sh/uv:python3.14-trixie-slim`) и автономный `docker-compose.mcp.yml`.
+> **v0.8.0:** SQL-фильтрация в `find_courses` (#11) и пагинация `offset`/`limit` с `total`/`has_more` (#38), поддержка модуля заданий `mod_assign` (#29) в `populate_course`, `get_course_structure` и `get_module_content`.
 
 ## 1. Архитектура развёртывания
 
@@ -108,7 +108,7 @@ server {
 services:
   moodle-mcp:
     build: ./mcp-server
-    image: moodle-mcp:0.7.0
+    image: moodle-mcp:0.8.0
     ports:
       - "127.0.0.1:8000:8000"
     env_file:
@@ -164,12 +164,14 @@ docker compose exec -T -w /var/www/moodle moodle php /path/to/setup_service_user
 - **Ограничьте IP-адреса для токена** в настройках токена веб-сервиса (`Allowed IP addresses`): перечислите только адреса/подсети сервера MCP (например, `203.0.113.10` или `10.0.0.0/24`).
 - В продакшене **обязателен HTTPS** для Moodle (`$CFG->wwwroot = 'https://...'`) и для доступа к MCP-серверу (TLS на reverse-proxy). REST-токен передаётся в каждом запросе — по открытому HTTP его нельзя.
 - Храните `MOODLE_TOKEN` только в `.env`/секретах (файл исключён через `.gitignore`), регулярно ротируйте токен.
+- **`MCP_AUTH_TOKEN` обязателен для `streamable-http` вне loopback:** при `MCP_HOST`, отличном от `127.0.0.1`/`localhost`/`::1`, сервер без токена не стартует. MCP-клиент передаёт заголовок `Authorization: Bearer <MCP_AUTH_TOKEN>`.
+- **`RESOURCE_ROOT`** ограничивает локальное чтение файлов (`file_path` в `build_or_update_course`/`upload_course_resource`): путь резолвится и обязан лежать внутри каталога, иначе возвращается `resourcerootdenied`. Пустой `RESOURCE_ROOT` отключает чтение с диска (файл передаётся через `filename` + `file_content_base64`).
 
 ## 4. Развёртывание `mcp-server`
 
 ### 4.1 Docker (рекомендуется — без клонирования репозитория)
 
-Готовый образ публикуется в GitHub Container Registry: `ghcr.io/ardincev-aa/moodle-mcp:v0.7.0` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, запуск от непривилегированного пользователя `appuser`, транспорт `streamable-http` на порту `8000`). Для развёртывания в продакшене **не нужно** клонировать репозиторий или собирать образ на сервере.
+Готовый образ публикуется в GitHub Container Registry: `ghcr.io/ardincev-aa/moodle-mcp:v0.8.0` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, запуск от непривилегированного пользователя `appuser`, транспорт `streamable-http` на порту `8000`). Для развёртывания в продакшене **не нужно** клонировать репозиторий или собирать образ на сервере.
 
 1. Создайте рабочий каталог `/opt/moodle-mcp` и файл `.env` (по шаблону `mcp-server/.env.example`):
 
@@ -194,7 +196,7 @@ cat << 'EOF' > docker-compose.yml
 name: moodle-mcp-prod
 services:
   moodle-mcp:
-    image: ghcr.io/ardincev-aa/moodle-mcp:v0.7.0
+    image: ghcr.io/ardincev-aa/moodle-mcp:v0.8.0
     container_name: moodle-mcp
     ports:
       - "127.0.0.1:8000:8000"
@@ -212,7 +214,7 @@ docker compose logs -f --tail=100
 
 ```bash
 docker run -d --name moodle-mcp --restart unless-stopped \
-  --env-file ./.env -p 127.0.0.1:8000:8000 ghcr.io/ardincev-aa/moodle-mcp:v0.7.0
+  --env-file ./.env -p 127.0.0.1:8000:8000 ghcr.io/ardincev-aa/moodle-mcp:v0.8.0
 ```
 
 #### Переменные окружения (эталон — `mcp-server/.env.example`)
@@ -227,6 +229,8 @@ docker run -d --name moodle-mcp --restart unless-stopped \
 | `MCP_PORT` | нет | `8000` | Порт для `streamable-http` |
 | `MCP_PATH` | нет | `/mcp` | Путь HTTP-endpoint |
 | `MCP_MAX_REQUEST_BODY_SIZE` | нет | `26214400` (25 МиБ) | Лимит тела запроса, байт (запас под файлы ≤ 15 МБ в base64) |
+| `MCP_AUTH_TOKEN` | да вне loopback | — | Bearer-токен для `streamable-http` (`Authorization: Bearer <token>`) |
+| `RESOURCE_ROOT` | нет | — (чтение файлов отключено) | Корневой каталог для локальных `file_path` ресурсов |
 
 ### 4.2 Альтернатива: `systemd` unit на хосте
 
@@ -277,7 +281,7 @@ sudo systemctl status moodle-mcp
 
 ## 5. Регламент обновления релизов и smoke-проверка
 
-Пошаговый чеклист после выхода нового релиза (пример для `v0.7.0`):
+Пошаговый чеклист после выхода нового релиза (пример для `v0.8.0`):
 
 1. **Обновить плагин Moodle** (если изменился `local_mcp`): загрузите новый `local_mcp_vX.Y.Z.zip` через веб-интерфейс Moodle или распакуйте в `public/local/mcp` и выполните:
    

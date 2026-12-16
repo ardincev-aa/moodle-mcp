@@ -16,6 +16,8 @@
 
 namespace local_mcp\external\populate;
 
+use local_mcp\content_helper;
+
 defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->dirroot . '/course/modlib.php');
@@ -37,7 +39,7 @@ class module_processor {
     /**
      * Module types this web service is able to create.
      */
-    public const SUPPORTED_MODS = ['label', 'page', 'book', 'quiz', 'resource', 'url'];
+    public const SUPPORTED_MODS = ['label', 'page', 'book', 'quiz', 'resource', 'url', 'assign'];
 
     /**
      * Create a single module (activity/resource) inside the given section.
@@ -127,6 +129,11 @@ class module_processor {
                 $moduleinfo->externalurl = (string) ($module['externalurl'] ?? '');
                 $moduleinfo->display = max(0, min(6, (int) ($module['display'] ?? 0)));
                 $moduleinfo->printintro = 0;
+            }
+            if ($modtype === 'assign') {
+                // Map the schema fields onto the moduleinfo object read by assign_add_instance()
+                // and its assignsubmission_* plugin settings.
+                assign_helper::apply_module_fields($moduleinfo, $module);
             }
             // The add_moduleinfo() helper takes the moduleinfo object and the course record.
             $cm = add_moduleinfo($moduleinfo, $course);
@@ -229,6 +236,11 @@ class module_processor {
                 $moduleinfo->printintro = 0;
                 $moduleinfo->popupwidth = 620;
                 $moduleinfo->popupheight = 450;
+                break;
+
+            case 'assign':
+                // Assignment-specific fields (duedate, grade, submission flags) are applied by
+                // assign_helper::apply_module_fields() right before add_moduleinfo().
                 break;
         }
 
@@ -359,8 +371,15 @@ class module_processor {
                 $data->printintro = 0;
                 $data->popupwidth = 620;
                 $data->popupheight = 450;
+            } else if ($modtype === 'assign') {
+                // The assign::update_instance() method invokes assign_grade_item_update() via
+                // update_gradebook(), so no explicit grade item call is needed here.
+                assign_helper::apply_module_fields($data, $module);
             }
 
+            // Drop locale formatted gradepass fields: get_moduleinfo_data() renders them with
+            // format_float(); a comma decimal separator would break the numeric column.
+            content_helper::strip_localised_grade_fields($data);
             [$cm2, $moduleinfo] = update_moduleinfo($cm, $data, $course);
         } catch (\Throwable $e) {
             debugging('MCPPopulateCourse module update failure (' . $modtype . ', cmid ' . (int) $cm->id .

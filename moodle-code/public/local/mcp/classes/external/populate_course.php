@@ -22,9 +22,8 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
-use local_mcp\external\populate\book_helper;
+use local_mcp\content_helper;
 use local_mcp\external\populate\module_processor;
-use local_mcp\external\populate\quiz_helper;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -51,10 +50,13 @@ class populate_course extends external_api {
      */
     protected const SUPPORTED_MODS = module_processor::SUPPORTED_MODS;
 
+    /** Maximum explicitly numbered section a schema may request (guard against runaway section creation). */
+    private const MAX_SECTION_NUM = 200;
+
     /** @return external_function_parameters Function parameters definition. */
     public static function execute_parameters(): external_function_parameters {
         $modulestructure = new external_single_structure([
-            'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource|url'),
+            'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource|url|assign'),
             'name' => new external_value(PARAM_TEXT, 'Activity name', VALUE_DEFAULT, ''),
             'intro' => new external_value(PARAM_RAW, 'Activity description text', VALUE_DEFAULT, ''),
             'content' => new external_value(PARAM_RAW, 'Activity HTML content (label/page body)', VALUE_DEFAULT, ''),
@@ -95,6 +97,20 @@ class populate_course extends external_api {
                 ''
             ),
             'idnumber' => new external_value(PARAM_RAW_TRIMMED, 'Optional course module idnumber', VALUE_DEFAULT, ''),
+            'duedate' => new external_value(PARAM_INT, 'Assignment due date (unix timestamp, assign only)', VALUE_DEFAULT, 0),
+            'allowsubmissionsfromdate' => new external_value(
+                PARAM_INT,
+                'Assignment allow submissions from date (unix timestamp, assign only)',
+                VALUE_DEFAULT,
+                0
+            ),
+            'grade' => new external_value(PARAM_FLOAT, 'Assignment maximum grade (assign only)', VALUE_DEFAULT, 100.0),
+            'submissiontypes' => new external_value(
+                PARAM_TEXT,
+                'Assignment submission types: onlinetext|file|onlinetext,file (assign only)',
+                VALUE_DEFAULT,
+                'onlinetext'
+            ),
         ], 'Activity module definition');
 
         $sectionstructure = new external_single_structure([
@@ -236,6 +252,13 @@ class populate_course extends external_api {
             $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
 
             $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
+            if ($sectionnum > self::MAX_SECTION_NUM) {
+                // Section number beyond the allowed maximum: skip and warn instead of creating
+                // dozens of empty sections through the core API.
+                $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
+                    'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
+                continue;
+            }
             $sectionresult = self::resolve_and_prepare_section(
                 $sectionnum,
                 $name,
@@ -400,7 +423,8 @@ class populate_course extends external_api {
                 $existingintro = (string) $DB->get_field('label', 'intro', ['id' => (int) $existingcm->instance]);
                 $key = 'label|#' . self::label_match_key($existingintro);
             } else {
-                $key = mb_strtolower(trim($existingcm->modname)) . '|' . mb_strtolower(trim((string) $existingcm->name));
+                $key = mb_strtolower(trim((string) $existingcm->modname)) . '|'
+                    . content_helper::collation_key((string) $existingcm->name);
             }
             $existingcmlist[$key][] = $existingcm;
         }
@@ -587,9 +611,9 @@ class populate_course extends external_api {
                 try {
                     course_delete_module($cmidtodelete);
                     $modulesdeleted++;
-                } catch (\moodle_exception $e) {
-                    error_log('MCPPopulateCourse module delete failure (cmid ' . $cmidtodelete . '): ' .
-                        $e->getMessage());
+                } catch (\Throwable $e) {
+                    debugging('MCPPopulateCourse module delete failure (cmid ' . $cmidtodelete . '): ' .
+                        $e->getMessage(), DEBUG_DEVELOPER);
                     // Remember the survivor: the reorder step of the caller must keep it in the sequence.
                     $faileddeletecmids[] = $cmidtodelete;
                     $warnings[] = ['warningcode' => 'populatemoddeletefailed',
@@ -692,7 +716,7 @@ class populate_course extends external_api {
                     }
                     $key = 'label|#' . self::label_match_key($labelcontent);
                 } else {
-                    $key = $modname . '|' . mb_strtolower(trim((string) ($module['name'] ?? '')));
+                    $key = $modname . '|' . content_helper::collation_key((string) ($module['name'] ?? ''));
                 }
                 if (!empty($existingcmlist[$key])) {
                     // Deterministic positional FIFO: the first schema module with a name takes
@@ -843,11 +867,11 @@ class populate_course extends external_api {
      * section simply does not exist.
      */
     protected static function resolve_section(int $sectionnum, string $name, array $allsections): object|false {
-        // 1) Name match (case-insensitive trim): stable across section renumbering.
+        // 1) Name match (collation key): stable across section renumbering and DB collation parity.
         if ($name !== '') {
-            $needle = mb_strtolower(trim($name));
+            $needle = content_helper::collation_key($name);
             foreach ($allsections as $s) {
-                if (mb_strtolower(trim((string) $s->name)) === $needle) {
+                if (content_helper::collation_key((string) $s->name) === $needle) {
                     return clone $s;
                 }
             }
@@ -900,6 +924,13 @@ class populate_course extends external_api {
         $section = self::resolve_section($sectionnum, $name, $allsections);
         $issectionnew = false;
         if ($section === false && $sectionnum >= 0) {
+            if ($sectionnum === 0) {
+                // The general section (0) always exists in a course: it cannot be missing, report
+                // instead of silently creating sections up to number 0.
+                $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
+                    'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
+                return ['section' => null, 'failure' => null];
+            }
             // An explicit section number that does not exist yet (for example a course holding only
             // the general section): create exactly that number through the core course API instead
             // of silently skipping the whole entry.
@@ -907,7 +938,7 @@ class populate_course extends external_api {
                 // Core appends a new section and only then moves it to the requested position, so a
                 // course holding fewer sections than requested would end up with a lower number.
                 // Ensuring every number up to the target exists pins the requested number itself.
-                course_create_sections_if_missing($course, range(1, max(1, (int) $sectionnum)));
+                course_create_sections_if_missing($course, range(1, (int) $sectionnum));
                 $allsections = self::load_sections($courseid);
             } catch (\moodle_exception $e) {
                 error_log('MCPPopulateCourse section creation failure (course ' . $courseid . ', section ' .
@@ -957,7 +988,8 @@ class populate_course extends external_api {
         // Write the section metadata only when it actually differs from the request. The name check
         // is case-insensitive to mirror resolve_section(): a case-only change must not rewrite the section.
         if (
-            $issectionnew || ($name !== '' && mb_strtolower(trim((string) $section->name)) !== mb_strtolower(trim($name)))
+            $issectionnew || ($name !== ''
+                && content_helper::collation_key((string) $section->name) !== content_helper::collation_key($name))
                 || (int) $section->visible !== $visible
         ) {
             $sectiondata = (object) [
@@ -1019,72 +1051,6 @@ class populate_course extends external_api {
     }
 
     /**
-     * Create a quiz activity in the given section.
-     *
-     * Creation is delegated to create_quiz::execute() so the quiz logic (instance, grade item and
-     * question slots) lives in a single place; a delegation failure is reported as a warning so the
-     * remaining modules of the request are still processed.
-     *
-     * @param object $course Course record.
-     * @param object $section Target section record.
-     * @param string $name Quiz name.
-     * @param string $intro Quiz intro (HTML).
-     * @param array $questionids Question ids to place into the quiz.
-     * @param float $maxgrade Maximum grade of the quiz.
-     * @param array &$warnings Warning list, appended on recoverable failures.
-     * @return array|false ['cmid' => int, 'instance' => int] on success, false on failure.
-     */
-    protected static function create_quiz_module(
-        object $course,
-        object $section,
-        string $name,
-        string $intro,
-        array $questionids,
-        float $maxgrade,
-        array &$warnings
-    ): array|false {
-        return quiz_helper::create_quiz_module($course, $section, $name, $intro, $questionids, $maxgrade, $warnings);
-    }
-
-    /**
-     * Build a moduleinfo object suitable for add_moduleinfo() for the supported module types.
-     *
-     * Only label, page and book are handled here; quiz is delegated to create_quiz. The common
-     * fields below are the ones add_moduleinfo() reads unconditionally, the per-type fields are
-     * the ones the *_add_instance() callbacks of the corresponding module require.
-     */
-    protected static function build_module_info(
-        string $modtype,
-        int $courseid,
-        object $section,
-        string $name,
-        string $intro,
-        string $content = '',
-        int $visible = 1
-    ): object {
-        return module_processor::build_module_info($modtype, $courseid, $section, $name, $intro, $content, $visible);
-    }
-
-    /**
-     * Insert chapters into a book and reset the course cache.
-     *
-     * @param int $bookid Book instance id.
-     * @param int $courseid Course id used to reset the course cache after chapter changes.
-     * @param string $title Book title (used in warning messages).
-     * @param array $chapters Chapter definitions.
-     * @param array &$warnings Warning list, appended on recoverable failures.
-     */
-    protected static function add_book_chapters(
-        int $bookid,
-        int $courseid,
-        string $title,
-        array $chapters,
-        array &$warnings
-    ): void {
-        book_helper::add_book_chapters($bookid, $courseid, $title, $chapters, $warnings);
-    }
-
-    /**
      * Update an existing module in place, preserving its cmid and instance id.
      *
      * Module metadata is refreshed through update_moduleinfo(); quiz updates are delegated to
@@ -1108,69 +1074,6 @@ class populate_course extends external_api {
         bool $allowshrink = false
     ): array|false {
         return module_processor::update_module($course, $section, $cm, $module, $warnings, $allowshrink);
-    }
-
-    /**
-     * Update the quiz instance behind an existing quiz course module.
-     *
-     * The whole slot/question rebuild is delegated to create_quiz::update_quiz() so the quiz logic
-     * lives in a single place; the cmid is preserved because only the activity content is rewritten.
-     *
-     * @param object $course Course record.
-     * @param object $cm Existing quiz course module record.
-     * @param string $name Quiz name.
-     * @param string $intro Quiz intro (HTML).
-     * @param array $questionids Question ids to place into the quiz.
-     * @param float $maxgrade Maximum grade of the quiz.
-     * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
-     * @param array &$warnings Warning list, appended on recoverable failures.
-     * @param bool $allowshrink When true, permits replacing a quiz with fewer questions.
-     * @return array|false ['action' => 'updated', 'cmid' => int] on success, false on failure.
-     */
-    protected static function update_quiz_module(
-        object $course,
-        object $cm,
-        string $name,
-        string $intro,
-        array $questionids,
-        float $maxgrade,
-        int $visible,
-        array &$warnings,
-        bool $allowshrink = false
-    ): array|false {
-        return quiz_helper::update_quiz_module(
-            $course,
-            $cm,
-            $name,
-            $intro,
-            $questionids,
-            $maxgrade,
-            $visible,
-            $warnings,
-            $allowshrink
-        );
-    }
-
-    /**
-     * Replace all chapters of a book and reset the course cache.
-     *
-     * The revision bump is handled by book_update_instance() inside update_moduleinfo();
-     * this method only rewrites the chapter rows and invalidates the coursemodinfo cache.
-     *
-     * @param int $bookid Book instance id.
-     * @param int $courseid Course id used to reset the course cache after chapter changes.
-     * @param string $title Book title (used in warning messages).
-     * @param array $chapters Chapter definitions.
-     * @param array &$warnings Warning list, appended on recoverable failures.
-     */
-    protected static function sync_book_chapters(
-        int $bookid,
-        int $courseid,
-        string $title,
-        array $chapters,
-        array &$warnings
-    ): void {
-        book_helper::sync_book_chapters($bookid, $courseid, $title, $chapters, $warnings);
     }
 
     /**

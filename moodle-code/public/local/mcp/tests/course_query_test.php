@@ -16,6 +16,7 @@
 
 namespace local_mcp;
 
+use context_coursecat;
 use core_external\external_api;
 use core_external\tests\externallib_testcase;
 use local_mcp\external\delete_empty_sections;
@@ -155,6 +156,43 @@ final class course_query_test extends externallib_testcase {
         );
         $foundlabel = $this->find_structured_module($res2, (int) $label->cmid);
         $this->assertNotNull($foundlabel, 'Created label module must be listed in the structure.');
+    }
+
+
+    /**
+     * Test get_course_structure returns a module name containing '&' unescaped
+     * (W4/W6: no double format_string encoding of cm_info::get_formatted_name()).
+     */
+    public function test_get_course_structure_module_name_ampersand(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $page = $this->getDataGenerator()->create_module(
+            'page',
+            [
+                'course' => $courseid,
+                'name' => 'A & B',
+                'content' => '<p>Page text</p>',
+                'contentformat' => FORMAT_HTML,
+            ]
+        );
+
+        $res = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid)
+        );
+        $this->assertTrue($res['success']);
+
+        $found = $this->find_structured_module($res, (int) $page->cmid);
+        $this->assertNotNull($found, 'The page module must be listed in the structure.');
+        $this->assertSame(
+            'A & B',
+            $found['name'],
+            'Ampersand must not be double-encoded (&amp;/&amp;amp;).'
+        );
     }
 
 
@@ -435,11 +473,11 @@ final class course_query_test extends externallib_testcase {
 
 
     /**
-     * Test ensure_course refuses to move a course when the caller may update it but lacks
-     * moodle/course:changecategory: the request fails with a controlled warning and the
-     * stored category stays untouched.
+     * Test ensure_course rethrows when the caller may update a course but lacks
+     * moodle/course:changecategory: the capability exception escapes as
+     * \required_capability_exception instead of a courseaccessdenied warning.
      */
-    public function test_ensure_course_category_change_requires_capability(): void {
+    public function test_ensure_course_required_capability_rethrows(): void {
         global $DB;
         $this->resetAfterTest(true);
         $this->setAdminUser();
@@ -485,23 +523,15 @@ final class course_query_test extends externallib_testcase {
         );
 
         // Moving the course is denied because moodle/course:changecategory is prevented.
-        $result = external_api::clean_returnvalue(
-            ensure_course::execute_returns(),
-            ensure_course::execute(
-                (string) $course->shortname,
-                'MCP Locked Renamed',
-                (int) $targetcat['categoryid'],
-                '',
-                1
-            )
-        );
+        // The capability exception must rethrow, not be swallowed as an access-denied warning.
 
-        $this->assertFalse($result['success']);
-        $this->assertSame('courseaccessdenied', $result['warnings'][0]['warningcode']);
-        $this->assertSame(
-            (int) $sourcecat['categoryid'],
-            (int) $DB->get_field('course', 'category', ['id' => $courseid]),
-            'A denied category change must not move the course.'
+        $this->expectException(\required_capability_exception::class);
+        ensure_course::execute(
+            (string) $course->shortname,
+            'MCP Locked Renamed',
+            (int) $targetcat['categoryid'],
+            '',
+            1
         );
     }
 
@@ -647,19 +677,19 @@ final class course_query_test extends externallib_testcase {
         // exist, so a returned count of exactly 1 proves the clamp.
         $result = external_api::clean_returnvalue(
             find_courses::execute_returns(),
-            find_courses::execute('', 0, 0)
+            find_courses::execute('', 0, 0, 0)
         );
         $this->assertTrue($result['success']);
         $this->assertCount(1, $result['courses'], 'A limit of 0 must be clamped to the minimum of 1.');
 
-        // A limit above the maximum is clamped down; every non-site course still fits under 100.
+        // A limit above the maximum is clamped down; every non-site course still fits under 200.
         $result = external_api::clean_returnvalue(
             find_courses::execute_returns(),
-            find_courses::execute('', 0, 999)
+            find_courses::execute('', 0, 0, 999)
         );
         $this->assertTrue($result['success']);
         $this->assertCount(
-            min(100, $expected),
+            min(200, $expected),
             $result['courses'],
             'A limit of 999 must be clamped to the maximum and return every non-site course.'
         );
@@ -776,6 +806,224 @@ final class course_query_test extends externallib_testcase {
             $ids,
             'Hidden courses must be skipped for users without moodle/course:viewhiddencourses.'
         );
+    }
+
+
+    /**
+     * A teacher holding moodle/course:viewhiddencourses on a category context must see
+     * hidden courses of that category (the capability is inherited below the category),
+     * while hidden courses of categories without the capability stay invisible.
+     */
+    public function test_find_courses_category_capability_reveals_hidden_courses(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $category = $generator->create_category(['name' => 'FC Staff Category']);
+        $othercategory = $generator->create_category(['name' => 'FC Other Category']);
+        $hiddenhere = $generator->create_course([
+            'shortname' => 'FCStaffHidden',
+            'fullname' => 'Hidden Course In Staff Category',
+            'category' => (int) $category->id,
+            'visible' => 0,
+        ]);
+        $hiddenelsewhere = $generator->create_course([
+            'shortname' => 'FCOtherHidden',
+            'fullname' => 'Hidden Course In Other Category',
+            'category' => (int) $othercategory->id,
+            'visible' => 0,
+        ]);
+
+        $teacher = $generator->create_user();
+        $roleid = $generator->create_role();
+        $categorycontext = context_coursecat::instance((int) $category->id);
+        assign_capability('moodle/course:viewhiddencourses', CAP_ALLOW, $roleid, $categorycontext->id);
+        role_assign($roleid, $teacher->id, $categorycontext->id);
+        $this->setUser($teacher);
+
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FC')
+        );
+        $this->assertTrue($result['success']);
+        $ids = array_column($result['courses'], 'id');
+        $this->assertContains(
+            (int) $hiddenhere->id,
+            $ids,
+            'A category-level moodle/course:viewhiddencourses grant must reveal its hidden courses.'
+        );
+        $this->assertNotContains(
+            (int) $hiddenelsewhere->id,
+            $ids,
+            'Hidden courses of categories without the capability must stay invisible.'
+        );
+    }
+
+
+    /**
+     * Courses of a hidden category must not leak to a plain user, while an administrator
+     * (who may view hidden categories) still receives them.
+     */
+    public function test_find_courses_hidden_category_is_filtered(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $hiddencategory = $generator->create_category([
+            'name' => 'FC Hidden Category',
+            'visible' => 0,
+        ]);
+        $coursecategory = $generator->create_course([
+            'shortname' => 'FCHiddenCategoryCourse',
+            'fullname' => 'Visible Course In Hidden Category',
+            'category' => (int) $hiddencategory->id,
+        ]);
+
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FCHiddenCategoryCourse')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertContains((int) $coursecategory->id, array_column($result['courses'], 'id'));
+
+        $user = $generator->create_user();
+        $this->setUser($user);
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FCHiddenCategoryCourse')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(0, $result['total']);
+        $this->assertNotContains((int) $coursecategory->id, array_column($result['courses'], 'id'));
+    }
+
+
+    /**
+     * find_courses::execute() must support pagination: offset skips rows, limit caps
+     * the page, total reports the full match count and has_more tells whether more
+     * rows exist beyond the returned page.
+     */
+    public function test_find_courses_pagination_offset_and_total(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $DB;
+
+        $expected = (int) $DB->count_records('course') - 1;
+        for ($i = 1; $i <= 6; $i++) {
+            $this->getDataGenerator()->create_course([
+                'shortname' => 'FCPage' . $i,
+                'fullname' => 'Pagination Test Course ' . $i,
+            ]);
+            $expected++;
+        }
+
+        // Page 2 (offset=1, limit=2): exactly 2 courses on the page, total is all matches, has_more = true.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('', 0, 1, 2)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(2, $result['courses']);
+        $this->assertSame($expected, $result['total']);
+        $this->assertIsInt($result['total']);
+        $this->assertIsBool($result['has_more']);
+        $this->assertTrue($result['has_more']);
+
+        // Offset 1000 beyond matches: empty page, has_more = false.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('', 0, 1000, 5)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(0, $result['courses']);
+        $this->assertSame($expected, $result['total']);
+        $this->assertFalse($result['has_more']);
+    }
+
+
+    /**
+     * find_courses::execute() must account hidden courses in total for administrators
+     * but exclude them for users without moodle/course:viewhiddencourses.
+     */
+    public function test_find_courses_total_excludes_hidden_for_student(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        global $DB;
+        $generator = $this->getDataGenerator();
+
+        $generator->create_course([
+            'shortname' => 'FCTotalVisible',
+            'fullname' => 'Visible Total Course',
+        ]);
+        $hidden = $generator->create_course([
+            'shortname' => 'FCTotalHidden',
+            'fullname' => 'Hidden Total Course',
+            'visible' => 0,
+        ]);
+
+        // Administrator sees all courses, including hidden.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('')
+        );
+        $this->assertTrue($result['success']);
+        $admintotal = (int) $DB->count_records('course') - 1;
+        $this->assertSame($admintotal, $result['total']);
+        $this->assertIsInt($result['total']);
+        $this->assertIsBool($result['has_more']);
+
+        // Regular user does not see hidden course: total is one less.
+        $user = $generator->create_user();
+        $this->setUser($user);
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame($admintotal - 1, $result['total']);
+        $this->assertIsInt($result['total']);
+        $this->assertIsBool($result['has_more']);
+    }
+
+
+    /**
+     * find_courses::execute() must escape LIKE wildcards in the search pattern so
+     * literal '%' and '_' are matched as characters, not as SQL wildcards.
+     */
+    public function test_find_courses_like_escapes_wildcards(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+
+        $generator->create_course([
+            'shortname' => 'FC%Literal',
+            'fullname' => 'Percent FC_Literal',
+        ]);
+
+        // Literal % in pattern: finds course by shortname.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FC%L')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(1, $result['courses']);
+        $this->assertSame('FC%Literal', $result['courses'][0]['shortname']);
+
+        // Literal _ in pattern: finds course by fullname.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FC_L')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertCount(1, $result['courses']);
+        $this->assertSame('FC%Literal', $result['courses'][0]['shortname']);
+
+        // Lone % must not cause an error.
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('%')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertIsInt($result['total']);
+        $this->assertIsBool($result['has_more']);
     }
 
 

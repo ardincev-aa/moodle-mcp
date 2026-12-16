@@ -311,7 +311,7 @@ class get_course_structure extends external_api {
         return [
             'cmid' => (int) $cm->id,
             'modname' => (string) $cm->modname,
-            'name' => format_string($cm->get_formatted_name(), true, ['context' => $cm->context]),
+            'name' => content_helper::html_to_clean_text($cm->get_formatted_name()),
             'visible' => (int) $cm->visible,
             'uservisible' => (bool) $cm->uservisible,
             'url' => self::get_module_external_url($cm),
@@ -427,6 +427,15 @@ class get_course_structure extends external_api {
                     return [true, 0];
                 }
                 return [true, $slotcount * self::QUIZ_CHARS_PER_SLOT];
+
+            case 'assign':
+                // The assignment stores its description in the intro column; the estimate is
+                // the cleaned intro length, mirroring what get_module_content() returns.
+                $assign = $DB->get_record('assign', ['id' => $cm->instance], 'intro', IGNORE_MISSING);
+                if (!$assign) {
+                    return [false, 0];
+                }
+                return [true, mb_strlen(content_helper::html_to_clean_text((string) $assign->intro))];
 
             default:
                 return [false, 0];

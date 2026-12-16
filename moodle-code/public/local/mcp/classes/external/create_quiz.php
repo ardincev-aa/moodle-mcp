@@ -166,7 +166,7 @@ class create_quiz extends external_api {
     ): array {
         global $DB;
 
-        self::validate_parameters(self::execute_parameters(), [
+        $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => (int) $courseid,
             'name' => is_string($name) ? trim((string) $name) : '',
             'intro' => is_string($intro) ? (string) $intro : '',
@@ -175,7 +175,12 @@ class create_quiz extends external_api {
             'maxgrade' => (float) $maxgrade,
         ]);
 
-        $name = trim($name);
+        $courseid = (int) $params['courseid'];
+        $name = (string) $params['name'];
+        $intro = (string) $params['intro'];
+        $section = (int) $params['section'];
+        $questionids = (array) $params['questionids'];
+        $maxgrade = (float) $params['maxgrade'];
         if ($name === '') {
             return self::failure('createquizfailed', 'name', get_string('createquizerror_emptyname', 'local_mcp'));
         }
@@ -349,6 +354,7 @@ class create_quiz extends external_api {
                 get_string('populateerror_quizupdatefailed', 'local_mcp')
             );
         }
+        self::validate_context($context);
         require_capability('moodle/course:manageactivities', $context);
 
         $name = trim($name);
@@ -397,7 +403,7 @@ class create_quiz extends external_api {
             // dml_write_exception. Drop the field: this operation never changes gradepass.
             self::strip_localised_grade_fields($data);
 
-            [$cm, $moduleinfo] = update_moduleinfo($cm, $data, $course);
+            update_moduleinfo($cm, $data, $course);
         } catch (\Throwable $e) {
             // dml_exception::$debuginfo holds the raw driver error: without it a dml_write_exception
             // is indistinguishable from a capability or validation failure in the logs.
@@ -525,11 +531,7 @@ class create_quiz extends external_api {
      * @return void
      */
     protected static function strip_localised_grade_fields(object $data): void {
-        foreach (array_keys(get_object_vars($data)) as $field) {
-            if (preg_match('/gradepass(?:_|$)/', (string) $field)) {
-                unset($data->$field);
-            }
-        }
+        \local_mcp\content_helper::strip_localised_grade_fields($data);
     }
 
     /**
