@@ -122,15 +122,20 @@ services:
 
 ### 3.1 Установка плагина
 
-1. Скопируйте каталог `moodle-code/public/local/mcp` в `public/local/mcp` вашей инсталляции Moodle (или смонтируйте его в контейнер).
-2. Завершите установку/обновление схемы плагина и очистите кэши:
+* **Способ А (через веб-интерфейс Moodle из релиза — рекомендуется):**
+  1. Скачайте архив `local_mcp_v0.x.x.zip` из раздела **Assets** страницы [GitHub Releases](https://github.com/ardincev-aa/moodle-mcp/releases/) (архив уже содержит корневой каталог `mcp/`).
+  2. Откройте *Site administration -> Plugins -> Install plugins*, загрузите ZIP-архив и завершите обновление базы данных.
 
-```bash
-php admin/cli/upgrade.php --non-interactive
-php admin/cli/purge_caches.php
-```
+* **Способ Б (через CLI из архива или репозитория):**
+  1. Распакуйте содержимое архива в `<moodle-root>/public/local/mcp` (или скопируйте `moodle-code/public/local/mcp`).
+  2. Завершите установку/обновление схемы плагина и очистите кэши:
 
-3. Убедитесь, что каталог `public/local/mcp` доступен веб-серверу только на чтение и что `pdftotext` (`poppler-utils`) установлен на сервере Moodle (нужен для чтения `.pdf`-материалов курса).
+  ```bash
+  php public/admin/cli/upgrade.php --non-interactive
+  php public/admin/cli/purge_caches.php
+  ```
+
+  3. Убедитесь, что каталог public/local/mcp доступен веб-серверу только на чтение и что pdftotext (poppler-utils) установлен на сервере Moodle (нужен      для чтения .pdf-материалов курса)
 
 ### 3.2 Включение веб-сервисов и создание сервисного пользователя
 
@@ -162,38 +167,52 @@ docker compose exec -T -w /var/www/moodle moodle php /path/to/setup_service_user
 
 ## 4. Развёртывание `mcp-server`
 
-### 4.1 Docker (рекомендуется)
+### 4.1 Docker (рекомендуется — без клонирования репозитория)
 
-Образ собирается из `mcp-server/Dockerfile` на базе `ghcr.io/astral-sh/uv:python3.14-trixie-slim`:
+Готовый образ публикуется в GitHub Container Registry: `ghcr.io/ardincev-aa/moodle-mcp:v0.7.0` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, запуск от непривилегированного пользователя `appuser`, транспорт `streamable-http` на порту `8000`). Для развёртывания в продакшене **не нужно** клонировать репозиторий или собирать образ на сервере.
 
-- зависимости ставятся `uv sync --frozen --no-dev` по `pyproject.toml`/`uv.lock` (без dev-группы, без тестов — `.dockerignore` исключает `.venv`, кэши и `tests`);
-- процесс запускается от непривилегированного пользователя `appuser`;
-- дефолтные переменные образа: `MCP_TRANSPORT=streamable-http`, `MCP_HOST=0.0.0.0`, `MCP_PORT=8000`; `EXPOSE 8000`; команда `uv run --no-sync moodle-mcp`.
-
-Сборка и запуск через автономный `docker-compose.mcp.yml`:
+1. Создайте рабочий каталог `/opt/moodle-mcp` и файл `.env` (по шаблону `mcp-server/.env.example`):
 
 ```bash
-# 1. Заполните mcp-server/.env (см. таблицу переменных ниже)
-cp mcp-server/.env.example mcp-server/.env
-$EDITOR mcp-server/.env
+mkdir -p /opt/moodle-mcp && cd /opt/moodle-mcp
 
-# 2. Соберите образ moodle-mcp:0.7.0 и поднимите контейнер
-docker compose -f docker-compose.mcp.yml build
-docker compose -f docker-compose.mcp.yml up -d
-
-# 3. Статус и логи
-docker compose -f docker-compose.mcp.yml ps
-docker compose -f docker-compose.mcp.yml logs -f --tail=100
+cat << 'EOF' > .env
+MOODLE_URL=https://example.com
+MOODLE_TOKEN=ваш_боевой_токен
+MOODLE_SERVICE=mcp
+MCP_TRANSPORT=streamable-http
+MCP_HOST=0.0.0.0
+MCP_PORT=8000
+MCP_PATH=/mcp
+MCP_MAX_REQUEST_BODY_SIZE=26214400
+EOF
 ```
+2. Создайте docker-compose.yml (или возьмите docker-compose.mcp.yml из репозитория) и запустите контейнер:
 
-Содержимое `docker-compose.mcp.yml`: сервис `moodle-mcp`, сборка из `./mcp-server/Dockerfile`, образ `moodle-mcp:0.7.0`, порт `127.0.0.1:8000:8000` (наружу не публикуется), `env_file: ./mcp-server/.env`, `restart: unless-stopped`.
+```bash
+cat << 'EOF' > docker-compose.yml
+name: moodle-mcp-prod
+services:
+  moodle-mcp:
+    image: ghcr.io/ardincev-aa/moodle-mcp:v0.7.0
+    container_name: moodle-mcp
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - ./.env
+    restart: unless-stopped
+EOF
+
+docker compose up -d
+docker compose ps
+docker compose logs -f --tail=100
+```
 
 Без compose:
 
 ```bash
-docker build -t moodle-mcp:0.7.0 ./mcp-server
 docker run -d --name moodle-mcp --restart unless-stopped \
-  --env-file ./mcp-server/.env -p 127.0.0.1:8000:8000 moodle-mcp:0.7.0
+  --env-file ./.env -p 127.0.0.1:8000:8000 ghcr.io/ardincev-aa/moodle-mcp:v0.7.0
 ```
 
 #### Переменные окружения (эталон — `mcp-server/.env.example`)
@@ -254,40 +273,40 @@ sudo systemctl status moodle-mcp
 | Reverse-proxy / TLS | Не требуется | Обязателен (Nginx/Caddy, TLS, IP-фильтрация) |
 | Токен Moodle | Постоянный токен сервиса `mcp` | Постоянный токен, ограниченный по IP, ротация, HTTPS-only |
 | База данных Moodle | MySQL 8.4 | MySQL 8.4 или PostgreSQL 17 |
-| Обновления | `git pull`, перезапуск | `git pull`, `upgrade.php` + `purge_caches.php`, пересборка образа |
+| Обновления | `git pull`, перезапуск | ZIP-архив + `upgrade.php` / `purge_caches.php`, обновление тега `image` + `docker compose up -d` |
 
 ## 5. Регламент обновления релизов и smoke-проверка
 
 Пошаговый чеклист после выхода нового релиза (пример для `v0.7.0`):
 
-1. **Забрать код:**
+1. **Обновить плагин Moodle** (если изменился `local_mcp`): загрузите новый `local_mcp_vX.Y.Z.zip` через веб-интерфейс Moodle или распакуйте в `public/local/mcp` и выполните:
+   
    ```bash
-   git pull --ff-only
-   git status --short
+   php public/admin/cli/upgrade.php --non-interactive
+   php public/admin/cli/purge_caches.php
    ```
-2. **Обновить плагин Moodle** (если изменился `local_mcp`):
+
+2. **Обновить тег образа и перезапустить MCP-сервер** в `/opt/moodle-mcp/docker-compose.yml` (например, заменить `v0.7.0` на `v0.8.0`):
+
    ```bash
-   php admin/cli/upgrade.php --non-interactive
-   php admin/cli/purge_caches.php
+   cd /opt/moodle-mcp
+   docker compose pull
+   docker compose up -d
+   docker compose ps
    ```
-3. **Пересобрать и перезапустить MCP-сервер:**
-   ```bash
-   docker compose -f docker-compose.mcp.yml build --pull
-   docker compose -f docker-compose.mcp.yml up -d
-   docker compose -f docker-compose.mcp.yml ps
-   ```
-   Для `systemd`: `git pull`, `uv sync`, `sudo systemctl restart moodle-mcp`.
-4. **Smoke-проверка готовности HTTP-endpoint.** Голый `GET /mcp` у FastMCP Uvicorn не является валидным MCP-запросом и должен вернуть один из кодов **`400` / `405` / `406`** — это подтверждает, что процесс поднялся и слушает порт:
+
+3. **Smoke-проверка готовности HTTP-endpoint.** Голый `GET /mcp` у FastMCP Uvicorn не является валидным MCP-запросом и должен вернуть один из кодов **`400` / `405` / `406`** — это подтверждает, что процесс поднялся и слушает порт:
+
    ```bash
    curl -sS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8000/mcp
    ```
    Если вернулся `000`/ошибка соединения — контейнер не слушает порт; если `502`/`504` — не работает reverse-proxy.
-5. **Функциональная smoke-проверка через MCP-клиент:** подключитесь к `http://127.0.0.1:8000/mcp` (или к внешнему URL через reverse-proxy) и выполните вызов `list_course_materials` для тестового курса (укажите `courseid`). Ожидается:
+4. **Функциональная smoke-проверка через MCP-клиент:** подключитесь к `http://127.0.0.1:8000/mcp` (или к внешнему URL через reverse-proxy) и выполните вызов `list_course_materials` для тестового курса (укажите `courseid`). Ожидается:
    - успешный JSON-ответ со структурой `sections[] -> modules[]`;
    - отсутствие `303 See Other` / `ConnectError` (иначе проверьте совпадение `MOODLE_URL` и `$CFG->wwwroot`);
    - системный `qbank` скрыт по умолчанию (проверить можно с `include_system=true`);
    - у модулей присутствуют поля `idnumber` и `is_system`.
-6. **Проверка записи (по возможности на тестовом курсе):** `find_courses` -> `list_course_materials` -> `build_or_update_course` с модулем, у которого задан `idnumber` (повторный запуск должен обновить тот же `cmid`, а перенос в другую секцию — сохранить `cmid`).
+5. **Проверка записи (по возможности на тестовом курсе):** `find_courses` -> `list_course_materials` -> `build_or_update_course` с модулем, у которого задан `idnumber` (повторный запуск должен обновить тот же `cmid`, а перенос в другую секцию — сохранить `cmid`).
 
 ### Диагностика типовых проблем
 
