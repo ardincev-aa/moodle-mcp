@@ -19,9 +19,11 @@
 - `visible` (int 0/1) у секции и модуля; `url` (string) у `mod_url` — `get_module_external_url(cm_info)` (`''` не для url, иначе `$DB->get_field('url','externalurl',['id'=>$cm->instance])`).
 
 ## Поиск курсов (`local_mcp_find_courses`)
-- `read`, capability нет: `validate_context(context_system::instance())` (токен) → `$DB->get_records()` + фильтр в PHP (`mb_stripos` по shortname/fullname) — кросс-БД без `LIKE`.
-- Аргументы: `query` (PARAM_TEXT, `''`=все), `categoryid` (PARAM_INT, 0=все), `limit` (PARAM_INT 1..100, default 20). `SITEID` исключён; скрытые — без `moodle/course:viewhiddencourses`; `fullname` через `format_string(...,true)`, `shortname` сырой.
+- `read`, capability нет: `validate_context(context_system::instance())` (токен) → SQL-фильтрация через DML API (`get_records_sql`/`count_records_sql`), кросс-БД без `LIKE` в PHP.
+- Аргументы: `query` (PARAM_TEXT, `''`=все), `categoryid` (PARAM_INT, 0=все), `offset` (PARAM_INT, 0), `limit` (PARAM_INT, 50, clamp 1..200). `SITEID` исключён (`c.id <> :siteid`); фильтр по категории (`c.category = :categoryid` при `categoryid > 0`); поиск по подстроке через `$DB->sql_like($DB->sql_compare_text('c.shortname', 255), :search1, false)` + то же для `c.fullname` с `search1/search2 = '%' . sql_like_escape($search) . '%'`; без `moodle/course:viewhiddencourses` — `c.visible = 1`; `ORDER BY c.fullname ASC, c.id ASC`; `total` = `count_records_sql`, `has_more` = `($offset + count($courses)) < $total`.
+- Формат course-строки без изменений: `id`, `shortname` сырой, `fullname` через `format_string(...,true)`, `categoryid`, `categoryname` через `format_string(...,true)`, `visible` bool.
 - `format_string($text, true, ['context' => $context])` экранирует `&`→`&amp;` и угловые скобки (`<`/`>`); кавычки не трогает (entity-энкодинг только для `<`/`>`).
+- **RAG-пробел:** `lib/dml/moodle_database.php` (`sql_like`, `sql_compare_text`, `sql_like_escape`, `get_records_sql`, `count_records_sql`) не входит в `TARGET_PATHS` — сигнатуры сверяются вручную (см. TASKS.md Шаг 6).
 
 ## Материалы курса (`local_mcp_get_module_content`)
 - Аргументы `courseid` + `cmids[]` (индексный синтаксис REST). На `cmid`: `content`, `format` (text|markdown), `truncated` (PHP отдаёт полный текст; батч-обрезка — только MCP-сервер), помодульные warnings.

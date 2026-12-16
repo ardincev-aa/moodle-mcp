@@ -2,6 +2,21 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.8.0] - Unreleased
+
+Закрывает Issues #11 (SQL-фильтрация вместо полного скана `course`) и #38 (пагинация `offset`/`limit` + `total`/`has_more`).
+
+### Добавлено
+- **SQL-фильтрация в `find_courses` (#11):** поиск курсов по `shortname`/`fullname` выполняется на стороне БД через Moodle DML API (`sql_like` + `sql_compare_text`), без выгрузки всей таблицы `course` в PHP и без `LIKE`. Содержит `c.id <> :siteid`, опциональный фильтр по категории (`c.category = :categoryid`), флаг видимости (`c.visible = 1` при отсутствии `moodle/course:viewhiddencourses`) и `ORDER BY c.fullname ASC, c.id ASC`.
+- **Пагинация `find_courses` (#38):** аргументы `offset` (>= 0) и `limit` (1..200, по умолчанию 50) передаются в `get_records_sql()` как `limitfrom`/`limitnum`; ответ дополнен полями `total` (`COUNT(*)` по тем же условиям) и `has_more` = `($offset + count($courses)) < $total`.
+
+### Исправлено
+- `version.php`: `$plugin->version = 2026121602`, `$plugin->release = '0.8.0'`.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121602`, `$plugin->release = '0.8.0'`.
+- Python MCP-сервер: версия `0.8.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
 ## [0.7.0] - 2026-12-16
 
 Минорный релиз (Этапы 1–3): вопросы типа `shortanswer`, санитизация `intro` в `create_quiz`, идемпотентная адресация модулей по `course_modules.idnumber`, фильтрация системного `qbank` в чтении структуры курса, исправления #6/#7/#8/#9/#10/#35 и модульный рефакторинг наполнения курса и PHPUnit.

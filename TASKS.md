@@ -67,7 +67,7 @@
     docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
     ```
 
-- [ ] **Шаг 3:** Замер EXPLAIN нового SQL на PostgreSQL (dev) + фиксация в NOTES.md
+- [x] **Шаг 3:** Замер EXPLAIN нового SQL на PostgreSQL (dev) + фиксация в NOTES.md
   - **Слой:** PHP (верификация, без правок кода)
   - **Файлы:** нет (результат — в `NOTES.md`)
   - **Точка правки:** —
@@ -84,7 +84,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** сам вывод `EXPLAIN ANALYZE` (зафиксировать в `NOTES.md`; сравнить с планом до правки при необходимости)
 
-- [ ] **Шаг 4:** Python-обёртка: offset + limit 50/200 + total/has_more
+- [x] **Шаг 4:** Python-обёртка: offset + limit 50/200 + total/has_more
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (872 строки), `mcp-server/src/moodle_mcp/server.py` (860 строк)
   - **Точка правки:** `moodle_client.py`: `FindCoursesResult` (248–253), `MoodleClient.find_courses()` (484–514); `server.py`: `_find_courses_impl()` (283–326), `find_courses` tool (557–569)
@@ -103,7 +103,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** Обновить Python-тесты find_courses
+- [x] **Шаг 5:** Обновить Python-тесты find_courses
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (3264 строки; append-mostly)
   - **Точка правки:** `test_find_courses_success` (1760–1786), `test_find_courses_moodle_api_error` (1789–1802), `test_find_courses_tool_forwards_args` (1805–1823); опц. `_StubCourseClient.find_courses` (1835–1839)
@@ -120,7 +120,7 @@
   - **Зависимости:** шаг 4
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 6:** Документация: README + CHANGELOG + ARCHITECTURE + moodle-api-notes
+- [x] **Шаг 6:** Документация: README + CHANGELOG + ARCHITECTURE + moodle-api-notes
   - **Слой:** Docs
   - **Файлы:** `README.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `.clinerules/moodle-api-notes.md`
   - **Точка правки:** `README.md:17` (описание `find_courses`); `CHANGELOG.md` (новая секция v0.8.0); `docs/ARCHITECTURE.md:56` (механизм WS); `.clinerules/moodle-api-notes.md:21-23` (раздел `## Поиск курсов`)
