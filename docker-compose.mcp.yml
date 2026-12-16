@@ -4,10 +4,30 @@ services:
     image: ghcr.io/ardincev-aa/moodle-mcp:v0.8.0
     container_name: moodle-mcp
     ports:
-      - "127.0.0.1:8000:8000"
+      - 127.0.0.1:8000:8000
     env_file:
       - ./.env
     environment:
       # streamable-http на 0.0.0.0 без bearer-токена не стартует (см. resolve_auth_token).
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?MCP_AUTH_TOKEN обязателен для streamable-http}
     restart: unless-stopped
+    networks:
+      - default
+      - moodle-net
+
+  # Docker Desktop / WSL2: localhost внутри контейнера — это сам контейнер.
+  # MOODLE_URL=http://localhost:8081 должен совпадать с $CFG->wwwroot, поэтому
+  # relay делит network namespace с moodle-mcp и проксирует в Moodle staging.
+  moodle-relay:
+    image: nginx:alpine
+    container_name: moodle-mcp-relay
+    network_mode: service:moodle-mcp
+    volumes:
+      - ./relay/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
+
+networks:
+  # Сеть стека Moodle (создана docker-compose.yml проекта moodle-mcp).
+  moodle-net:
+    name: moodle-mcp_default
+    external: true
