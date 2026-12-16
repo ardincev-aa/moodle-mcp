@@ -51,6 +51,9 @@ class populate_course extends external_api {
      */
     protected const SUPPORTED_MODS = module_processor::SUPPORTED_MODS;
 
+    /** Maximum explicitly numbered section a schema may request (guard against runaway section creation). */
+    private const MAX_SECTION_NUM = 200;
+
     /** @return external_function_parameters Function parameters definition. */
     public static function execute_parameters(): external_function_parameters {
         $modulestructure = new external_single_structure([
@@ -236,6 +239,13 @@ class populate_course extends external_api {
             $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
 
             $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
+            if ($sectionnum > self::MAX_SECTION_NUM) {
+                // Section number beyond the allowed maximum: skip and warn instead of creating
+                // dozens of empty sections through the core API.
+                $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
+                    'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
+                continue;
+            }
             $sectionresult = self::resolve_and_prepare_section(
                 $sectionnum,
                 $name,
@@ -587,9 +597,9 @@ class populate_course extends external_api {
                 try {
                     course_delete_module($cmidtodelete);
                     $modulesdeleted++;
-                } catch (\moodle_exception $e) {
-                    error_log('MCPPopulateCourse module delete failure (cmid ' . $cmidtodelete . '): ' .
-                        $e->getMessage());
+                } catch (\Throwable $e) {
+                    debugging('MCPPopulateCourse module delete failure (cmid ' . $cmidtodelete . '): ' .
+                        $e->getMessage(), DEBUG_DEVELOPER);
                     // Remember the survivor: the reorder step of the caller must keep it in the sequence.
                     $faileddeletecmids[] = $cmidtodelete;
                     $warnings[] = ['warningcode' => 'populatemoddeletefailed',
@@ -900,6 +910,13 @@ class populate_course extends external_api {
         $section = self::resolve_section($sectionnum, $name, $allsections);
         $issectionnew = false;
         if ($section === false && $sectionnum >= 0) {
+            if ($sectionnum === 0) {
+                // The general section (0) always exists in a course: it cannot be missing, report
+                // instead of silently creating sections up to number 0.
+                $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
+                    'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
+                return ['section' => null, 'failure' => null];
+            }
             // An explicit section number that does not exist yet (for example a course holding only
             // the general section): create exactly that number through the core course API instead
             // of silently skipping the whole entry.
@@ -907,7 +924,7 @@ class populate_course extends external_api {
                 // Core appends a new section and only then moves it to the requested position, so a
                 // course holding fewer sections than requested would end up with a lower number.
                 // Ensuring every number up to the target exists pins the requested number itself.
-                course_create_sections_if_missing($course, range(1, max(1, (int) $sectionnum)));
+                course_create_sections_if_missing($course, range(1, (int) $sectionnum));
                 $allsections = self::load_sections($courseid);
             } catch (\moodle_exception $e) {
                 error_log('MCPPopulateCourse section creation failure (course ' . $courseid . ', section ' .

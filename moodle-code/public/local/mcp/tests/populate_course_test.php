@@ -2351,4 +2351,67 @@ XML;
             'The moved module must be listed in the target section sequence.'
         );
     }
+
+    /**
+     * A section number above MAX_SECTION_NUM (200) must be skipped with a
+     * 'populatesectionnotfound' warning instead of creating empty sections.
+     */
+    public function test_populate_course_sectionnum_over_max_warns_and_skips(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 201,
+                'modules' => [['modname' => 'page', 'name' => 'High Section Page', 'content' => '<p>Body</p>']],
+            ]])
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(
+            0,
+            (int) $result['modulescreated'],
+            'No module must be created for an out-of-range section number.'
+        );
+        $codes = array_column($result['warnings'], 'warningcode');
+        $this->assertContains(
+            'populatesectionnotfound',
+            (array) $codes,
+            'An out-of-range section number must emit populatesectionnotfound.'
+        );
+    }
+
+    /**
+     * Section number 0 (the general section) resolves and accepts modules without warnings.
+     */
+    public function test_populate_course_sectionnum_zero_resolves_general_section(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [['modname' => 'page', 'name' => 'General Page', 'content' => '<p>Body</p>']],
+            ]])
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(
+            1,
+            (int) $result['modulescreated'],
+            'A module must be created in the general section (number 0).'
+        );
+        $codes = array_column($result['warnings'], 'warningcode');
+        $this->assertNotContains(
+            'populatesectionnotfound',
+            (array) $codes,
+            'Section number 0 must not emit populatesectionnotfound.'
+        );
+    }
 }
