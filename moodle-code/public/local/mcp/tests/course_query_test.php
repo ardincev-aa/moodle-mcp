@@ -160,6 +160,43 @@ final class course_query_test extends externallib_testcase {
 
 
     /**
+     * Test get_course_structure returns a module name containing '&' unescaped
+     * (W4/W6: no double format_string encoding of cm_info::get_formatted_name()).
+     */
+    public function test_get_course_structure_module_name_ampersand(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $page = $this->getDataGenerator()->create_module(
+            'page',
+            [
+                'course' => $courseid,
+                'name' => 'A & B',
+                'content' => '<p>Page text</p>',
+                'contentformat' => FORMAT_HTML,
+            ]
+        );
+
+        $res = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute($courseid)
+        );
+        $this->assertTrue($res['success']);
+
+        $found = $this->find_structured_module($res, (int) $page->cmid);
+        $this->assertNotNull($found, 'The page module must be listed in the structure.');
+        $this->assertSame(
+            'A & B',
+            $found['name'],
+            'Ampersand must not be double-encoded (&amp;/&amp;amp;).'
+        );
+    }
+
+
+    /**
      * Test get_course_structure hides system qbank modules by default and exposes
      * them with is_system=true when include_system is requested.
      */

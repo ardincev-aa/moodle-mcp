@@ -285,6 +285,41 @@ XML;
 
 
     /**
+     * Test get_module_content returns a module name containing '&' unescaped
+     * (W4/W6: no double format_string encoding in format_module_name()).
+     */
+    public function test_get_module_content_module_name_ampersand(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module(
+            'page',
+            [
+                'course' => $course->id,
+                'name' => 'A & B',
+                'content' => '<p>Page text</p>',
+                'contentformat' => FORMAT_HTML,
+            ]
+        );
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $page->cmid])
+        );
+        $this->assertTrue($res['success']);
+
+        $mod = $this->find_content_module($res, (int) $page->cmid);
+        $this->assertNotNull($mod, 'The page module must be listed in the content result.');
+        $this->assertSame(
+            'A & B',
+            $mod['name'],
+            'Ampersand must not be double-encoded (&amp;/&amp;amp;).'
+        );
+    }
+
+
+    /**
      * Test get_module_content reads a .txt resource file verbatim.
      */
     public function test_get_module_content_resource_txt(): void {

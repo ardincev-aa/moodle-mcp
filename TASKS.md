@@ -77,7 +77,7 @@
     docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
     ```
 
-- [ ] **Шаг 4:** PHPUnit-тесты W2/W3/W4 (имя с `&`, граница `sectionnum`, rethrow capability)
+- [x] **Шаг 4:** PHPUnit-тесты W2/W3/W4 (имя с `&`, граница `sectionnum`, rethrow capability)
   - **Слой:** PHP
   - **Файлы:** `tests/course_query_test.php` (1579 строк), `tests/content_test.php` (973 строки), `tests/populate_course_test.php` (2354 строки) — append-mostly, НЕ под `/split-file`
   - **Точка правки:** `course_query_test.php` — новый тест после `test_ensure_course_category_change_requires_capability()` (~строка 515) и после `test_get_course_structure_basic()` (~строка 166); `content_test.php` — после `test_get_module_content_page_book_label()` (~строка 290); `populate_course_test.php` — после `test_populate_course_creates_missing_explicit_section()` (~строка 1170)
