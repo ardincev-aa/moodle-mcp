@@ -16,6 +16,7 @@
 
 namespace local_mcp;
 
+use context_coursecat;
 use core_external\external_api;
 use core_external\tests\externallib_testcase;
 use local_mcp\external\delete_empty_sections;
@@ -776,6 +777,93 @@ final class course_query_test extends externallib_testcase {
             $ids,
             'Hidden courses must be skipped for users without moodle/course:viewhiddencourses.'
         );
+    }
+
+
+    /**
+     * A teacher holding moodle/course:viewhiddencourses on a category context must see
+     * hidden courses of that category (the capability is inherited below the category),
+     * while hidden courses of categories without the capability stay invisible.
+     */
+    public function test_find_courses_category_capability_reveals_hidden_courses(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $category = $generator->create_category(['name' => 'FC Staff Category']);
+        $othercategory = $generator->create_category(['name' => 'FC Other Category']);
+        $hiddenhere = $generator->create_course([
+            'shortname' => 'FCStaffHidden',
+            'fullname' => 'Hidden Course In Staff Category',
+            'category' => (int) $category->id,
+            'visible' => 0,
+        ]);
+        $hiddenelsewhere = $generator->create_course([
+            'shortname' => 'FCOtherHidden',
+            'fullname' => 'Hidden Course In Other Category',
+            'category' => (int) $othercategory->id,
+            'visible' => 0,
+        ]);
+
+        $teacher = $generator->create_user();
+        $roleid = $generator->create_role();
+        $categorycontext = context_coursecat::instance((int) $category->id);
+        assign_capability('moodle/course:viewhiddencourses', CAP_ALLOW, $roleid, $categorycontext->id);
+        role_assign($roleid, $teacher->id, $categorycontext->id);
+        $this->setUser($teacher);
+
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FC')
+        );
+        $this->assertTrue($result['success']);
+        $ids = array_column($result['courses'], 'id');
+        $this->assertContains(
+            (int) $hiddenhere->id,
+            $ids,
+            'A category-level moodle/course:viewhiddencourses grant must reveal its hidden courses.'
+        );
+        $this->assertNotContains(
+            (int) $hiddenelsewhere->id,
+            $ids,
+            'Hidden courses of categories without the capability must stay invisible.'
+        );
+    }
+
+
+    /**
+     * Courses of a hidden category must not leak to a plain user, while an administrator
+     * (who may view hidden categories) still receives them.
+     */
+    public function test_find_courses_hidden_category_is_filtered(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $hiddencategory = $generator->create_category([
+            'name' => 'FC Hidden Category',
+            'visible' => 0,
+        ]);
+        $coursecategory = $generator->create_course([
+            'shortname' => 'FCHiddenCategoryCourse',
+            'fullname' => 'Visible Course In Hidden Category',
+            'category' => (int) $hiddencategory->id,
+        ]);
+
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FCHiddenCategoryCourse')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertContains((int) $coursecategory->id, array_column($result['courses'], 'id'));
+
+        $user = $generator->create_user();
+        $this->setUser($user);
+        $result = external_api::clean_returnvalue(
+            find_courses::execute_returns(),
+            find_courses::execute('FCHiddenCategoryCourse')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(0, $result['total']);
+        $this->assertNotContains((int) $coursecategory->id, array_column($result['courses'], 'id'));
     }
 
 
