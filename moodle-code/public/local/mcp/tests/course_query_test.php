@@ -647,7 +647,7 @@ final class course_query_test extends externallib_testcase {
         // exist, so a returned count of exactly 1 proves the clamp.
         $result = external_api::clean_returnvalue(
             find_courses::execute_returns(),
-            find_courses::execute('', 0, 0)
+            find_courses::execute('', 0, 0, 0)
         );
         $this->assertTrue($result['success']);
         $this->assertCount(1, $result['courses'], 'A limit of 0 must be clamped to the minimum of 1.');
@@ -655,7 +655,7 @@ final class course_query_test extends externallib_testcase {
         // A limit above the maximum is clamped down; every non-site course still fits under 100.
         $result = external_api::clean_returnvalue(
             find_courses::execute_returns(),
-            find_courses::execute('', 0, 999)
+            find_courses::execute('', 0, 0, 999)
         );
         $this->assertTrue($result['success']);
         $this->assertCount(

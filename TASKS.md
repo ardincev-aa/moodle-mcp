@@ -4,7 +4,7 @@
 > Закрывает Issues #11 (SQL-фильтрация вместо полного скана `course`) и #38 (пагинация offset/limit + total/has_more).
 > Порядок: PHP impl → PHP tests → EXPLAIN → Python impl → Python tests → Docs.
 
-- [ ] **Шаг 1:** SQL-фильтрация + offset/limit + total/has_more в `find_courses.php`
+- [x] **Шаг 1:** SQL-фильтрация + offset/limit + total/has_more в `find_courses.php`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/find_courses.php` (233 строки), `moodle-code/public/local/mcp/db/services.php` (1 строка — описание WS)
   - **Точка правки:** `find_courses::execute()` — якорь; строки 122–213; `execute_parameters()` 56–77; `execute_returns()` 84–93; `failure()` 222–232; удалить `use context_course;` (строка 27); `db/services.php:72` — описание

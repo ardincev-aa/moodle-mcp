@@ -69,7 +69,7 @@ $functions = [
         'classname'     => \local_mcp\external\find_courses::class,
         'methodname'    => 'execute',
         'classpath'     => '',
-        'description'   => 'Search courses by shortname/fullname (PHP-side filtering, cross-DB safe).',
+        'description'   => 'Search courses by shortname/fullname (SQL-side filtering, paginated).',
         'type'          => 'read',
         // No capability gate on purpose: execute() filters hidden courses via viewhiddencourses check.
         'ajax'          => false,

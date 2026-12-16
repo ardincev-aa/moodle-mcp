@@ -24,7 +24,6 @@
 
 namespace local_mcp\external;
 
-use context_course;
 use context_system;
 use core_external\external_api;
 use core_external\external_function_parameters;
@@ -39,9 +38,10 @@ defined('MOODLE_INTERNAL') || die();
 /**
  * External function to search courses by shortname or full name.
  *
- * Filtering happens in PHP (case-insensitive substring match) so the query
- * is safe on both PostgreSQL and MySQL, which disagree on case-sensitive
- * text comparisons and LIKE semantics.
+ * Filtering happens on the SQL side (via {@see $DB->sql_like()} /
+ * {@see $DB->sql_compare_text()}) so the query is efficient and consistent
+ * across PostgreSQL and MySQL. Results are paginated with offset/limit and the
+ * total match count is always returned.
  *
  * @package    local_mcp
  * @copyright  2026 onwards
@@ -67,11 +67,17 @@ class find_courses extends external_api {
                 VALUE_DEFAULT,
                 0
             ),
+            'offset' => new external_value(
+                PARAM_INT,
+                'Number of matching records to skip (pagination offset)',
+                VALUE_DEFAULT,
+                0
+            ),
             'limit' => new external_value(
                 PARAM_INT,
-                'Maximum number of course entries returned (clamped to 1..100)',
+                'Maximum number of course entries returned (clamped to 1..200)',
                 VALUE_DEFAULT,
-                20
+                50
             ),
         ]);
     }
@@ -86,8 +92,10 @@ class find_courses extends external_api {
             'success' => new external_value(PARAM_BOOL, 'Whether the search completed successfully'),
             'courses' => new external_multiple_structure(
                 self::course_structure(),
-                'List of matching courses, truncated to the requested limit'
+                'List of matching courses for the requested page'
             ),
+            'total' => new external_value(PARAM_INT, 'Total number of matching courses before pagination'),
+            'has_more' => new external_value(PARAM_BOOL, 'Whether more courses exist beyond the returned page'),
             'warnings' => new external_warnings(),
         ]);
     }
@@ -116,15 +124,17 @@ class find_courses extends external_api {
      *
      * @param string $query Case-insensitive substring to match (empty for no filtering).
      * @param int $categoryid Restrict to this category id (0 for all categories).
-     * @param int $limit Maximum entries to return, clamped to 1..100.
+     * @param int $offset Number of matching records to skip (pagination offset).
+     * @param int $limit Maximum entries to return, clamped to 1..200.
      * @return array The result structure as defined by execute_returns().
      */
-    public static function execute(string $query = '', int $categoryid = 0, int $limit = 20): array {
+    public static function execute(string $query = '', int $categoryid = 0, int $offset = 0, int $limit = 50): array {
         global $DB;
 
         $params = self::validate_parameters(self::execute_parameters(), [
             'query' => $query,
             'categoryid' => $categoryid,
+            'offset' => $offset,
             'limit' => $limit,
         ]);
 
@@ -134,22 +144,43 @@ class find_courses extends external_api {
         self::validate_context(context_system::instance());
 
         $search = trim($params['query']);
-        $limit = max(1, min(100, (int) $params['limit']));
+        $offset = max(0, (int) $params['offset']);
+        $limit = max(1, min(200, (int) $params['limit']));
 
         try {
-            // Read only the columns needed; ordering by fullname keeps the result order
-            // deterministic without any PHP-side sorting.
-            $fields = 'id, shortname, fullname, category, visible';
-            if ($params['categoryid'] > 0) {
-                $records = $DB->get_records(
-                    'course',
-                    ['category' => (int) $params['categoryid']],
-                    'fullname ASC',
-                    $fields
-                );
-            } else {
-                $records = $DB->get_records('course', null, 'fullname ASC', $fields);
+            // All filtering is pushed into SQL so COUNT and the page stay consistent
+            // on both PostgreSQL and MySQL without any PHP-side row inspection.
+            $wheres = ['c.id <> :siteid'];
+            $sqlparams = ['siteid' => (int) SITEID];
+
+            if ((int) $params['categoryid'] > 0) {
+                $wheres[] = 'c.category = :categoryid';
+                $sqlparams['categoryid'] = (int) $params['categoryid'];
             }
+
+            if ($search !== '') {
+                $like = '%' . $DB->sql_like_escape($search) . '%';
+                $wheres[] = '(' . $DB->sql_like($DB->sql_compare_text('c.shortname', 255), ':search1', false)
+                    . ' OR ' . $DB->sql_like($DB->sql_compare_text('c.fullname', 255), ':search2', false) . ')';
+                $sqlparams['search1'] = $like;
+                $sqlparams['search2'] = $like;
+            }
+
+            if (!has_capability('moodle/course:viewhiddencourses', context_system::instance())) {
+                $wheres[] = 'c.visible = 1';
+            }
+
+            $where = implode(' AND ', $wheres);
+
+            $total = (int) $DB->count_records_sql("SELECT COUNT(*) FROM {course} c WHERE $where", $sqlparams);
+
+            $records = $DB->get_records_sql(
+                "SELECT c.id, c.shortname, c.fullname, c.category, c.visible "
+                . "FROM {course} c WHERE $where ORDER BY c.fullname ASC, c.id ASC",
+                $sqlparams,
+                $offset,
+                $limit
+            );
 
             // One lookup for all category names keeps the per-row work free of extra queries.
             $categorynames = $DB->get_records_menu('course_categories', null, '', 'id, name');
@@ -163,31 +194,8 @@ class find_courses extends external_api {
             );
         }
 
-        // The query above already returns the records ordered by full name.
         $courses = [];
         foreach ($records as $row) {
-            // The site course is never reported: it has no meaningful shortname or category.
-            // An explicit int cast of SITEID guards against string/loose comparison quirks.
-            if ((int) $row->id === (int) SITEID) {
-                continue;
-            }
-
-            // Case-insensitive substring filter on the raw (unformatted) values.
-            if ($search !== '') {
-                $matchshort = mb_stripos((string) $row->shortname, $search);
-                $matchfull = mb_stripos((string) $row->fullname, $search);
-                if ($matchshort === false && $matchfull === false) {
-                    continue;
-                }
-            }
-
-            // A hidden course is skipped entirely for users who may not look behind the course
-            // curtain, so its shortname/fullname/category never reach such a caller. Users that
-            // hold moodle/course:viewhiddencourses still get it in full.
-            if (!(bool) $row->visible && !has_capability('moodle/course:viewhiddencourses', context_course::instance((int) $row->id))) {
-                continue;
-            }
-
             $courses[] = [
                 'id' => (int) $row->id,
                 'shortname' => (string) $row->shortname,
@@ -198,16 +206,13 @@ class find_courses extends external_api {
                     : '',
                 'visible' => (bool) $row->visible,
             ];
-
-            if (count($courses) >= $limit) {
-                break;
-            }
         }
 
         return [
             'success' => true,
-            // The loop above already stops at $limit, so no extra truncation is needed.
             'courses' => $courses,
+            'total' => $total,
+            'has_more' => ($offset + count($courses)) < $total,
             'warnings' => [],
         ];
     }
@@ -223,6 +228,8 @@ class find_courses extends external_api {
         return [
             'success' => false,
             'courses' => [],
+            'total' => 0,
+            'has_more' => false,
             'warnings' => [[
                 'warningcode' => $code,
                 'item' => '',
