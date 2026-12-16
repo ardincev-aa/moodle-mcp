@@ -1,6 +1,6 @@
 # Руководство по развёртыванию (Production и Staging)
 
-Руководство описывает выкладку **Moodle MCP Quiz Generator v0.7.0** в продакшене и на staging: установку плагина `local_mcp`, настройку сервисного пользователя Moodle, запуск Python MCP-сервера в Docker или через `systemd`, критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`, а также регламент обновления релизов и smoke-проверку.
+Руководство описывает выкладку **Moodle MCP v0.7.0** в продакшене и на staging: установку плагина `local_mcp`, настройку сервисного пользователя Moodle, запуск Python MCP-сервера в Docker или через `systemd`, критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`, а также регламент обновления релизов и smoke-проверку.
 
 > **v0.7.0:** поддержка вопросов `shortanswer`, идемпотентная адресация модулей по `course_modules.idnumber` (включая перенос между секциями с сохранением `cmid`), автоматическое скрытие системного `qbank` в `list_course_materials` (`include_system=false`), санитизация `intro` квиза через `nh3`, плюс `mcp-server/Dockerfile` (`ghcr.io/astral-sh/uv:python3.14-trixie-slim`) и автономный `docker-compose.mcp.yml`.
 
