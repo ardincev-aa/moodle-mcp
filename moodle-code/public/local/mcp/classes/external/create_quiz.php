@@ -166,7 +166,7 @@ class create_quiz extends external_api {
     ): array {
         global $DB;
 
-        self::validate_parameters(self::execute_parameters(), [
+        $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => (int) $courseid,
             'name' => is_string($name) ? trim((string) $name) : '',
             'intro' => is_string($intro) ? (string) $intro : '',
@@ -175,7 +175,12 @@ class create_quiz extends external_api {
             'maxgrade' => (float) $maxgrade,
         ]);
 
-        $name = trim($name);
+        $courseid = (int) $params['courseid'];
+        $name = (string) $params['name'];
+        $intro = (string) $params['intro'];
+        $section = (int) $params['section'];
+        $questionids = (array) $params['questionids'];
+        $maxgrade = (float) $params['maxgrade'];
         if ($name === '') {
             return self::failure('createquizfailed', 'name', get_string('createquizerror_emptyname', 'local_mcp'));
         }

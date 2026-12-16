@@ -5,7 +5,7 @@
 > Целевой Issue для трекера — #46 (первичный); #47 закрывается этим же планом.
 > Порядок: PHP-контракты → PHP populate → PHP format/update_quiz → PHP-тесты → Python tools → Python schema/resolve/server+тесты → Docs (W1).
 
-- [ ] **Шаг 1:** W3/W12 — `$params = validate_parameters()` + проброс `\required_capability_exception`
+- [x] **Шаг 1:** W3/W12 — `$params = validate_parameters()` + проброс `\required_capability_exception`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/ensure_course.php` (320 строк), `find_or_create_category.php` (320 строк), `import_xml.php` (627 строк), `create_quiz.php` (592 строки)
   - **Точка правки:** `ensure_course::execute()` — строки 119–128 (`validate_parameters` → `$params`), строка 251 (`catch (\moodle_exception)` → вставить `catch (\required_capability_exception $e) { throw $e; }` ПЕРЕД ним); `find_or_create_category::execute()` — строки 88–94; `import_xml::execute()` — строки 89–94; `create_quiz::execute()` — строки 169–178

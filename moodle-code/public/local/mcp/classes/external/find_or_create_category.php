@@ -85,13 +85,13 @@ class find_or_create_category extends external_api {
     public static function execute(string $name, string $parentname = ''): array {
         global $DB;
 
-        self::validate_parameters(self::execute_parameters(), [
+        $params = self::validate_parameters(self::execute_parameters(), [
             'name' => (string) $name,
             'parentname' => (string) $parentname,
         ]);
 
-        $name = self::canonical_name($name);
-        $parentname = self::canonical_name($parentname);
+        $name = self::canonical_name($params['name']);
+        $parentname = self::canonical_name($params['parentname']);
 
         if ($name === '') {
             return self::failure('categoryemptyname', 'name', get_string('categoryerror_emptyname', 'local_mcp'));

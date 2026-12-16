@@ -436,11 +436,11 @@ final class course_query_test extends externallib_testcase {
 
 
     /**
-     * Test ensure_course refuses to move a course when the caller may update it but lacks
-     * moodle/course:changecategory: the request fails with a controlled warning and the
-     * stored category stays untouched.
+     * Test ensure_course rethrows when the caller may update a course but lacks
+     * moodle/course:changecategory: the capability exception escapes as
+     * \required_capability_exception instead of a courseaccessdenied warning.
      */
-    public function test_ensure_course_category_change_requires_capability(): void {
+    public function test_ensure_course_required_capability_rethrows(): void {
         global $DB;
         $this->resetAfterTest(true);
         $this->setAdminUser();
@@ -486,23 +486,15 @@ final class course_query_test extends externallib_testcase {
         );
 
         // Moving the course is denied because moodle/course:changecategory is prevented.
-        $result = external_api::clean_returnvalue(
-            ensure_course::execute_returns(),
-            ensure_course::execute(
-                (string) $course->shortname,
-                'MCP Locked Renamed',
-                (int) $targetcat['categoryid'],
-                '',
-                1
-            )
-        );
+        // The capability exception must rethrow, not be swallowed as an access-denied warning.
 
-        $this->assertFalse($result['success']);
-        $this->assertSame('courseaccessdenied', $result['warnings'][0]['warningcode']);
-        $this->assertSame(
-            (int) $sourcecat['categoryid'],
-            (int) $DB->get_field('course', 'category', ['id' => $courseid]),
-            'A denied category change must not move the course.'
+        $this->expectException(\required_capability_exception::class);
+        ensure_course::execute(
+            (string) $course->shortname,
+            'MCP Locked Renamed',
+            (int) $targetcat['categoryid'],
+            '',
+            1
         );
     }
 

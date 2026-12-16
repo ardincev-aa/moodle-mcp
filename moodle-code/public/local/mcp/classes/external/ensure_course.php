@@ -116,16 +116,19 @@ class ensure_course extends external_api {
     ): array {
         global $DB;
 
-        self::validate_parameters(self::execute_parameters(), [
-            'shortname' => (string) $shortname,
-            'fullname' => (string) $fullname,
+        $params = self::validate_parameters(self::execute_parameters(), [
+            'shortname' => trim((string) $shortname),
+            'fullname' => trim((string) $fullname),
             'categoryid' => (int) $categoryid,
             'summary' => (string) $summary,
             'visible' => (int) $visible,
         ]);
 
-        $shortname = trim($shortname);
-        $fullname = trim($fullname);
+        $shortname = $params['shortname'];
+        $fullname = $params['fullname'];
+        $categoryid = $params['categoryid'];
+        $summary = $params['summary'];
+        $visible = $params['visible'];
 
         if ($shortname === '') {
             return self::failure(
@@ -248,9 +251,13 @@ class ensure_course extends external_api {
             // Database failures may contain SQL and data: log the details, expose a generic message.
             error_log('MCPEnsureCourse DB failure: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
             return self::failure('coursedb', 'course', get_string('courseerror_db', 'local_mcp'));
+        } catch (\required_capability_exception $e) {
+            // Capability failures must not be swallowed as access-denied warnings: rethrow so the
+            // caller (or Moodle's WS layer) sees the genuine capability error.
+            throw $e;
         } catch (\moodle_exception $e) {
-            // Context/capability failures (required_capability_exception extends moodle_exception)
-            // surface as controlled warnings instead of raw exceptions.
+            // Non-capability Moodle failures (context errors, etc.) surface as controlled
+            // warnings instead of raw exceptions; required_capability_exception rethrows above.
             error_log('MCPEnsureCourse Moodle exception: ' . $e->getMessage());
             return self::failure(
                 'courseaccessdenied',
