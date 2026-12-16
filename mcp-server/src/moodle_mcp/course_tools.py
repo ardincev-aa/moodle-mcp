@@ -151,6 +151,7 @@ def _decode_resource_content(
         return _failure(
             "filename должен быть «голым» именем файла", errorcode="invalidfilename"
         )
+    content_base64 = "".join(content_base64.split())
     try:
         decoded = base64.b64decode(content_base64, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -448,7 +449,8 @@ def _build_or_update_course_impl(
                     if not schema_module.xmlcontent.strip():
                         continue  # пустой quiz отмечен warning'ом до сетевых вызовов
                     quiz_index += 1
-                    categoryname = f"{fullname.strip()[:80]}/{_QUIZ_CATEGORY_PREFIX}{quiz_index}"
+                    safe_fullname = fullname.strip().replace("/", "-")[:80]
+                    categoryname = f"{safe_fullname}/{_QUIZ_CATEGORY_PREFIX}{quiz_index}"
                     import_result: ImportResult = client.import_quiz_xml(
                         courseid, schema_module.xmlcontent, categoryname=categoryname
                     )
@@ -462,6 +464,21 @@ def _build_or_update_course_impl(
             # Resource-модули: файл грузим в draft-зону пользователя до populate_course,
             # полученный draftitemid подставляется позиционно (порядок payload = порядок схемы).
             # Ошибки файла (нет файла, > 15 МБ) возвращаются до create/update модулей.
+            # Пред-полёт: читаем все локальные файлы ДО любых upload_draft_file — при
+            # первой ошибке возвращаемся, не создавая/обновляя курс в Moodle.
+            prepared_resources: list[tuple[str, bytes]] = []
+            for _section_index, schema_section in enumerate(schema.sections):
+                for schema_module in schema_section.modules:
+                    if not isinstance(schema_module, ResourceModule):
+                        continue
+                    prepared = _read_resource_file(
+                        schema_module.file_path, settings.resource_root
+                    )
+                    if isinstance(prepared, dict):
+                        return prepared
+                    prepared_resources.append(prepared)
+
+            resource_index = 0
             for section_index, schema_section in enumerate(schema.sections):
                 payload_modules = cast(
                     list[dict[str, object]],
@@ -470,12 +487,8 @@ def _build_or_update_course_impl(
                 for module_index, schema_module in enumerate(schema_section.modules):
                     if not isinstance(schema_module, ResourceModule):
                         continue
-                    prepared = _read_resource_file(
-                        schema_module.file_path, settings.resource_root
-                    )
-                    if isinstance(prepared, dict):
-                        return prepared
-                    filename, content = prepared
+                    filename, content = prepared_resources[resource_index]
+                    resource_index += 1
                     uploaded: UploadDraftFileResult = client.upload_draft_file(
                         filename, content
                     )

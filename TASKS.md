@@ -97,7 +97,7 @@
     docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite
     ```
 
-- [ ] **Шаг 5:** Python W2/W7/W8 — `course_tools.py` (categoryname, пред-полётное чтение, base64)
+- [x] **Шаг 5:** Python W2/W7/W8 — `course_tools.py` (categoryname, пред-полётное чтение, base64)
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_tools.py` (538 строк)
   - **Точка правки:** `_build_or_update_course_impl()` — строка 451 (categoryname); resource-цикл — строки 462–485 (пред-полётное чтение); `_decode_resource_content()` — строка 155 (очистка `\n`/`\r`)
