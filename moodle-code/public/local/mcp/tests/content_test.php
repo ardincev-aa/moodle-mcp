@@ -1035,4 +1035,23 @@ Body text", (string) $mdmod['content']);
         $this->assertStringContainsString('Do the assignment', (string) $mod['content']);
         $this->assertStringContainsString('Макс. балл', (string) $mod['content']);
     }
+
+    /**
+     * content_helper::strip_localised_grade_fields() drops locale formatted gradepass fields.
+     */
+    public function test_content_helper_strips_localised_grade_fields(): void {
+        $data = (object) [
+            'gradepass' => '0,00',
+            'gradepass_attempts' => '5,00',
+            'grademax' => '10',
+            'name' => 'Тест',
+        ];
+
+        content_helper::strip_localised_grade_fields($data);
+
+        $this->assertFalse(property_exists($data, 'gradepass'));
+        $this->assertFalse(property_exists($data, 'gradepass_attempts'));
+        $this->assertTrue(property_exists($data, 'grademax'));
+        $this->assertTrue(property_exists($data, 'name'));
+    }
 }

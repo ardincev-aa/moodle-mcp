@@ -125,6 +125,26 @@ class content_helper {
     }
 
     /**
+     * Drop locale formatted grade fields before update_moduleinfo().
+     *
+     * get_moduleinfo_data() renders grade_item.gradepass (and gradepass_<itemname>) via
+     * format_float(), which is locale aware ("0,00" on a Russian site). update_moduleinfo()
+     * then writes that string back into the numeric grade_items.gradepass column and
+     * PostgreSQL rejects the comma with a dml_write_exception. None of our flows change
+     * gradepass, so the fields are dropped before the update.
+     *
+     * @param object $data Module data object built for update_moduleinfo().
+     * @return void
+     */
+    public static function strip_localised_grade_fields(object $data): void {
+        foreach (array_keys(get_object_vars($data)) as $field) {
+            if (preg_match('/gradepass(?:_|$)/', (string) $field)) {
+                unset($data->$field);
+            }
+        }
+    }
+
+    /**
      * Extract paragraph text from a .docx file without any composer dependency.
      *
      * A docx is a ZIP archive; the main document body lives in word/document.xml where
@@ -153,8 +173,8 @@ class content_helper {
             // Prepend the required namespace declarations so the same file parses correctly.
             if (strpos($docxml, '<w:') !== false && strpos($docxml, 'xmlns:w=') === false) {
                 $docxml = preg_replace(
-                    '~<document\b~',
-                    '<document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ',
+                    '~<w:document\b~',
+                    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',
                     $docxml,
                     1,
                 );

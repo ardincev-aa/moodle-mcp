@@ -60,7 +60,7 @@ $functions = [
         'classname'     => \local_mcp\external\get_module_content::class,
         'methodname'    => 'execute',
         'classpath'     => '',
-        'description'   => 'Read cleaned text/Markdown content of given course modules (page, book, label, resource).',
+        'description'   => 'Read cleaned text/Markdown content of given course modules (page, book, label, resource, quiz, assign, url).',
         'type'          => 'read',
         // See local_mcp_get_course_structure: access control lives in execute().
         'ajax'          => false,
@@ -100,7 +100,7 @@ $functions = [
         'classname'     => \local_mcp\external\populate_course::class,
         'methodname'    => 'execute',
         'classpath'     => '',
-        'description'   => 'Populate course sections and modules (label/page/book/quiz/resource/url) in replace or append mode.',
+        'description'   => 'Populate course sections and modules (label/page/book/quiz/resource/url/assign) in replace or append mode.',
         'type'          => 'write',
         // No service-level capability on purpose: execute() checks moodle/course:manageactivities
         // for the whole run, and create_module() additionally checks mod/<modtype>:addinstance

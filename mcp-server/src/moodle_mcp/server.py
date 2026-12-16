@@ -623,10 +623,11 @@ def generate_quiz_xml(
     затем валидирует результат.
 
     @param questions список вопросов (1..30); каждый вопрос задаётся полями
-        ``type`` ('multichoice'|'truefalse'), ``questiontext``; для multichoice —
+        ``type`` ('multichoice'|'truefalse'|'shortanswer'), ``questiontext``; для multichoice —
         ``answers`` (>= 2 варианта, ровно один ``correct=true``); для truefalse —
         ``truefalse_answer`` (true/false) и необязательные
-        ``correct_feedback``/``incorrect_feedback``;
+        ``correct_feedback``/``incorrect_feedback``; для shortanswer —
+        ``usecase`` (0/1) и ``answers`` (>= 1 ответ с fraction=100);
     @return QuizXmlResult (xmlcontent, question_count, types, warnings?) либо
         ToolFailure с описанием ошибки.
     """

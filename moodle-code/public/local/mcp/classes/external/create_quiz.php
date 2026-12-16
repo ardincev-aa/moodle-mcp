@@ -531,11 +531,7 @@ class create_quiz extends external_api {
      * @return void
      */
     protected static function strip_localised_grade_fields(object $data): void {
-        foreach (array_keys(get_object_vars($data)) as $field) {
-            if (preg_match('/gradepass(?:_|$)/', (string) $field)) {
-                unset($data->$field);
-            }
-        }
+        \local_mcp\content_helper::strip_localised_grade_fields($data);
     }
 
     /**

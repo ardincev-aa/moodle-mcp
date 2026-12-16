@@ -94,7 +94,7 @@
 
 ## Локале-зависимый `gradepass` (PHP)
 - `get_moduleinfo_data()` кладёт `gradepass` через `format_float()` — на ru-локали `"0,00"`; `edit_module_post_actions()` сравнивает `"0,00" != 0` (PHP8) и пишет строку в `grade_items.gradepass` → PostgreSQL `invalid input syntax for type numeric: "0,00"`.
-- Фикс: перед `update_moduleinfo()` снять `gradepass` и `gradepass_<itemname>` (суффикс ПОСЛЕ имени, `grade/classes/component_gradeitems.php:component_gradeitems::get_field_name_for_itemnumber`).
+- Фикс: перед `update_moduleinfo()` снять `gradepass` и `gradepass_<itemname>` (суффикс ПОСЛЕ имени, `grade/classes/component_gradeitems.php:component_gradeitems::get_field_name_for_itemnumber`). Общий хелпер `\local_mcp\content_helper::strip_localised_grade_fields($data)` — зовут `create_quiz` (делегирует) и `module_processor::update_module()` (все типы, вкл. assign).
 
 ## REST-сериализация `PARAM_BOOL` (Python-клиент)
 - `lib/external/classes/external_api.php:external_api::validate_parameters()` для PARAM_BOOL принимает только `bool/0/1/'0'/'1'`; `lib/classes/param.php:param::validate_param()` в BOOL-ветке кидает `invalid_parameter_exception` при `$param != $cleaned`; `httpx` кодирует Python-`bool` как `'true'/'false'`. Решение: `moodle_client.py` `normalize_ws_bool()` (bool→1/0) в `_post_ws()` ко всем payload (закрывает `invalidparameter` у `delete_empty_sections`).

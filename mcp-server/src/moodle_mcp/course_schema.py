@@ -146,7 +146,14 @@ class AssignModule(BaseModel):
     idnumber: str | None = Field(default=None, max_length=100)
     duedate: int | None = None
     allowsubmissionsfromdate: int = Field(0, ge=0)
-    grade: float = Field(100.0, gt=0)
+    grade: float = Field(
+        100.0,
+        gt=0,
+        description=(
+            "Максимальный балл; на стороне Moodle округляется до целого "
+            "(колонка assign.grade — bigint)"
+        ),
+    )
     submissiontypes: Literal["onlinetext", "file", "onlinetext,file"] = "onlinetext"
     visible: int = Field(1, ge=0, le=1)
 

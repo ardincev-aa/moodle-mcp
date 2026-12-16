@@ -233,20 +233,22 @@ class find_courses extends external_api {
         $fetched = count($records);
         $courses = [];
         foreach ($records as $row) {
+            $coursectx = context_course::instance((int) $row->id);
             if (
                 !(bool) $row->visible
-                    && !has_capability('moodle/course:viewhiddencourses', context_course::instance((int) $row->id))
+                    && !has_capability('moodle/course:viewhiddencourses', $coursectx)
             ) {
                 // A course-level role override may deny the capability its category grants.
                 continue;
             }
+            $categoryctx = context_coursecat::instance((int) $row->category);
             $courses[] = [
                 'id' => (int) $row->id,
                 'shortname' => (string) $row->shortname,
-                'fullname' => format_string((string) $row->fullname, true),
+                'fullname' => format_string((string) $row->fullname, true, ['context' => $coursectx]),
                 'categoryid' => (int) $row->category,
                 'categoryname' => isset($categorynames[(int) $row->category])
-                    ? format_string((string) $categorynames[(int) $row->category], true)
+                    ? format_string((string) $categorynames[(int) $row->category], true, ['context' => $categoryctx])
                     : '',
                 'visible' => (bool) $row->visible,
             ];

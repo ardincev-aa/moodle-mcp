@@ -22,6 +22,7 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
+use local_mcp\content_helper;
 use local_mcp\external\populate\module_processor;
 
 defined('MOODLE_INTERNAL') || die();
@@ -422,7 +423,8 @@ class populate_course extends external_api {
                 $existingintro = (string) $DB->get_field('label', 'intro', ['id' => (int) $existingcm->instance]);
                 $key = 'label|#' . self::label_match_key($existingintro);
             } else {
-                $key = mb_strtolower(trim($existingcm->modname)) . '|' . mb_strtolower(trim((string) $existingcm->name));
+                $key = mb_strtolower(trim((string) $existingcm->modname)) . '|'
+                    . content_helper::collation_key((string) $existingcm->name);
             }
             $existingcmlist[$key][] = $existingcm;
         }
@@ -714,7 +716,7 @@ class populate_course extends external_api {
                     }
                     $key = 'label|#' . self::label_match_key($labelcontent);
                 } else {
-                    $key = $modname . '|' . mb_strtolower(trim((string) ($module['name'] ?? '')));
+                    $key = $modname . '|' . content_helper::collation_key((string) ($module['name'] ?? ''));
                 }
                 if (!empty($existingcmlist[$key])) {
                     // Deterministic positional FIFO: the first schema module with a name takes
@@ -865,11 +867,11 @@ class populate_course extends external_api {
      * section simply does not exist.
      */
     protected static function resolve_section(int $sectionnum, string $name, array $allsections): object|false {
-        // 1) Name match (case-insensitive trim): stable across section renumbering.
+        // 1) Name match (collation key): stable across section renumbering and DB collation parity.
         if ($name !== '') {
-            $needle = mb_strtolower(trim($name));
+            $needle = content_helper::collation_key($name);
             foreach ($allsections as $s) {
-                if (mb_strtolower(trim((string) $s->name)) === $needle) {
+                if (content_helper::collation_key((string) $s->name) === $needle) {
                     return clone $s;
                 }
             }
@@ -986,7 +988,8 @@ class populate_course extends external_api {
         // Write the section metadata only when it actually differs from the request. The name check
         // is case-insensitive to mirror resolve_section(): a case-only change must not rewrite the section.
         if (
-            $issectionnew || ($name !== '' && mb_strtolower(trim((string) $section->name)) !== mb_strtolower(trim($name)))
+            $issectionnew || ($name !== ''
+                && content_helper::collation_key((string) $section->name) !== content_helper::collation_key($name))
                 || (int) $section->visible !== $visible
         ) {
             $sectiondata = (object) [

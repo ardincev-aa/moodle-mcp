@@ -61,7 +61,7 @@ class assign_helper {
         $data->teamsubmissiongroupingid = 0;
         $data->blindmarking = 0;
         $data->hidegrader = 0;
-        $data->attemptreopenmethod = 'untilpass';
+        $data->attemptreopenmethod = 'none';
         $data->maxattempts = 1;
         $data->markingworkflow = 0;
         $data->markingallocation = 0;

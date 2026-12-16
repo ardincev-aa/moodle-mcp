@@ -16,6 +16,8 @@
 
 namespace local_mcp\external\populate;
 
+use local_mcp\content_helper;
+
 defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->dirroot . '/course/modlib.php');
@@ -375,6 +377,9 @@ class module_processor {
                 assign_helper::apply_module_fields($data, $module);
             }
 
+            // Drop locale formatted gradepass fields: get_moduleinfo_data() renders them with
+            // format_float(); a comma decimal separator would break the numeric column.
+            content_helper::strip_localised_grade_fields($data);
             [$cm2, $moduleinfo] = update_moduleinfo($cm, $data, $course);
         } catch (\Throwable $e) {
             debugging('MCPPopulateCourse module update failure (' . $modtype . ', cmid ' . (int) $cm->id .
