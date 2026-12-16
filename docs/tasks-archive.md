@@ -4,6 +4,18 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-16 → v0.9.0 Этап 1 — безопасность/валидация (#46) и API/права (#47)
+
+- **Шаг 1 (PHP, [CLOUD]):** `$params = validate_parameters()` в `ensure_course`/`find_or_create_category`/`import_xml`/`create_quiz`; `ensure_course::execute()` пробрасывает `\required_capability_exception` до `catch (\moodle_exception)`.
+- **Шаг 2 (PHP):** `populate_course::MAX_SECTION_NUM=200` (warning `populatesectionnotfound`); `resolve_and_prepare_section()` guard при `sectionnum===0`; `delete_leftover_modules()` `catch (\Throwable)` + `debugging`.
+- **Шаг 3 (PHP, [CLOUD]):** убран двойной `format_string` в `get_course_structure`/`get_module_content` (`cm_info::get_formatted_name()` уже экранирует); `create_quiz::update_quiz()` — `validate_context` + отброшен неиспользуемый `$moduleinfo`.
+- **Шаг 4 (PHP):** PHPUnit W2/W3/W4 (имя с `&`, граница `sectionnum`, rethrow capability) в `course_query_test.php`/`content_test.php`/`populate_course_test.php`.
+- **Шаг 5 (Python):** `course_tools.py` — очистка `/` в `categoryname`, пред-полётное чтение ресурсов, очистка `\n`/`\r` перед base64.
+- **Шаг 6 (Python, [CLOUD]):** `sectionnum` bounds (`le=200`), пагинация `_resolve_course_id()` по `has_more`, `max_chars` cap 200000, `QuizValidationResult` + единый `errorcode=quizvalidationfailed`; 7 новых pytest.
+- **Шаг 7 (Docs):** `moodle-api-notes.md` — исключение прямого SQL в `load_existing_question_names()` (≤120 строк).
+- **Гейты:** PHPUnit `local_mcp_testsuite` → `OK (109 tests, 769 assertions)`; `ruff` ок; `pytest` → 163 passed.
+
+
 ## 2026-12-16 → Этап 1 v0.8.0 — SQL-фильтрация и пагинация find_courses (#11, #38)
 
 - **Шаг 1 (PHP):** `find_courses::execute()` — SQL-фильтрация (`id <> SITEID`, `categoryid`, `sql_like`+`sql_compare_text(c...,255)` по shortname/fullname, `visible=1` без глобального `moodle/course:viewhiddencourses`), `offset`/`limit` (clamp 1..200, default 50), `total`/`has_more` в `execute_returns()`/`failure()`; описание WS в `db/services.php:72`.
