@@ -11,6 +11,12 @@
 - **Пагинация `find_courses` (#38):** аргументы `offset` (>= 0) и `limit` (1..200, по умолчанию 50) передаются в `get_records_sql()` как `limitfrom`/`limitnum`; ответ дополнен полями `total` (`COUNT(*)` по тем же условиям) и `has_more` = `($offset + count($courses)) < $total`.
 - **Поддержка модуля заданий `mod_assign` (#29):** `AssignModule` в `course_schema.py` (`type="assign"`, `name`, `intro`, `idnumber`, `duedate`, `allowsubmissionsfromdate`, `grade` > 0, `submissiontypes` — `onlinetext`/`file`/`onlinetext,file`); `populate_course` создаёт/обновляет задания (`assign_helper::apply_module_fields()` — сроки, `grade` (целое, `round`), флаги `assignsubmission_<type>_enabled`, дефолты формы); чтение — `get_course_structure`/`get_module_content` (`case 'assign'`, `read_assign()`: макс. балл, сроки, типы сдачи и очищенный `intro`).
 
+### Гигиена кода и тесты (#48)
+- **`phpcs --standard=moodle` → 0 errors / 0 warnings по всему `local_mcp`:** `error_log()` заменён на `debugging(..., DEBUG_DEVELOPER)`, дополнены docblock/one-line и `@param`, перенесены длинные строки, исправлены inline-комментарии; `defined('MOODLE_INTERNAL') || die();` удалён из автозагружаемых class-файлов (`delete_empty_sections`, `upload_draft_file`, `find_courses`, `privacy/provider`, `populate/{assign,book,quiz}_helper`).
+- **События при создании книги:** `book_helper::add_book_chapters()` генерирует `\mod_book\event\chapter_created` для каждой вставленной главы (паритет с `sync_book_chapters()`); PHPUnit `test_populate_course_book_create_fires_chapter_created_events()`.
+- **Python:** `ruff format` по `mcp-server/` (8 файлов), `ruff check` — All checks passed.
+- **Гейты:** PHPUnit `local_mcp_testsuite` — 115 tests / 792 assertions; pytest — 166 passed.
+
 ### Изменено (версии)
 - PHP-плагин `local_mcp`: `$plugin->version = 2026121602`, `$plugin->release = '0.8.0'`.
 - Python MCP-сервер: версия `0.8.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).

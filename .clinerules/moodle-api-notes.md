@@ -3,7 +3,7 @@
 > Только подтверждённые тестами факты. Якоря ядра — `путь/файл.php:Class::method` / `:function_name()` (без номеров строк: дрейфуют между версиями).
 
 ## Каркас плагина
-- `version.php`: `component=local_mcp`, `version=2026121501`, `requires=2025100600` (Moodle 5.1+), `maturity=MATURITY_ALPHA`, `release='0.6.0'`.
+- `version.php`: `component=local_mcp`, `version=2026121602`, `requires=2025100600` (Moodle 5.1+), `maturity=MATURITY_ALPHA`, `release='0.8.0'`.
 - `db/services.php`: функция в `$functions` (+опц. сервис в `$services`); ключи `classname`/`methodname`/`description`/`type('write')`/`ajax(false)`; `capabilities` — список через запятую, `external_api::validate_context()` требует его **целиком** (И). Разные права у веток (`ensure_course`: create/update/changecategory) → `''`, `require_capability` в `execute()` под ветку.
 - External API: `namespace local_mcp\external;`, база `core_external\external_api`; три статики `execute_parameters()` / `execute(...)` / `execute_returns()`.
 
@@ -13,7 +13,7 @@
 - Символы: `question/format.php:qformat_default`, `question/format/xml/format.php:qformat_xml`, `lib/questionlib.php:question_get_default_category`.
 
 ## Структура курса (`local_mcp_get_course_structure`)
-- `read`; capability не декларируется, в `execute()` — `moodle/course:view`/`is_enrolled()`; аргумент только `courseid`; секция 0 — всегда.
+- `read`; capability не декларируется, в `execute()` — `moodle/course:view`/`is_enrolled()`; аргументы `courseid` и `include_system` (bool, `false` скрывает модули `qbank`); секция 0 — всегда.
 - Данные: `get_course()` + `get_fast_modinfo()` + `get_section_info_all()`; имя пустой секции — `get_section_name()`.
 - Модуль: пропуск при `!$cm->uservisible`; `has_capability('mod/<name>:view')` только если capability зарегистрирована (`get_capability_info`), у `label` её нет. `supported`/`char_count_estimate` — эвристика без чтения тел: `page/label/book/quiz` — длина HTML/слотов, `resource` — `estimate_resource_chars()` (txt/md/html через `stored_file::get_content()`, docx/pdf→0; >`MAX_RESOURCE_FILE_BYTES`→0). `pdftotext`/temp — только в `get_module_content` (#22).
 - `visible` (int 0/1) у секции и модуля; `url` (string) у `mod_url` — `get_module_external_url(cm_info)` (`''` не для url, иначе `$DB->get_field('url','externalurl',['id'=>$cm->instance])`).

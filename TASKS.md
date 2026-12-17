@@ -66,7 +66,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` → `phpcbf` → `phpcs --standard=moodle public/local/mcp/classes/external/populate_course.php` → 0/0; `phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 6:** малые external-файлы — error_log, docblock, MOODLE_INTERNAL
+- [x] **Шаг 6:** малые external-файлы — error_log, docblock, MOODLE_INTERNAL
   - **Слой:** PHP
   - **Файлы:** `classes/external/ensure_course.php` (327), `classes/external/find_or_create_category.php` (325), `classes/external/delete_empty_sections.php` (244), `classes/external/upload_draft_file.php` (198)
   - **Точка правки:** `ensure_course` (60/84 docblock, 182/232/252/261 error_log); `find_or_create_category` (53/66 docblock, 165/182/191 error_log); `delete_empty_sections` (36 MOODLE_INTERNAL, 119/135/189 error_log); `upload_draft_file` (35 MOODLE_INTERNAL, 163 error_log)
@@ -78,7 +78,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` по 4 файлам → `phpcbf` → `phpcs --standard=moodle` по 4 файлам → 0/0; `phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 7:** warning-only файлы + NIT 1 + NIT 3
+- [x] **Шаг 7:** warning-only файлы + NIT 1 + NIT 3
   - **Слой:** PHP
   - **Файлы:** `classes/external/get_module_content.php` (743), `classes/external/find_courses.php` (330), `classes/external/get_course_structure.php` (544), `db/services.php` (154), `classes/privacy/provider.php` (40), `classes/external/populate/{assign,book,quiz}_helper.php` (79/187/167); тест `tests/populate_course_test.php`
   - **Точка правки:** inline-комменты/длинные строки/закомм. код (`get_module_content` 172–680; `db/services.php` 63/103); `find_courses` (38 MOODLE_INTERNAL, 222 коммент); `privacy/provider.php` (21); helpers (19 MOODLE_INTERNAL ×3); **NIT 1:** `get_course_structure::execute()` (151) — `$includingsystem` → `$includesystem` (паритет с `include_system`); **NIT 3:** `populate\book_helper::add_book_chapters()` (42–90) — добавить `\mod_book\event\chapter_created::create()` (зеркало `sync_book_chapters()`)
@@ -90,7 +90,7 @@
   - **Зависимости:** нет
   - **Проверка:** `phpcs --standard=moodle` по всем 7 файлам → 0/0; `phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 8:** `ruff format` в mcp-server
+- [x] **Шаг 8:** `ruff format` в mcp-server
   - **Слой:** Python
   - **Файлы:** `mcp-server/` (8 файлов под автоформат; точный список даёт `ruff format --check .`)
   - **Точка правки:** автоформат (без ручных правок)
@@ -102,7 +102,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run ruff format --check . && uv run pytest`
 
-- [ ] **Шаг 9:** документация — DEPLOYMENT, moodle-api-notes, счётчики/версии
+- [x] **Шаг 9:** документация — DEPLOYMENT, moodle-api-notes, счётчики/версии
   - **Слой:** Docs
   - **Файлы:** `docs/DEPLOYMENT.md` (334), `.clinerules/moodle-api-notes.md` (120), `README.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`
   - **Точка правки:** `DEPLOYMENT.md:14` («FastMCP» → «MCPServer (mcp ≥ 2.3)»); `moodle-api-notes.md:6` (`version=2026121602`, `release='0.8.0'`), `:16` (+`include_system`); README/ARCHITECTURE/CHANGELOG — сверить версию `0.8.0` и при необходимости добавить итоговые гейты (114 tests / 789 assertions / 166 passed)
