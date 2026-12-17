@@ -29,7 +29,7 @@ from moodle_mcp.course_schema import (
     markdown_to_html,
     section_to_payload,
 )
-from moodle_mcp.course_tools import _decode_resource_content
+from moodle_mcp.course_tools import _decode_resource_content, _read_resource_file
 from moodle_mcp.moodle_client import (
     DeleteEmptySectionsResult,
     MoodleApiError,
@@ -4404,6 +4404,30 @@ def test_upload_course_resource_symlink_outside_root_rejected(tmp_path: Path) ->
         str(link),
         moodle_transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
     )
+    assert result["success"] is False
+    assert result["errorcode"] == "resourcerootdenied"
+
+
+def test_read_resource_relative_path_inside_resource_root(tmp_path: Path) -> None:
+    """Относительный file_path резолвится внутри RESOURCE_ROOT (#51)."""
+    (tmp_path / "guide.txt").write_bytes(b"guide")
+    settings = make_settings(resource_root=str(tmp_path))
+
+    result = _read_resource_file("guide.txt", settings.resource_root)
+
+    assert isinstance(result, tuple)
+    name, content = result
+    assert name == "guide.txt"
+    assert content == b"guide"
+
+
+def test_read_resource_relative_path_traversal_blocked(tmp_path: Path) -> None:
+    """Относительный file_path с .. выходит за RESOURCE_ROOT → resourcerootdenied (#51)."""
+    settings = make_settings(resource_root=str(tmp_path))
+
+    result = _read_resource_file("../secret.txt", settings.resource_root)
+
+    assert isinstance(result, dict)
     assert result["success"] is False
     assert result["errorcode"] == "resourcerootdenied"
 

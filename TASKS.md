@@ -7,7 +7,7 @@
 > ⚠️ RAG-пробелы: `core_courseformat\local\cmactions` и `\core\user::create_user` в индексе отсутствуют —
 > сигнатуры сверены архитектором и вписаны в Контракты шагов 4–5; расширить `TARGET_PATHS` в `.tools/moodle-rag/indexer.py` (шаг 8).
 
-- [ ] **Шаг 1:** Относительный `file_path` в RESOURCE_ROOT (`_read_resource_file`)
+- [x] **Шаг 1:** Относительный `file_path` в RESOURCE_ROOT (`_read_resource_file`)
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_tools.py` (539 строк), `mcp-server/tests/test_moodle_mcp.py` (4776 строк)
   - **Точка правки:** `_read_resource_file()` — course_tools.py:68–113
@@ -98,7 +98,7 @@
   - **Строк изменяется:** ~25 (≤150)
   - **Модель:** [CLOUD]
   - **Риск:** low
-  - **Контракт:** `version.php`: `$plugin->version = 2026121701;` + `$plugin->release = '0.9.1';`; `pyproject.toml` `version = "0.9.1"`; `__init__.py` `__version__ = "0.9.1"`; `uv.lock` `name = "moodle-mcp"` → `version = "0.9.1"`; `CHANGELOG.md` — секция `## [0.9.1] - 2026-12-17` с 3 фиксами (#51/#52/#53) и устранением Notices; `README.md`/`docs/ARCHITECTURE.md` — `v0.9.0`→`v0.9.1`, `2026121700`→`2026121701`, образ `moodle-mcp:0.9.0`→`moodle-mcp:0.9.1`. Промоушен в `.clinerules/moodle-api-notes.md` уже выполнен при планировании; расширить `TARGET_PATHS` в `.tools/moodle-rag/indexer.py` файлами `course/format/classes/local/cmactions.php` и `lib/classes/user.php`.
+  - **Контракт:** `version.php`: `$plugin->version = 2026121701;` + `$plugin->release = '0.9.1';`; `pyproject.toml` `version = "0.9.1"`; `__init__.py` `__version__ = "0.9.1"`; `uv.lock` `name = "moodle-mcp"` → `version = "0.9.1"`; `CHANGELOG.md` — секция `## [0.9.1] - 2026-12-17` с 3 фиксами (#51/#52/#53) и устранением Notices; `README.md`/`docs/ARCHITECTURE.md` — `v0.9.0`→`v0.9.1`, `2026121700`→`2026121701`, образ `moodle-mcp:0.9.0`→`moodle-mcp:0.9.1`. Промоушен в `.clinerules/moodle-api-notes.md` и расширение `TARGET_PATHS` в `.tools/moodle-rag/indexer.py` уже выполнены при планировании (индекс пересобран).
   - **Ядро к проверке (`search_moodle_core`):** нет
   - **Зависимости:** шаги 1–7
   - **Проверка:** `wc -l .clinerules/moodle-api-notes.md` (≤120); визуальная сверка версий `0.9.1`/`2026121701`; `cd mcp-server && uv lock --check`

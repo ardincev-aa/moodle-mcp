@@ -88,13 +88,16 @@ def _read_resource_file(file_path: str, resource_root: str = "") -> tuple[str, b
             errorcode="resourcerootrequired",
         )
     root = Path(root_raw).expanduser().resolve()
-    resolved = Path(file_path).expanduser().resolve(strict=False)
-    if not resolved.is_relative_to(root):
+    if not Path(file_path).is_absolute():
+        candidate = (root / file_path).resolve()
+    else:
+        candidate = Path(file_path).expanduser().resolve(strict=False)
+    if not candidate.is_relative_to(root):
         return _failure(
             f"file_path вне разрешённого каталога RESOURCE_ROOT ({root}): {file_path}",
             errorcode="resourcerootdenied",
         )
-    path = resolved
+    path = candidate
     if not path.is_file():
         return _failure(f"Файл ресурса не найден: {file_path}")
     try:
