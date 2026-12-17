@@ -42,7 +42,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` → `phpcbf` → `phpcs --standard=moodle public/local/mcp/classes/external/create_quiz.php` → 0/0
 
-- [ ] **Шаг 4:** `import_xml.php` — error_log, docblock, длинные строки, комменты, NIT 5
+- [x] **Шаг 4:** `import_xml.php` — error_log, docblock, длинные строки, комменты, NIT 5
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/import_xml.php` (629 строк)
   - **Точка правки:** `import_xml` — строки 47/61 (docblock), 117–161 (7× error_log), 201–204 (NIT 5), 230/322 (длинные строки), 238–243/349 (комменты)
@@ -54,7 +54,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` → `phpcbf` → `phpcs --standard=moodle public/local/mcp/classes/external/import_xml.php` → 0/0; `phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 5:** `populate_course.php` — error_log, docblock, @param, комменты
+- [x] **Шаг 5:** `populate_course.php` — error_log, docblock, @param, комменты
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1109 строк)
   - **Точка правки:** `populate_course` — строки 57/143 (docblock), 131 (длинная строка), 181–1021 (18× error_log), 785/966 (комменты), 858/1094 (недостающие @param), 1088 (@param)

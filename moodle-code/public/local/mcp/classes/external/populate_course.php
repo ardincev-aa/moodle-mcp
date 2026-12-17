@@ -53,7 +53,11 @@ class populate_course extends external_api {
     /** Maximum explicitly numbered section a schema may request (guard against runaway section creation). */
     private const MAX_SECTION_NUM = 200;
 
-    /** @return external_function_parameters Function parameters definition. */
+    /**
+     * Define the parameters accepted by the populate_course web service.
+     *
+     * @return external_function_parameters Function parameters definition.
+     */
     public static function execute_parameters(): external_function_parameters {
         $modulestructure = new external_single_structure([
             'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource|url|assign'),
@@ -128,7 +132,12 @@ class populate_course extends external_api {
 
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'ID of the course to populate'),
-            'mode' => new external_value(PARAM_ALPHA, 'Population mode: replace (delete existing modules) or append', VALUE_DEFAULT, 'replace'),
+            'mode' => new external_value(
+                PARAM_ALPHA,
+                'Population mode: replace (delete existing modules) or append',
+                VALUE_DEFAULT,
+                'replace',
+            ),
             'sections' => new external_multiple_structure($sectionstructure, 'Sections with their modules', VALUE_DEFAULT, []),
             'allow_shrink' => new external_value(
                 PARAM_BOOL,
@@ -139,7 +148,11 @@ class populate_course extends external_api {
         ]);
     }
 
-    /** @return external_single_structure Function result structure. */
+    /**
+     * Define the result structure returned by the populate_course web service.
+     *
+     * @return external_single_structure Function result structure.
+     */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'success' => new external_value(PARAM_BOOL, 'Whether the run completed without fatal errors'),
@@ -178,7 +191,7 @@ class populate_course extends external_api {
         // Reject any mode other than the two supported ones instead of silently
         // falling back to the destructive 'replace' behaviour.
         if (!in_array($mode, ['replace', 'append'], true)) {
-            error_log('MCPPopulateCourse unsupported mode: ' . $mode);
+            debugging('MCPPopulateCourse unsupported mode: ' . $mode, DEBUG_DEVELOPER);
             return self::failure(
                 'populateinvalidmode',
                 'mode',
@@ -201,11 +214,11 @@ class populate_course extends external_api {
         try {
             $course = get_course($courseid);
         } catch (\dml_exception $e) {
-            error_log('MCPPopulateCourse course lookup DB failure: ' . $e->getMessage());
+            debugging('MCPPopulateCourse course lookup DB failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('populatedb', 'course', get_string('populateerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Missing or inaccessible course.
-            error_log('MCPPopulateCourse course resolution failure: ' . $e->getMessage());
+            debugging('MCPPopulateCourse course resolution failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('populatecourseinvalid', 'course', get_string('populateerror_courseinvalid', 'local_mcp'));
         }
 
@@ -217,7 +230,7 @@ class populate_course extends external_api {
         try {
             $allsections = self::load_sections($courseid);
         } catch (\dml_exception $e) {
-            error_log('MCPPopulateCourse sections DB failure: ' . $e->getMessage());
+            debugging('MCPPopulateCourse sections DB failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('populatedb', 'sections', get_string('populateerror_db', 'local_mcp'));
         }
 
@@ -293,7 +306,8 @@ class populate_course extends external_api {
                     $sectioncminfo = isset($freshmodinfo->get_sections()[(int) $section->section])
                         ? $freshmodinfo->get_sections()[(int) $section->section] : [];
                 } catch (\moodle_exception $e) {
-                    error_log('MCPPopulateCourse modinfo fetch failure (course ' . $courseid . '): ' . $e->getMessage());
+                    debugging('MCPPopulateCourse modinfo fetch failure (course ' . $courseid . '): ' .
+                        $e->getMessage(), DEBUG_DEVELOPER);
                     return self::failure('populatedb', 'sections[' . $index . ']', get_string('populateerror_db', 'local_mcp'));
                 }
 
@@ -342,8 +356,8 @@ class populate_course extends external_api {
                     try {
                         self::reorder_section_modules((int) $section->id, $orderedcmids);
                     } catch (\Throwable $e) {
-                        error_log('MCPPopulateCourse module reorder failure (section ' . (int) $section->section .
-                            '): ' . $e->getMessage());
+                        debugging('MCPPopulateCourse module reorder failure (section ' . (int) $section->section .
+                            '): ' . $e->getMessage(), DEBUG_DEVELOPER);
                         // Ordering is cosmetic: report it as a warning instead of failing the whole run.
                         $warnings[] = ['warningcode' => 'populatereorderfailed', 'item' => 'sections[' . $index . ']',
                             'message' => get_string('populateerror_reorderfailed', 'local_mcp')];
@@ -359,7 +373,7 @@ class populate_course extends external_api {
         try {
             rebuild_course_cache($courseid, true);
         } catch (\Throwable $e) {
-            error_log('MCPPopulateCourse course cache rebuild failure: ' . $e->getMessage());
+            debugging('MCPPopulateCourse course cache rebuild failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
         }
 
         // Report the number of request sections that were actually processed (not the course total).
@@ -406,7 +420,10 @@ class populate_course extends external_api {
             try {
                 $existingcm = $modinfo->get_cm((int) $cmid);
             } catch (\moodle_exception $e) {
-                error_log('MCPPopulateCourse cm lookup failure (cmid ' . $cmid . '): ' . $e->getMessage());
+                debugging(
+                    'MCPPopulateCourse cm lookup failure (cmid ' . $cmid . '): ' . $e->getMessage(),
+                    DEBUG_DEVELOPER
+                );
                 continue;
             }
             if ($existingcm === null) {
@@ -561,7 +578,10 @@ class populate_course extends external_api {
             try {
                 $existingcm = $modinfo->get_cm((int) $cmid);
             } catch (\moodle_exception $e) {
-                error_log('MCPPopulateCourse cm lookup failure (cmid ' . $cmid . '): ' . $e->getMessage());
+                debugging(
+                    'MCPPopulateCourse cm lookup failure (cmid ' . $cmid . '): ' . $e->getMessage(),
+                    DEBUG_DEVELOPER
+                );
                 continue;
             }
             if ($existingcm === null) {
@@ -744,8 +764,8 @@ class populate_course extends external_api {
                         // The truncation gate is a hard refusal: reject the whole request.
                         throw $e;
                     }
-                    error_log('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
-                        ']: ' . $e->getMessage());
+                    debugging('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
+                        ']: ' . $e->getMessage(), DEBUG_DEVELOPER);
                     return self::failure(
                         'populatedb',
                         'sections[' . $index . '][modules][' . $mindex . ']',
@@ -771,8 +791,8 @@ class populate_course extends external_api {
                     // A capability rejection must abort the request, not be reported as a DB error.
                     throw $e;
                 } catch (\Throwable $e) {
-                    error_log('MCPPopulateCourse module handling failure in sections[' . $index . '][' . $mindex .
-                        ']: ' . $e->getMessage());
+                    debugging('MCPPopulateCourse module handling failure in sections[' . $index . '][' . $mindex .
+                        ']: ' . $e->getMessage(), DEBUG_DEVELOPER);
                     return self::failure(
                         'populatedb',
                         'sections[' . $index . '][modules][' . $mindex . ']',
@@ -782,7 +802,7 @@ class populate_course extends external_api {
                 if (is_array($created) && !empty($created['cmid'])) {
                     $modulescreated++;
                     self::apply_idnumber((int) $created['cmid'], $module, $warnings);
-                    // create_module() reports the course module id of the new activity.
+                    // Note: create_module() reports the course module id of the new activity.
                     $orderedcmids[] = (int) $created['cmid'];
                     $modulereport[] = ['modname' => $modname, 'name' => $modulename,
                         'action' => 'created', 'cmid' => (int) $created['cmid']];
@@ -798,16 +818,16 @@ class populate_course extends external_api {
                 // caller sees the real reason and the allow_shrink hint instead of a generic DB error.
                 throw $e;
             }
-            error_log('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
-                ']: ' . $e->getMessage());
+            debugging('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
+                ']: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure(
                 'populatedb',
                 'sections[' . $index . '][modules][' . $mindex . ']',
                 get_string('populateerror_db', 'local_mcp')
             );
         } catch (\Throwable $e) {
-            error_log('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
-                ']: ' . $e->getMessage());
+            debugging('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .
+                ']: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure(
                 'populatedb',
                 'sections[' . $index . '][modules][' . $mindex . ']',
@@ -865,6 +885,11 @@ class populate_course extends external_api {
      * the caller decides what to do: sectionnum -1 triggers creation of a new section via
      * course_create_section(), any other value is reported as a warning because the requested
      * section simply does not exist.
+     *
+     * @param int $sectionnum Requested section number (-1 = resolve by name or create).
+     * @param string $name Section name for case-insensitive matching.
+     * @param array $allsections All course_sections records keyed by id.
+     * @return object|false Resolved section record, or false when no section matches.
      */
     protected static function resolve_section(int $sectionnum, string $name, array $allsections): object|false {
         // 1) Name match (collation key): stable across section renumbering and DB collation parity.
@@ -941,8 +966,8 @@ class populate_course extends external_api {
                 course_create_sections_if_missing($course, range(1, (int) $sectionnum));
                 $allsections = self::load_sections($courseid);
             } catch (\moodle_exception $e) {
-                error_log('MCPPopulateCourse section creation failure (course ' . $courseid . ', section ' .
-                    $sectionnum . '): ' . $e->getMessage());
+                debugging('MCPPopulateCourse section creation failure (course ' . $courseid . ', section ' .
+                    $sectionnum . '): ' . $e->getMessage(), DEBUG_DEVELOPER);
                 return ['section' => null, 'failure' => self::failure(
                     'populatedb',
                     'sections[' . $index . ']',
@@ -963,10 +988,11 @@ class populate_course extends external_api {
         if ($section === false) {
             // Unresolved section (sectionnum -1 without a name match): create a new one at the end.
             try {
-                // course_create_section() returns the new course_sections record, not just its id.
+                // Note: course_create_section() returns the new course_sections record, not just its id.
                 $newsection = course_create_section($courseid);
             } catch (\moodle_exception $e) {
-                error_log('MCPPopulateCourse section creation failure (course ' . $courseid . '): ' . $e->getMessage());
+                debugging('MCPPopulateCourse section creation failure (course ' . $courseid . '): ' .
+                    $e->getMessage(), DEBUG_DEVELOPER);
                 return ['section' => null, 'failure' => self::failure(
                     'populatedb',
                     'sections[' . $index . ']',
@@ -974,7 +1000,8 @@ class populate_course extends external_api {
                 )];
             }
             if (empty($newsection->id) || empty($newsection->section)) {
-                error_log('MCPPopulateCourse section creation returned an incomplete record (course ' . $courseid . ')');
+                debugging('MCPPopulateCourse section creation returned an incomplete record (course ' .
+                    $courseid . ')', DEBUG_DEVELOPER);
                 return ['section' => null, 'failure' => self::failure(
                     'populatedb',
                     'sections[' . $index . ']',
@@ -1005,7 +1032,8 @@ class populate_course extends external_api {
             try {
                 course_update_section($course, $section, $sectiondata);
             } catch (\moodle_exception $e) {
-                error_log('MCPPopulateCourse section update failure (course ' . $courseid . '): ' . $e->getMessage());
+                debugging('MCPPopulateCourse section update failure (course ' . $courseid . '): ' .
+                    $e->getMessage(), DEBUG_DEVELOPER);
                 return ['section' => null, 'failure' => self::failure(
                     'populatedb',
                     'sections[' . $index . ']',
@@ -1018,7 +1046,7 @@ class populate_course extends external_api {
         try {
             $allsections = self::load_sections($courseid);
         } catch (\dml_exception $e) {
-            error_log('MCPPopulateCourse sections reload DB failure: ' . $e->getMessage());
+            debugging('MCPPopulateCourse sections reload DB failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return ['section' => null, 'failure' => self::failure(
                 'populatedb',
                 'sections[' . $index . ']',
@@ -1085,7 +1113,7 @@ class populate_course extends external_api {
      * this cross-database safe (no LIKE, no text comparison, no concatenation).
      *
      * @param int $sectionid course_sections.id (the row id, not the section number).
-     * @param array<int,int> $orderedcmids Final cmids in the order requested by the schema.
+     * @param array $orderedcmids Final cmids in the order requested by the schema.
      */
     protected static function reorder_section_modules(int $sectionid, array $orderedcmids): void {
         module_processor::reorder_section_modules($sectionid, $orderedcmids);
@@ -1093,6 +1121,11 @@ class populate_course extends external_api {
 
     /**
      * Return a controlled failure payload for fatal infrastructure errors.
+     *
+     * @param string $warningcode Warning code identifying the failure.
+     * @param string $item Item path affected by the failure.
+     * @param string $message Human readable failure message.
+     * @return array Controlled failure payload.
      */
     protected static function failure(string $warningcode, string $item, string $message): array {
         return [
