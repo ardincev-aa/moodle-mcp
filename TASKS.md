@@ -18,7 +18,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/lang/en/local_mcp.php` → 0/0
 
-- [ ] **Шаг 2:** `content_helper.php` — error_log, CASE-блоки, inline-комменты, NIT 4
+- [x] **Шаг 2:** `content_helper.php` — error_log, CASE-блоки, inline-комменты, NIT 4
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/content_helper.php` (364 строки)
   - **Точка правки:** `content_helper` — строки 21 (NIT 4), 205 (error_log), 240/250/339 (комменты), 304/321 (CASE)

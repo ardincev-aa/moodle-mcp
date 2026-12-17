@@ -16,10 +16,6 @@
 
 namespace local_mcp;
 
-defined('MOODLE_INTERNAL') || die();
-
-require_once($CFG->libdir . '/weblib.php');
-
 /**
  * Content extraction and cleaning helper for course materials reading (steps A/B).
  *
@@ -62,6 +58,10 @@ class content_helper {
      * @return string Cleaned plain text, trimmed; '' when nothing remains.
      */
     public static function html_to_clean_text(string $html): string {
+        global $CFG;
+
+        require_once($CFG->libdir . '/weblib.php');
+
         // Drop style/script bodies entirely so their CSS/JS never leaks into the text.
         $cleaned = preg_replace('~<style\b[^>]*>.*?</style>~is', '', $html);
         $cleaned = preg_replace('~<script\b[^>]*>.*?</script>~is', '', $cleaned);
@@ -202,7 +202,7 @@ class content_helper {
             return empty($paragraphs) ? null : implode("\n\n", $paragraphs);
         } catch (\Throwable $e) {
             // Any failure (corrupt archive, memory limit, disabled ZipArchive): report gracefully.
-            error_log('MCP content_helper docx parse failure: ' . $e->getMessage());
+            debugging('MCP content_helper docx parse failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return null;
         }
     }
@@ -237,7 +237,7 @@ class content_helper {
      *               when extraction succeeded; 'pdftotextfailed' otherwise.
      */
     public static function extract_pdf_text(string $filepath): array {
-        // pdftotext needs an explicit output path; keep the suffix out of the way of tempnames.
+        // Pdftotext needs an explicit output path; keep the suffix out of the way of tempnames.
         $outputpath = $filepath . '.txt';
 
         $cmd = 'pdftotext -enc UTF-8 ' . escapeshellarg($filepath) . ' '
@@ -247,7 +247,7 @@ class content_helper {
         $exitcode = 0;
         exec($cmd, $stdout, $exitcode);
 
-        // pdftotext always writes the extracted text into $outputpath; $stdout only ever
+        // Pdftotext always writes the extracted text into $outputpath; $stdout only ever
         // carries diagnostics (stderr is redirected into it), so an empty $stdout is NOT a
         // failure signal. The exit code and the existence of the output file are.
         if ($exitcode !== 0 || !is_file($outputpath)) {
@@ -301,7 +301,7 @@ class content_helper {
                     'warning' => null,
                 ];
 
-            case 'docx': {
+            case 'docx':
                 // Copy into temporary storage so ZipArchive can open it by real path.
                 $tmppath = self::copy_to_temp_string($file);
                 if ($tmppath === null) {
@@ -316,9 +316,8 @@ class content_helper {
                     return ['text' => '', 'format' => 'text', 'warning' => 'docxparse'];
                 }
                 return ['text' => $text, 'format' => 'text', 'warning' => null];
-            }
 
-            case 'pdf': {
+            case 'pdf':
                 if (!self::is_pdftotext_available()) {
                     return ['text' => '', 'format' => 'text', 'warning' => 'pdftotextmissing'];
                 }
@@ -336,14 +335,13 @@ class content_helper {
                 if ($result['warning'] !== null) {
                     return ['text' => '', 'format' => 'text', 'warning' => $result['warning']];
                 }
-                // pdftotext emits one form feed (\x0C) per page even when the page has no
+                // Pdftotext emits one form feed (\x0C) per page even when the page has no
                 // glyphs, so control characters must be ignored when deciding "no text at all".
                 if (trim(str_replace("\f", '', (string) $result['text'])) === '') {
                     // Valid PDF but no text layer: most likely a scanned document.
                     return ['text' => '', 'format' => 'text', 'warning' => 'pdfempty'];
                 }
                 return ['text' => (string) $result['text'], 'format' => 'text', 'warning' => null];
-            }
 
             default:
                 // Should not happen when is_supported_file() was checked first, but keep it safe.
