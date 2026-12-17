@@ -60,6 +60,7 @@ phpcs.xml
 jsconfig.json
 UPGRADING-CURRENT.md
 .phpunit.cache
+tsconfig.aliases.json
 
-/.phpstorm.meta.php/
-/.phpstorm.meta.php/*
+# Ignore the types for AMD code.
+/.types
