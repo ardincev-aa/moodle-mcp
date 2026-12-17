@@ -16,9 +16,32 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Whitelist тегов/атрибутов для nh3: только то, что Moodle отображает корректно.
 ALLOWED_TAGS = {
-    "p", "br", "strong", "em", "b", "i", "ul", "ol", "li",
-    "h1", "h2", "h3", "h4", "h5", "h6", "a", "code", "pre",
-    "blockquote", "table", "thead", "tbody", "tr", "th", "td", "hr",
+    "p",
+    "br",
+    "strong",
+    "em",
+    "b",
+    "i",
+    "ul",
+    "ol",
+    "li",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "a",
+    "code",
+    "pre",
+    "blockquote",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
+    "hr",
 }
 ALLOWED_ATTRS = {"a": {"href", "title"}}
 
@@ -131,9 +154,7 @@ class QuizModule(BaseModel):
         (Шаг 7) в этом случае возвращает предупреждение, а не ошибку валидации.
         """
         if self.question_ids and self.xmlcontent.strip():
-            raise ValueError(
-                "quiz module accepts either 'question_ids' or 'xmlcontent', not both"
-            )
+            raise ValueError("quiz module accepts either 'question_ids' or 'xmlcontent', not both")
         return self
 
 
@@ -210,23 +231,27 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
         if isinstance(module, LabelModule):
             text = markdown_to_html(module.content)
             name = _label_name(text)
-            modules.append({
-                "modname": "label",
-                "name": name,
-                "intro": text,
-                "content": "",
-                "visible": int(module.visible),
-                "idnumber": module.idnumber or "",
-            })
+            modules.append(
+                {
+                    "modname": "label",
+                    "name": name,
+                    "intro": text,
+                    "content": "",
+                    "visible": int(module.visible),
+                    "idnumber": module.idnumber or "",
+                }
+            )
         elif isinstance(module, PageModule):
-            modules.append({
-                "modname": "page",
-                "name": module.name,
-                "intro": markdown_to_html(module.intro),
-                "content": markdown_to_html(module.content),
-                "visible": int(module.visible),
-                "idnumber": module.idnumber or "",
-            })
+            modules.append(
+                {
+                    "modname": "page",
+                    "name": module.name,
+                    "intro": markdown_to_html(module.intro),
+                    "content": markdown_to_html(module.content),
+                    "visible": int(module.visible),
+                    "idnumber": module.idnumber or "",
+                }
+            )
         elif isinstance(module, BookModule):
             chapters = [
                 {
@@ -236,61 +261,71 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 }
                 for ch in module.chapters
             ]
-            modules.append({
-                "modname": "book",
-                "name": module.name,
-                "intro": markdown_to_html(module.intro),
-                "content": "",
-                "visible": int(module.visible),
-                "idnumber": module.idnumber or "",
-                "chapters": chapters,
-            })
+            modules.append(
+                {
+                    "modname": "book",
+                    "name": module.name,
+                    "intro": markdown_to_html(module.intro),
+                    "content": "",
+                    "visible": int(module.visible),
+                    "idnumber": module.idnumber or "",
+                    "chapters": chapters,
+                }
+            )
         elif isinstance(module, ResourceModule):
-            modules.append({
-                "modname": "resource",
-                "name": module.name,
-                "intro": markdown_to_html(module.intro),
-                "content": "",
-                "visible": int(module.visible),
-                "idnumber": module.idnumber or "",
-                "draftitemid": 0,
-                "display": int(module.display),
-            })
+            modules.append(
+                {
+                    "modname": "resource",
+                    "name": module.name,
+                    "intro": markdown_to_html(module.intro),
+                    "content": "",
+                    "visible": int(module.visible),
+                    "idnumber": module.idnumber or "",
+                    "draftitemid": 0,
+                    "display": int(module.display),
+                }
+            )
         elif isinstance(module, UrlModule):
-            modules.append({
-                "modname": "url",
-                "name": module.name,
-                "intro": markdown_to_html(module.intro),
-                "content": "",
-                "visible": int(module.visible),
-                "idnumber": module.idnumber or "",
-                "externalurl": module.externalurl,
-                "display": int(module.display),
-            })
+            modules.append(
+                {
+                    "modname": "url",
+                    "name": module.name,
+                    "intro": markdown_to_html(module.intro),
+                    "content": "",
+                    "visible": int(module.visible),
+                    "idnumber": module.idnumber or "",
+                    "externalurl": module.externalurl,
+                    "display": int(module.display),
+                }
+            )
         elif isinstance(module, QuizModule):
-            modules.append({
-                "modname": "quiz",
-                "name": module.name,
-                "intro": markdown_to_html(module.intro),
-                "content": "",
-                "visible": int(module.visible),
-                "idnumber": module.idnumber or "",
-                "questionids": list(module.question_ids),
-                "maxgrade": float(module.maxgrade),
-            })
+            modules.append(
+                {
+                    "modname": "quiz",
+                    "name": module.name,
+                    "intro": markdown_to_html(module.intro),
+                    "content": "",
+                    "visible": int(module.visible),
+                    "idnumber": module.idnumber or "",
+                    "questionids": list(module.question_ids),
+                    "maxgrade": float(module.maxgrade),
+                }
+            )
         elif isinstance(module, AssignModule):
-            modules.append({
-                "modname": "assign",
-                "name": module.name,
-                "intro": markdown_to_html(module.intro),
-                "content": "",
-                "visible": int(module.visible),
-                "idnumber": module.idnumber or "",
-                "duedate": int(module.duedate or 0),
-                "allowsubmissionsfromdate": int(module.allowsubmissionsfromdate),
-                "grade": float(module.grade),
-                "submissiontypes": module.submissiontypes,
-            })
+            modules.append(
+                {
+                    "modname": "assign",
+                    "name": module.name,
+                    "intro": markdown_to_html(module.intro),
+                    "content": "",
+                    "visible": int(module.visible),
+                    "idnumber": module.idnumber or "",
+                    "duedate": int(module.duedate or 0),
+                    "allowsubmissionsfromdate": int(module.allowsubmissionsfromdate),
+                    "grade": float(module.grade),
+                    "submissiontypes": module.submissiontypes,
+                }
+            )
         else:  # pragma: no cover — защита исчерпывающего union на этапе валидации.
             raise ValueError(f"unsupported module type: {module}")
 

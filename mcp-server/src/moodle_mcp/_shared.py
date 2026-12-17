@@ -55,18 +55,14 @@ def _resolve_course_id(client: MoodleClient, course_id: int | str) -> int:
     courses: list[dict[str, object]] = []
     offset = 0
     while True:
-        page = client.find_courses(
-            query=raw, limit=COURSE_ID_LOOKUP_LIMIT, offset=offset
-        )
+        page = client.find_courses(query=raw, limit=COURSE_ID_LOOKUP_LIMIT, offset=offset)
         page_courses = cast(list[dict[str, object]], page.get("courses") or [])
         courses.extend(page_courses)
         if not page.get("has_more") or not page_courses:
             break
         offset += len(page_courses)
     matches = [
-        entry
-        for entry in courses
-        if str(entry.get("shortname", "")).strip().lower() == raw.lower()
+        entry for entry in courses if str(entry.get("shortname", "")).strip().lower() == raw.lower()
     ]
     if not matches:
         raise MoodleApiError(f"Курс с shortname '{raw}' не найден")

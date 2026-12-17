@@ -131,26 +131,18 @@ def _decode_resource_content(
     if not trimmed:
         return _failure("filename не может быть пустым", errorcode="invalidfilename")
     if "\x00" in trimmed:
-        return _failure(
-            "filename не может содержать NUL-байты", errorcode="invalidfilename"
-        )
+        return _failure("filename не может содержать NUL-байты", errorcode="invalidfilename")
     if "/" in trimmed or "\\" in trimmed:
         return _failure(
             "filename не может содержать разделители пути (/ или \\)",
             errorcode="invalidfilename",
         )
     if ".." in Path(trimmed).parts:
-        return _failure(
-            "filename не может содержать сегменты '..'", errorcode="invalidfilename"
-        )
+        return _failure("filename не может содержать сегменты '..'", errorcode="invalidfilename")
     if Path(trimmed).is_absolute():
-        return _failure(
-            "filename не может быть абсолютным путём", errorcode="invalidfilename"
-        )
+        return _failure("filename не может быть абсолютным путём", errorcode="invalidfilename")
     if Path(trimmed).name != trimmed:
-        return _failure(
-            "filename должен быть «голым» именем файла", errorcode="invalidfilename"
-        )
+        return _failure("filename должен быть «голым» именем файла", errorcode="invalidfilename")
     content_base64 = "".join(content_base64.split())
     try:
         decoded = base64.b64decode(content_base64, validate=True)
@@ -389,11 +381,13 @@ def _build_or_update_course_impl(
                     f"XML quiz-модуля '{schema_module.name}' не прошёл валидацию: {exc}"
                 )
         elif not schema_module.question_ids:
-            warnings.append({
-                "warningcode": "quizwithoutquestions",
-                "message": "У quiz-модуля нет ни question_ids, ни xmlcontent",
-                "item": schema_module.name,
-            })
+            warnings.append(
+                {
+                    "warningcode": "quizwithoutquestions",
+                    "message": "У quiz-модуля нет ни question_ids, ни xmlcontent",
+                    "item": schema_module.name,
+                }
+            )
 
     # Пред-полёт ресурсов: читаем все локальные файлы ДО любых сетевых вызовов и
     # upload_draft_file — при первой ошибке возвращаемся, не трогая Moodle.
@@ -486,13 +480,9 @@ def _build_or_update_course_impl(
                         continue
                     filename, content = prepared_resources[resource_index]
                     resource_index += 1
-                    uploaded: UploadDraftFileResult = client.upload_draft_file(
-                        filename, content
-                    )
+                    uploaded: UploadDraftFileResult = client.upload_draft_file(filename, content)
                     warnings.extend(uploaded.get("warnings") or [])
-                    payload_modules[module_index]["draftitemid"] = int(
-                        uploaded["draftitemid"]
-                    )
+                    payload_modules[module_index]["draftitemid"] = int(uploaded["draftitemid"])
             warnings.extend(course.get("warnings") or [])
 
             result_data: dict[str, object] = client.populate_course(

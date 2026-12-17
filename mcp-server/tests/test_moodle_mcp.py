@@ -72,16 +72,16 @@ from moodle_mcp.server import (
 from moodle_mcp.server import validate_quiz_xml as tool_validate_quiz_xml
 
 VALID_XML = (
-    '<quiz>'
+    "<quiz>"
     '  <question type="multichoice">'
-    '    <name><text>Вопрос 1</text></name>'
+    "    <name><text>Вопрос 1</text></name>"
     '    <questiontext format="html">'
-    '<text><![CDATA[Сколько секунд в минуте?]]></text></questiontext>'
-    '    <defaultgrade>1.0000000</defaultgrade><single>true</single>'
+    "<text><![CDATA[Сколько секунд в минуте?]]></text></questiontext>"
+    "    <defaultgrade>1.0000000</defaultgrade><single>true</single>"
     '    <answer fraction="0" format="html"><text><![CDATA[30]]></text></answer>'
     '    <answer fraction="100" format="html"><text><![CDATA[60]]></text></answer>'
-    '  </question>'
-    '</quiz>'
+    "  </question>"
+    "</quiz>"
 )
 
 
@@ -104,6 +104,7 @@ def moodle_transport(json_body: dict[str, object]) -> httpx.MockTransport:
 
 # === validate_quiz_xml (чистая функция, сеть не нужна) ========================
 
+
 def test_validate_tool_ok() -> None:
     result = tool_validate_quiz_xml(VALID_XML)
     assert result["valid"] is True
@@ -123,29 +124,29 @@ def test_validate_broken_syntax() -> None:
 
 
 UNESCAPED_TAG_XML = (
-    '<quiz>'
+    "<quiz>"
     '  <question type="multichoice">'
-    '    <name><text>Вопрос с плейсхолдером</text></name>'
+    "    <name><text>Вопрос с плейсхолдером</text></name>"
     '    <questiontext format="html">'
-    '<text><![CDATA[Введите значение в поле <порт>.]]></text></questiontext>'
-    '    <defaultgrade>1.0000000</defaultgrade><single>true</single>'
+    "<text><![CDATA[Введите значение в поле <порт>.]]></text></questiontext>"
+    "    <defaultgrade>1.0000000</defaultgrade><single>true</single>"
     '    <answer fraction="0" format="html"><text><![CDATA[80]]></text></answer>'
     '    <answer fraction="100" format="html"><text><![CDATA[8080]]></text></answer>'
-    '  </question>'
-    '</quiz>'
+    "  </question>"
+    "</quiz>"
 )
 
 ALLOWED_TAG_XML = (
-    '<quiz>'
+    "<quiz>"
     '  <question type="multichoice">'
-    '    <name><text>Вопрос с разметкой</text></name>'
+    "    <name><text>Вопрос с разметкой</text></name>"
     '    <questiontext format="html">'
-    '<text><![CDATA[<b>Жирный</b> текст.]]></text></questiontext>'
-    '    <defaultgrade>1.0000000</defaultgrade><single>true</single>'
+    "<text><![CDATA[<b>Жирный</b> текст.]]></text></questiontext>"
+    "    <defaultgrade>1.0000000</defaultgrade><single>true</single>"
     '    <answer fraction="0" format="html"><text><![CDATA[80]]></text></answer>'
     '    <answer fraction="100" format="html"><text><![CDATA[8080]]></text></answer>'
-    '  </question>'
-    '</quiz>'
+    "  </question>"
+    "</quiz>"
 )
 
 
@@ -163,17 +164,13 @@ def test_validate_no_warning_for_allowed_html_tags() -> None:
     assert not result.get("warnings")
 
 
-CATEGORY_XML = (
-    '<quiz>'
-    '  <category name="Категория A" path="/Категория A"></category>'
-    '</quiz>'
-)
+CATEGORY_XML = '<quiz>  <category name="Категория A" path="/Категория A"></category></quiz>'
 
 CATEGORY_AND_QUESTION_XML = VALID_XML.replace(
-    "<question type=\"multichoice\">",
+    '<question type="multichoice">',
     '<question type="category">\n'
-    '  <name><text>Категория</text></name>\n'
-    '</question>\n'
+    "  <name><text>Категория</text></name>\n"
+    "</question>\n"
     '<question type="multichoice">',
 )
 
@@ -199,32 +196,32 @@ def test_validate_category_only_document_is_invalid() -> None:
 INVERTED_FEEDBACK_XML = (
     '<quiz><question type="truefalse"><name><text>Видимость курса</text></name>'
     '<questiontext format="html"><text><![CDATA[<p>Новый курс виден сразу.</p>]]></text>'
-    '</questiontext>'
+    "</questiontext>"
     '<answer fraction="0" format="html"><text>true</text>'
     '<feedback format="html"><text></text></feedback></answer>'
     '<answer fraction="100" format="html"><text>false</text>'
     '<feedback format="html"><text><![CDATA[<p>Неверно. Курс скрыт до настройки.</p>]]></text>'
-    '</feedback></answer></question></quiz>'
+    "</feedback></answer></question></quiz>"
 )
 
 CONSISTENT_FEEDBACK_XML = (
     '<quiz><question type="truefalse"><name><text>Видимость курса</text></name>'
     '<questiontext format="html"><text><![CDATA[<p>Новый курс виден сразу.</p>]]></text>'
-    '</questiontext>'
+    "</questiontext>"
     '<answer fraction="0" format="html"><text>true</text>'
     '<feedback format="html"><text>Неверно. Курс скрыт.</text></feedback></answer>'
     '<answer fraction="100" format="html"><text>false</text>'
     '<feedback format="html"><text>Верно. Курс скрыт.</text></feedback></answer>'
-    '</question></quiz>'
+    "</question></quiz>"
 )
 
 CJK_INJECTION_XML = (
     '<quiz><question type="multichoice"><name><text>Ресурсы</text></name>'
     '<questiontext format="html"><text><![CDATA[Выберите верный вариант.]]></text></questiontext>'
     '<answer fraction="100" format="html">'
-    '<text><![CDATA[Ресурсы 只提供 просмотр.]]></text></answer>'
+    "<text><![CDATA[Ресурсы 只提供 просмотр.]]></text></answer>"
     '<answer fraction="0" format="html"><text><![CDATA[Ресурсы оцениваются.]]></text></answer>'
-    '</question></quiz>'
+    "</question></quiz>"
 )
 
 
@@ -248,7 +245,7 @@ def test_validate_truefalse_rejects_feedback_only_on_wrong_answer() -> None:
         '<answer fraction="100" format="html"><text>true</text></answer>'
         '<answer fraction="0" format="html"><text>false</text>'
         '<feedback format="html"><text>Неверно. Это не так.</text></feedback></answer>'
-        '</question></quiz>'
+        "</question></quiz>"
     )
     result = tool_validate_quiz_xml(xml)
     assert result["valid"] is False
@@ -262,7 +259,7 @@ def test_validate_truefalse_warns_on_empty_feedback() -> None:
         '<questiontext format="html"><text>Утверждение</text></questiontext>'
         '<answer fraction="100" format="html"><text>true</text></answer>'
         '<answer fraction="0" format="html"><text>false</text></answer>'
-        '</question></quiz>'
+        "</question></quiz>"
     )
     result = tool_validate_quiz_xml(xml)
     assert result["valid"] is True
@@ -274,7 +271,7 @@ def test_validate_truefalse_requires_fraction_pair() -> None:
         '<quiz><question type="truefalse"><name><text>TF</text></name>'
         '<questiontext format="html"><text>Утверждение</text></questiontext>'
         '<answer fraction="100" format="html"><text>true</text></answer>'
-        '</question></quiz>'
+        "</question></quiz>"
     )
     result = tool_validate_quiz_xml(xml)
     assert result["valid"] is False
@@ -289,6 +286,7 @@ def test_validate_rejects_cjk_mixed_with_cyrillic() -> None:
 
 
 # === generate_quiz_xml: детерминированная сборка ==============================
+
 
 def test_generate_multichoice_from_agent_spec() -> None:
     """Сборка без LLM: fraction=100 достаётся единственному correct-варианту."""
@@ -477,8 +475,12 @@ def test_generate_escapes_tags_with_attributes() -> None:
     # Голые теги без атрибутов по-прежнему сохраняются.
     assert "<br/>перенос" in xml
     result2 = _generate_quiz_xml_impl(
-        [{"questiontext": "<p>текст</p>", "answers": [{"text": "<b>a</b>", "correct": True},
-                                                      {"text": "<i>b</i>"}]}]
+        [
+            {
+                "questiontext": "<p>текст</p>",
+                "answers": [{"text": "<b>a</b>", "correct": True}, {"text": "<i>b</i>"}],
+            }
+        ]
     )
     assert result2["success"] is True
     assert "<p>текст</p>" in result2["xmlcontent"]
@@ -502,6 +504,7 @@ def test_generate_tool_schema_uses_structured_questions() -> None:
 
 # === import_quiz_xml ==========================================================
 
+
 def test_import_success() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
@@ -509,12 +512,21 @@ def test_import_success() -> None:
         assert form["wsfunction"] == "local_mcp_import_xml"
         assert form["courseid"] == "2"
         assert "<quiz>" in form["xmlcontent"]
-        return httpx.Response(200, json={
-            "success": True, "imported": 1, "categoryid": 7, "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "imported": 1,
+                "categoryid": 7,
+                "warnings": [],
+            },
+        )
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert result["imported"] == 1
@@ -529,7 +541,10 @@ def test_import_categoryname_passed_through() -> None:
         return httpx.Response(200, json={"success": True, "imported": 1})
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, categoryname="Категория A",
+        make_settings(),
+        2,
+        VALID_XML,
+        categoryname="Категория A",
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -540,7 +555,10 @@ def test_import_local_validation_before_network() -> None:
         raise AssertionError("Сеть не должна вызываться при невалидном XML")
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, "<root></root>", moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        "<root></root>",
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "не прошёл валидацию" in result["error"]
@@ -549,7 +567,10 @@ def test_import_local_validation_before_network() -> None:
 def test_import_ws_exception_maps_to_structured_result() -> None:
     body = {"exception": "Invalid context id specified", "errorcode": "importfailed"}
     result = _import_quiz_xml_impl(
-        make_settings(), 99, VALID_XML, moodle_transport=moodle_transport(body),
+        make_settings(),
+        99,
+        VALID_XML,
+        moodle_transport=moodle_transport(body),
     )
     assert result["success"] is False
     assert "Invalid context" in result["error"]
@@ -570,7 +591,10 @@ def test_import_ws_exception_prefers_message_over_exception() -> None:
         "Pass allow_shrink=true to override.",
     }
     result = _import_quiz_xml_impl(
-        make_settings(), 99, VALID_XML, moodle_transport=moodle_transport(body),
+        make_settings(),
+        99,
+        VALID_XML,
+        moodle_transport=moodle_transport(body),
     )
     assert result["success"] is False
     assert "Refusing to shrink the quiz from 4 to 2 question(s)." in result["error"]
@@ -581,7 +605,10 @@ def test_import_ws_exception_prefers_message_over_exception() -> None:
 def test_import_success_false_maps_to_structured_result() -> None:
     body = {"success": False, "warnings": ["Ошибка при создании банка вопросов"]}
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=moodle_transport(body),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=moodle_transport(body),
     )
     assert result["success"] is False
     assert "ошибка" in result["error"].lower()
@@ -594,7 +621,10 @@ def test_import_missing_token_gives_config_error() -> None:
         raise AssertionError("При пустом токене сети не должно быть")
 
     result = _import_quiz_xml_impl(
-        make_settings(moodle_token=""), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(moodle_token=""),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "MOODLE_TOKEN" in result["error"]
@@ -605,7 +635,10 @@ def test_import_moodle_http_error() -> None:
         return httpx.Response(500, text="Internal Server Error")
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "HTTP 500" in result["error"]
@@ -617,11 +650,16 @@ def test_import_redirect_diagnosed_wwwroot_mismatch(status_code: int) -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
-            status_code, headers={"Location": "http://moodle.test/login/index.php"}, text="",
+            status_code,
+            headers={"Location": "http://moodle.test/login/index.php"},
+            text="",
         )
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert f"HTTP {status_code}" in result["error"]
@@ -636,7 +674,10 @@ def test_import_http_401_token_hint() -> None:
         return httpx.Response(401, text="<html>Invalid token</html>")
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "HTTP 401" in result["error"]
@@ -651,7 +692,10 @@ def test_import_http_403_html_access_denied_hint() -> None:
         return httpx.Response(403, text="<html>Access denied</html>")
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "HTTP 403" in result["error"]
@@ -667,7 +711,10 @@ def test_import_http_404_endpoint_hint() -> None:
         return httpx.Response(404, text="Not found")
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "HTTP 404" in result["error"]
@@ -684,7 +731,10 @@ def test_import_http_500_html_sanitized_no_token_leak() -> None:
         )
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "HTTP 500" in result["error"]
@@ -700,7 +750,10 @@ def test_import_non_json_body_sanitized_no_token_leak() -> None:
         return httpx.Response(200, text="<html>Вход в систему wstoken=test-token</html>")
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "не является JSON" in result["error"]
@@ -715,7 +768,10 @@ def test_import_non_object_json_body_no_token_leak() -> None:
         return httpx.Response(200, json=["wstoken=test-token"])
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "не object" in result["error"]
@@ -732,7 +788,10 @@ def test_import_non_json_body_token_at_limit_boundary_masked() -> None:
         return httpx.Response(200, text="A" * 296 + "test-token" + "B" * 20)
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "не является JSON" in result["error"]
@@ -751,7 +810,10 @@ def test_import_closes_http_client_on_success(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(MoodleClient, "close", spy_close)
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=moodle_transport({"success": True}),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=moodle_transport({"success": True}),
     )
     assert result["success"] is True
     assert closed == [True]
@@ -769,13 +831,17 @@ def test_import_closes_http_client_on_api_error(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(MoodleClient, "close", spy_close)
     body = {"exception": "Invalid context id specified", "errorcode": "importfailed"}
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=moodle_transport(body),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=moodle_transport(body),
     )
     assert result["success"] is False
     assert closed == [True]
 
 
 # === create_quiz ===============================================================
+
 
 def test_create_quiz_success() -> None:
     """Форма запроса содержит все параметры, ответ пробрасывается в CreateQuizResult."""
@@ -790,16 +856,22 @@ def test_create_quiz_success() -> None:
         assert form["questionids[0]"] == "7"
         assert form["questionids[1]"] == "8"
         assert form["maxgrade"] == "10.0"
-        return httpx.Response(200, json={
-            "success": True,
-            "quizid": 5,
-            "cmid": 9,
-            "url": "http://moodle.test/mod/quiz/view.php?id=9",
-            "addedcount": 2,
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "quizid": 5,
+                "cmid": 9,
+                "url": "http://moodle.test/mod/quiz/view.php?id=9",
+                "addedcount": 2,
+            },
+        )
 
     result = _create_quiz_impl(
-        make_settings(), 2, "Контрольная", questionids=[7, 8],
+        make_settings(),
+        2,
+        "Контрольная",
+        questionids=[7, 8],
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -815,16 +887,22 @@ def test_create_quiz_empty_questionids() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
         assert not any(key.startswith("questionids[") for key in form)
-        return httpx.Response(200, json={
-            "success": True,
-            "quizid": 5,
-            "cmid": 9,
-            "url": "http://moodle.test/mod/quiz/view.php?id=9",
-            "addedcount": 0,
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "quizid": 5,
+                "cmid": 9,
+                "url": "http://moodle.test/mod/quiz/view.php?id=9",
+                "addedcount": 0,
+            },
+        )
 
     result = _create_quiz_impl(
-        make_settings(), 2, "Пустой тест", questionids=[],
+        make_settings(),
+        2,
+        "Пустой тест",
+        questionids=[],
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -838,7 +916,10 @@ def test_create_quiz_invalid_name() -> None:
         raise AssertionError("При невалидном name сеть не должна вызываться")
 
     result = _create_quiz_impl(
-        make_settings(), 2, "   ", moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        "   ",
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "name" in result["error"]
@@ -851,7 +932,10 @@ def test_create_quiz_non_int_questionid() -> None:
         raise AssertionError("При невалидном questionids сеть не должна вызываться")
 
     result = _create_quiz_impl(
-        make_settings(), 2, "Тест", questionids=["abc"],
+        make_settings(),
+        2,
+        "Тест",
+        questionids=["abc"],
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -862,7 +946,10 @@ def test_create_quiz_ws_exception_maps_to_structured_result() -> None:
     """exception/errorcode от Moodle маппятся в ToolFailure со success=false."""
     body = {"exception": "Course not found", "errorcode": "createquiz_courseinvalid"}
     result = _create_quiz_impl(
-        make_settings(), 99, "Тест", moodle_transport=moodle_transport(body),
+        make_settings(),
+        99,
+        "Тест",
+        moodle_transport=moodle_transport(body),
     )
     assert result["success"] is False
     assert "Course not found" in result["error"]
@@ -873,16 +960,22 @@ def test_import_result_includes_questionids() -> None:
     """_import_quiz_xml_impl пробрасывает questionids из ответа WS."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "success": True,
-            "imported": 1,
-            "categoryid": 3,
-            "questionids": [41, 42],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "imported": 1,
+                "categoryid": 3,
+                "questionids": [41, 42],
+                "warnings": [],
+            },
+        )
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, VALID_XML, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        VALID_XML,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert result["questionids"] == [41, 42]
@@ -895,7 +988,8 @@ def test_env_file_path_is_absolute() -> None:
 
 
 @pytest.mark.parametrize(
-    "bad_url", ["localhost:8080", "ftp://moodle.test", "http://", "not-a-url"],
+    "bad_url",
+    ["localhost:8080", "ftp://moodle.test", "http://", "not-a-url"],
 )
 def test_validate_config_rejects_bad_url(bad_url: str) -> None:
     """URL без схемы http/https или без хоста — понятная конфигурационная ошибка."""
@@ -904,7 +998,8 @@ def test_validate_config_rejects_bad_url(bad_url: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "good_url", ["http://moodle.test:8080/", "https://moodle.example.com"],
+    "good_url",
+    ["http://moodle.test:8080/", "https://moodle.example.com"],
 )
 def test_validate_config_accepts_good_url(good_url: str) -> None:
     """Корректные URL со схемой и хостом проходят валидацию."""
@@ -912,6 +1007,7 @@ def test_validate_config_accepts_good_url(good_url: str) -> None:
 
 
 # === list_course_materials (шаг 9) ============================================
+
 
 def test_list_course_materials_success() -> None:
     """Форма запроса содержит courseid, ответ — структура курса с modules."""
@@ -921,33 +1017,42 @@ def test_list_course_materials_success() -> None:
         assert request.url.path == "/webservice/rest/server.php"
         assert form["wsfunction"] == "local_mcp_get_course_structure"
         assert form["courseid"] == "2"
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 2,
-            "fullname": "Курс",
-            "shortname": "K",
-            "idnumber": "",
-            "sections": [{
-                "sectionid": 1,
-                "section": 1,
-                "name": "S1",
-                "summary": "",
-                "visible": True,
-                "available": True,
-                "modules": [{
-                    "cmid": 10,
-                    "modname": "page",
-                    "name": "P",
-                    "visible": True,
-                    "uservisible": True,
-                    "supported": True,
-                    "char_count_estimate": 12,
-                }],
-            }],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "fullname": "Курс",
+                "shortname": "K",
+                "idnumber": "",
+                "sections": [
+                    {
+                        "sectionid": 1,
+                        "section": 1,
+                        "name": "S1",
+                        "summary": "",
+                        "visible": True,
+                        "available": True,
+                        "modules": [
+                            {
+                                "cmid": 10,
+                                "modname": "page",
+                                "name": "P",
+                                "visible": True,
+                                "uservisible": True,
+                                "supported": True,
+                                "char_count_estimate": 12,
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
 
     result = _list_course_materials_impl(
-        make_settings(), 2, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert result["sections"][0]["modules"][0]["cmid"] == 10
@@ -964,23 +1069,29 @@ def test_list_course_materials_numeric_string_courseid() -> None:
         # Числовой идентификатор не требует поиска курса по shortname.
         assert form["wsfunction"] == "local_mcp_get_course_structure"
         assert form["courseid"] == "2"
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 2,
-            "fullname": "Курс",
-            "shortname": "K",
-            "idnumber": "",
-            "sections": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "fullname": "Курс",
+                "shortname": "K",
+                "idnumber": "",
+                "sections": [],
+            },
+        )
 
     result = _list_course_materials_impl(
-        make_settings(), "2", moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        "2",
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert calls == ["local_mcp_get_course_structure"]
 
 
 # === get_course_materials (шаг 9) =============================================
+
 
 def test_get_course_materials_success() -> None:
     """Форма запроса содержит courseid и cmids[i], материалы собраны."""
@@ -992,26 +1103,40 @@ def test_get_course_materials_success() -> None:
         assert form["courseid"] == "2"
         assert form["cmids[0]"] == "10"
         assert form["cmids[1]"] == "11"
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 2,
-            "modules": [
-                {
-                    "cmid": 10, "modname": "page", "name": "P1",
-                    "content": "Текст страницы 1.", "format": "markdown",
-                    "truncated": False, "warnings": [],
-                },
-                {
-                    "cmid": 11, "modname": "label", "name": "L1",
-                    "content": "Метка курса.", "format": "markdown",
-                    "truncated": False, "warnings": [],
-                },
-            ],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "modules": [
+                    {
+                        "cmid": 10,
+                        "modname": "page",
+                        "name": "P1",
+                        "content": "Текст страницы 1.",
+                        "format": "markdown",
+                        "truncated": False,
+                        "warnings": [],
+                    },
+                    {
+                        "cmid": 11,
+                        "modname": "label",
+                        "name": "L1",
+                        "content": "Метка курса.",
+                        "format": "markdown",
+                        "truncated": False,
+                        "warnings": [],
+                    },
+                ],
+                "warnings": [],
+            },
+        )
 
     result = _get_course_materials_impl(
-        make_settings(), 2, [10, 11], moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        [10, 11],
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert "## " in result["materials"]
@@ -1028,26 +1153,40 @@ def test_get_course_materials_truncation() -> None:
     """При max_chars=50 контент обрезается, omitted_cmids непуст, маркер присутствует."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 2,
-            "modules": [
-                {
-                    "cmid": 10, "modname": "page", "name": "A",
-                    "content": "А" * 100, "format": "markdown",
-                    "truncated": False, "warnings": [],
-                },
-                {
-                    "cmid": 11, "modname": "label", "name": "B",
-                    "content": "Б" * 200, "format": "markdown",
-                    "truncated": False, "warnings": [],
-                },
-            ],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "modules": [
+                    {
+                        "cmid": 10,
+                        "modname": "page",
+                        "name": "A",
+                        "content": "А" * 100,
+                        "format": "markdown",
+                        "truncated": False,
+                        "warnings": [],
+                    },
+                    {
+                        "cmid": 11,
+                        "modname": "label",
+                        "name": "B",
+                        "content": "Б" * 200,
+                        "format": "markdown",
+                        "truncated": False,
+                        "warnings": [],
+                    },
+                ],
+                "warnings": [],
+            },
+        )
 
     result = _get_course_materials_impl(
-        make_settings(), 2, [10, 11], max_chars=50,
+        make_settings(),
+        2,
+        [10, 11],
+        max_chars=50,
         moodle_transport=httpx.MockTransport(handler),
     )
     # Блок = '\n\n## [modname] name (cmid=X)\n' + content; разделитель '\n\n' уже входит
@@ -1072,7 +1211,10 @@ def test_get_course_materials_non_int_cmid() -> None:
         raise AssertionError("При невалидном cmids сеть не должна вызываться")
 
     result = _get_course_materials_impl(
-        make_settings(), 2, ["abc"], moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        ["abc"],
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "cmids" in result["error"]
@@ -1085,7 +1227,10 @@ def test_get_course_materials_invalid_max_chars() -> None:
         raise AssertionError("При невалидном max_chars сеть не должна вызываться")
 
     result = _get_course_materials_impl(
-        make_settings(), 2, [10], max_chars=0,
+        make_settings(),
+        2,
+        [10],
+        max_chars=0,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -1100,27 +1245,37 @@ def test_get_course_materials_all_cmids_missing() -> None:
     """
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 2,
-            "modules": [
-                {
-                    "cmid": 999999, "modname": "", "name": "",
-                    "content": "", "format": "text", "truncated": False,
-                    "warnings": [
-                        {
-                            "item": "999999",
-                            "warningcode": "cmnotfound",
-                            "message": "Course module was not found in this course.",
-                        },
-                    ],
-                },
-            ],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "modules": [
+                    {
+                        "cmid": 999999,
+                        "modname": "",
+                        "name": "",
+                        "content": "",
+                        "format": "text",
+                        "truncated": False,
+                        "warnings": [
+                            {
+                                "item": "999999",
+                                "warningcode": "cmnotfound",
+                                "message": "Course module was not found in this course.",
+                            },
+                        ],
+                    },
+                ],
+                "warnings": [],
+            },
+        )
 
     result = _get_course_materials_impl(
-        make_settings(), 2, [999999], moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        [999999],
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert result["materials"] == ""
@@ -1138,32 +1293,46 @@ def test_get_course_materials_partially_missing_cmids() -> None:
     """Найденный модуль попадает в materials, ненайденный — только в warnings."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 2,
-            "modules": [
-                {
-                    "cmid": 10, "modname": "page", "name": "P1",
-                    "content": "Текст страницы.", "format": "markdown",
-                    "truncated": False, "warnings": [],
-                },
-                {
-                    "cmid": 999999, "modname": "", "name": "",
-                    "content": "", "format": "text", "truncated": False,
-                    "warnings": [
-                        {
-                            "item": "999999",
-                            "warningcode": "cmnotfound",
-                            "message": "Course module was not found in this course.",
-                        },
-                    ],
-                },
-            ],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "modules": [
+                    {
+                        "cmid": 10,
+                        "modname": "page",
+                        "name": "P1",
+                        "content": "Текст страницы.",
+                        "format": "markdown",
+                        "truncated": False,
+                        "warnings": [],
+                    },
+                    {
+                        "cmid": 999999,
+                        "modname": "",
+                        "name": "",
+                        "content": "",
+                        "format": "text",
+                        "truncated": False,
+                        "warnings": [
+                            {
+                                "item": "999999",
+                                "warningcode": "cmnotfound",
+                                "message": "Course module was not found in this course.",
+                            },
+                        ],
+                    },
+                ],
+                "warnings": [],
+            },
+        )
 
     result = _get_course_materials_impl(
-        make_settings(), 2, [10, 999999], moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        2,
+        [10, 999999],
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert [m["cmid"] for m in result["modules"]] == [10]
@@ -1184,6 +1353,7 @@ def test_get_course_materials_docstring_mentions_quiz() -> None:
 
 # === markdown_to_html (шаг 5) ===================================================
 
+
 def test_markdown_to_html_formats_and_sanitizes() -> None:
     """Жирный текст и списки конвертируются; script/onclick вырезаются nh3."""
     html = markdown_to_html("**Важно**\n\n- пункт 1\n- пункт 2")
@@ -1198,24 +1368,31 @@ def test_markdown_to_html_formats_and_sanitizes() -> None:
 
 # === Валидация CourseSchema (шаг 5) =============================================
 
+
 def test_course_schema_valid_parses() -> None:
     """Полная валидная схема парсится без ошибок."""
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1",
-        "fullname": "Тестовый курс",
-        "summary": "**Привет**",
-        "sections": [{
-            "sectionnum": 0,
-            "name": "Введение",
-            "modules": [
-                {"type": "label", "content": "# Привет"},
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "summary": "**Привет**",
+            "sections": [
                 {
-                    "type": "quiz", "name": "Тест",
-                    "question_ids": [5, 6], "maxgrade": 10.0,
-                },
+                    "sectionnum": 0,
+                    "name": "Введение",
+                    "modules": [
+                        {"type": "label", "content": "# Привет"},
+                        {
+                            "type": "quiz",
+                            "name": "Тест",
+                            "question_ids": [5, 6],
+                            "maxgrade": 10.0,
+                        },
+                    ],
+                }
             ],
-        }],
-    })
+        }
+    )
     assert schema.shortname == "course-1"
 
 
@@ -1231,10 +1408,13 @@ def test_course_schema_invalid_rejected() -> None:
 
     # Неизвестный тип модуля (discriminated union).
     with pytest.raises(ValidationError):
-        CourseSchema.model_validate({
-            "shortname": "c", "fullname": "C",
-            "sections": [{"modules": [{"type": "forum", "name": "Форум"}]}],
-        })
+        CourseSchema.model_validate(
+            {
+                "shortname": "c",
+                "fullname": "C",
+                "sections": [{"modules": [{"type": "forum", "name": "Форум"}]}],
+            }
+        )
 
     # quiz с обоими источниками вопросов одновременно.
     with pytest.raises(ValidationError):
@@ -1242,6 +1422,7 @@ def test_course_schema_invalid_rejected() -> None:
 
 
 # === Оркестрация build_or_update_course (шаг 7) ==================================
+
 
 def _build_course_mock_transport() -> tuple[httpx.MockTransport, list[str]]:
     """MockTransport с ответами по wsfunction; фиксирует порядок вызовов."""
@@ -1252,28 +1433,54 @@ def _build_course_mock_transport() -> tuple[httpx.MockTransport, list[str]]:
         function = form.get("wsfunction", "")
         calls.append(function)
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": True,
-                "visible": form.get("visible", "0"), "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": True,
+                    "visible": form.get("visible", "0"),
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_import_xml":
-            return httpx.Response(200, json={
-                "success": True, "imported": 1, "skipped": 0, "categoryid": 8,
-                "questionids": [42], "warnings": [{"warningcode": "x", "item": None}],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "imported": 1,
+                    "skipped": 0,
+                    "categoryid": 8,
+                    "questionids": [42],
+                    "warnings": [{"warningcode": "x", "item": None}],
+                },
+            )
         if function == "local_mcp_populate_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 2, "modulesupdated": 1, "modulesdeleted": 0,
-                "modules": [
-                    {"modname": "book", "name": "Книга", "action": "updated", "cmid": 71},
-                ],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "sectionsprocessed": 1,
+                    "modulescreated": 2,
+                    "modulesupdated": 1,
+                    "modulesdeleted": 0,
+                    "modules": [
+                        {"modname": "book", "name": "Книга", "action": "updated", "cmid": 71},
+                    ],
+                    "warnings": [],
+                },
+            )
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
     return httpx.MockTransport(handler), calls
@@ -1282,24 +1489,39 @@ def _build_course_mock_transport() -> tuple[httpx.MockTransport, list[str]]:
 def test_build_or_update_course_impl_happy_path() -> None:
     """4 WS-вызова в правильном порядке; questionids из import_xml подставлены."""
     transport, calls = _build_course_mock_transport()
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс", "summary": "**Привет**",
-        "sections": [{
-            "sectionnum": 0, "name": "Введение", "modules": [
-                {"type": "label", "content": "# Привет"},
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "summary": "**Привет**",
+            "sections": [
                 {
-                    "type": "book", "name": "Книга",
-                    "chapters": [{"title": "Глава 1", "content": "Текст"}],
-                },
-                {
-                    "type": "quiz", "name": "Тест", "xmlcontent": VALID_XML,
-                },
+                    "sectionnum": 0,
+                    "name": "Введение",
+                    "modules": [
+                        {"type": "label", "content": "# Привет"},
+                        {
+                            "type": "book",
+                            "name": "Книга",
+                            "chapters": [{"title": "Глава 1", "content": "Текст"}],
+                        },
+                        {
+                            "type": "quiz",
+                            "name": "Тест",
+                            "xmlcontent": VALID_XML,
+                        },
+                    ],
+                }
             ],
-        }],
-    })
+        }
+    )
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=transport,
     )
     assert result["success"] is True
@@ -1326,38 +1548,70 @@ def test_build_or_update_course_replace_updates_module_in_place() -> None:
         form = dict(parse_qsl(request.content.decode()))
         function = form.get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": False,
-                "visible": form.get("visible", "0"), "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": False,
+                    "visible": form.get("visible", "0"),
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_populate_course":
             captured_modes.append(form.get("mode", ""))
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 0, "modulesupdated": 1, "modulesdeleted": 0,
-                "modules": [
-                    {"modname": "book", "name": "Книга", "action": "updated", "cmid": 71},
-                ],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "sectionsprocessed": 1,
+                    "modulescreated": 0,
+                    "modulesupdated": 1,
+                    "modulesdeleted": 0,
+                    "modules": [
+                        {"modname": "book", "name": "Книга", "action": "updated", "cmid": 71},
+                    ],
+                    "warnings": [],
+                },
+            )
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "sections": [{"sectionnum": 0, "modules": [
-            {
-                "type": "book", "name": "Книга",
-                "chapters": [{"title": "Глава 1", "content": "Новый текст"}],
-            },
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "sections": [
+                {
+                    "sectionnum": 0,
+                    "modules": [
+                        {
+                            "type": "book",
+                            "name": "Книга",
+                            "chapters": [{"title": "Глава 1", "content": "Новый текст"}],
+                        },
+                    ],
+                }
+            ],
+        }
+    )
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -1378,49 +1632,86 @@ def test_build_or_update_course_populates_form_fields() -> None:
         form = dict(parse_qsl(request.content.decode()))
         function = form.get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
             # summary передаётся как скалярное поле (не индексный синтаксис).
             captured["summary"] = [form[k] for k in form if k == "summary"]
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": False,
-                "visible": form.get("visible", "0"), "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": False,
+                    "visible": form.get("visible", "0"),
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_import_xml":
             # categoryname также скалярное поле.
             captured["categoryname"] = [v for k, v in form.items() if k == "categoryname"]
-            return httpx.Response(200, json={
-                "success": True, "imported": 1, "skipped": 0, "categoryid": 8,
-                "questionids": [42], "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "imported": 1,
+                    "skipped": 0,
+                    "categoryid": 8,
+                    "questionids": [42],
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_populate_course":
             captured["quiz_questionids"] = [v for k, v in form.items() if "[questionids][" in k]
             captured["quiz_maxgrade"] = [v for k, v in form.items() if "[maxgrade]" in k]
             captured["allow_shrink"] = [v for k, v in form.items() if k == "allow_shrink"]
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 2, "modulesupdated": 0, "modulesdeleted": 1,
-                "modules": [
-                    {"modname": "page", "name": "Страница", "action": "created", "cmid": 71},
-                    {"modname": "quiz", "name": "Тест", "action": "created", "cmid": 72},
-                ],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "sectionsprocessed": 1,
+                    "modulescreated": 2,
+                    "modulesupdated": 0,
+                    "modulesdeleted": 1,
+                    "modules": [
+                        {"modname": "page", "name": "Страница", "action": "created", "cmid": 71},
+                        {"modname": "quiz", "name": "Тест", "action": "created", "cmid": 72},
+                    ],
+                    "warnings": [],
+                },
+            )
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "summary": "**Привет**",
-        "sections": [{"modules": [
-            {"type": "page", "name": "Страница", "content": "Текст"},
-            {"type": "quiz", "name": "Тест", "xmlcontent": VALID_XML, "maxgrade": 25.5},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "summary": "**Привет**",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "page", "name": "Страница", "content": "Текст"},
+                        {"type": "quiz", "name": "Тест", "xmlcontent": VALID_XML, "maxgrade": 25.5},
+                    ]
+                }
+            ],
+        }
+    )
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -1444,31 +1735,63 @@ def test_build_or_update_course_passes_allow_shrink_true() -> None:
         form = dict(parse_qsl(request.content.decode()))
         function = form.get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": False,
-                "visible": form.get("visible", "0"), "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": False,
+                    "visible": form.get("visible", "0"),
+                    "warnings": [],
+                },
+            )
         assert function == "local_mcp_populate_course"
         captured.update(form)
-        return httpx.Response(200, json={
-            "success": True, "courseid": 15, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [],
+                "warnings": [],
+            },
+        )
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "sections": [{"modules": [
-            {"type": "page", "name": "Страница", "content": "Текст"},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "page", "name": "Страница", "content": "Текст"},
+                    ]
+                }
+            ],
+        }
+    )
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
-        mode="replace", allow_shrink=True,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
+        mode="replace",
+        allow_shrink=True,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -1485,30 +1808,61 @@ def test_build_or_update_course_append_passes_mode_and_default_allow_shrink() ->
         form = dict(parse_qsl(request.content.decode()))
         function = form.get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": False,
-                "visible": form.get("visible", "0"), "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": False,
+                    "visible": form.get("visible", "0"),
+                    "warnings": [],
+                },
+            )
         assert function == "local_mcp_populate_course"
         captured.update(form)
-        return httpx.Response(200, json={
-            "success": True, "courseid": 15, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [],
+                "warnings": [],
+            },
+        )
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "sections": [{"modules": [
-            {"type": "page", "name": "Страница", "content": "Текст"},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "page", "name": "Страница", "content": "Текст"},
+                    ]
+                }
+            ],
+        }
+    )
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         mode="append",
         moodle_transport=httpx.MockTransport(handler),
     )
@@ -1525,7 +1879,10 @@ def test_build_or_update_course_empty_args_tool_failure() -> None:
 
     settings = make_settings()
     result = _build_or_update_course_impl(
-        settings, "course-1", "", "Категория",
+        settings,
+        "course-1",
+        "",
+        "Категория",
         CourseSchema(shortname="ok", fullname="OK"),
         moodle_transport=httpx.MockTransport(handler),
     )
@@ -1534,7 +1891,10 @@ def test_build_or_update_course_empty_args_tool_failure() -> None:
     # Пустые shortname и category_name → те же controlled-ошибки без сети.
     for bad_short, bad_cat in (("   ", "Категория"), ("ok", "")):
         res = _build_or_update_course_impl(
-            settings, bad_short, "Полное имя", bad_cat,
+            settings,
+            bad_short,
+            "Полное имя",
+            bad_cat,
             CourseSchema(shortname="ok", fullname="OK"),
             moodle_transport=httpx.MockTransport(handler),
         )
@@ -1547,18 +1907,32 @@ def test_build_or_update_course_moodle_api_error_propagated() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         function = dict(parse_qsl(request.content.decode())).get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         # ensure_course падает с ошибкой Moodle.
-        return httpx.Response(200, json={
-            "success": False, "errorcode": "coursecreationfailed",
-            "error": "Не удалось создать курс",
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": False,
+                "errorcode": "coursecreationfailed",
+                "error": "Не удалось создать курс",
+            },
+        )
 
     schema = CourseSchema.model_validate({"shortname": "c", "fullname": "C"})
     result = _build_or_update_course_impl(
-        make_settings(), "c", "C", "Категория", schema,
+        make_settings(),
+        "c",
+        "C",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -1584,12 +1958,21 @@ def test_build_or_update_course_invalid_xml_rejected_before_network() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError("При невалидном XML сеть не должна вызываться")
 
-    schema = CourseSchema.model_validate({
-        "shortname": "c", "fullname": "C",
-        "sections": [{"modules": [{"type": "quiz", "name": "Тест", "xmlcontent": "<notquiz/>"}]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c",
+            "fullname": "C",
+            "sections": [
+                {"modules": [{"type": "quiz", "name": "Тест", "xmlcontent": "<notquiz/>"}]}
+            ],
+        }
+    )
     result = _build_or_update_course_impl(
-        make_settings(), "c", "C", "Категория", schema,
+        make_settings(),
+        "c",
+        "C",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -1605,47 +1988,84 @@ def test_build_or_update_course_mixed_quiz_sources() -> None:
         form = dict(parse_qsl(request.content.decode()))
         function = form.get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": False,
-                "visible": form.get("visible", "0"), "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": False,
+                    "visible": form.get("visible", "0"),
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_import_xml":
             import_categorynames.append(form.get("categoryname", ""))
-            return httpx.Response(200, json={
-                "success": True, "imported": 1, "skipped": 0, "categoryid": 8,
-                "questionids": [42], "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "imported": 1,
+                    "skipped": 0,
+                    "categoryid": 8,
+                    "questionids": [42],
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_populate_course":
             captured["questionids"] = [
                 (key, value) for key, value in form.items() if "questionids" in key
             ]
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 3, "modulesupdated": 0, "modulesdeleted": 0,
-                "modules": [
-                    {"modname": "quiz", "name": "Из XML", "action": "created", "cmid": 81},
-                    {"modname": "quiz", "name": "Из банка", "action": "created", "cmid": 82},
-                    {"modname": "quiz", "name": "Пустой", "action": "created", "cmid": 83},
-                ],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "sectionsprocessed": 1,
+                    "modulescreated": 3,
+                    "modulesupdated": 0,
+                    "modulesdeleted": 0,
+                    "modules": [
+                        {"modname": "quiz", "name": "Из XML", "action": "created", "cmid": 81},
+                        {"modname": "quiz", "name": "Из банка", "action": "created", "cmid": 82},
+                        {"modname": "quiz", "name": "Пустой", "action": "created", "cmid": 83},
+                    ],
+                    "warnings": [],
+                },
+            )
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "sections": [{"modules": [
-            {"type": "quiz", "name": "Из XML", "xmlcontent": VALID_XML},
-            {"type": "quiz", "name": "Из банка", "question_ids": [5, 6]},
-            {"type": "quiz", "name": "Пустой"},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "quiz", "name": "Из XML", "xmlcontent": VALID_XML},
+                        {"type": "quiz", "name": "Из банка", "question_ids": [5, 6]},
+                        {"type": "quiz", "name": "Пустой"},
+                    ]
+                }
+            ],
+        }
+    )
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -1667,6 +2087,7 @@ def test_build_or_update_course_mixed_quiz_sources() -> None:
 
 
 # === Регистрация инструментов ==================================================
+
 
 def test_server_registers_ten_tools() -> None:
 
@@ -1711,9 +2132,7 @@ def test_build_or_update_course_tool_jsonschema_exposes_course_schema() -> None:
     assert props["schema"] == {"$ref": "#/$defs/CourseSchema"}
 
     course = defs["CourseSchema"]
-    assert course["properties"]["sections"]["items"] == {
-        "$ref": "#/$defs/CourseSectionSchema"
-    }
+    assert course["properties"]["sections"]["items"] == {"$ref": "#/$defs/CourseSectionSchema"}
 
     section = defs["CourseSectionSchema"]
     # Поля секции (sectionnum, name) описаны явно, а не «спрятаны» в голом object.
@@ -1750,7 +2169,6 @@ def test_build_or_update_course_replace_documented() -> None:
     assert "cmid" in description
     assert "modulesupdated" in description
     assert "action" in description
-
 
 
 def test_build_or_update_course_tool_accepts_dict_and_model(
@@ -1796,6 +2214,7 @@ def test_build_or_update_course_tool_accepts_dict_and_model(
 
 # === find_courses (шаг 6) =====================================================
 
+
 def test_find_courses_success() -> None:
     """Форма запроса: wsfunction local_mcp_find_courses + query/categoryid/limit."""
 
@@ -1807,21 +2226,33 @@ def test_find_courses_success() -> None:
         assert form["categoryid"] == "7"
         assert form["offset"] == "0"
         assert form["limit"] == "5"
-        return httpx.Response(200, json={
-            "success": True,
-            "courses": [
-                {
-                    "id": 3, "shortname": "math-1", "fullname": "Математика",
-                    "categoryid": 7, "categoryname": "Наука", "visible": True,
-                },
-            ],
-            "total": 1,
-            "has_more": False,
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courses": [
+                    {
+                        "id": 3,
+                        "shortname": "math-1",
+                        "fullname": "Математика",
+                        "categoryid": 7,
+                        "categoryname": "Наука",
+                        "visible": True,
+                    },
+                ],
+                "total": 1,
+                "has_more": False,
+                "warnings": [],
+            },
+        )
 
     result = _find_courses_impl(
-        make_settings(), "math", 7, 0, 5, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        "math",
+        7,
+        0,
+        5,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert [course["id"] for course in result["courses"]] == [3]
@@ -1834,13 +2265,21 @@ def test_find_courses_moodle_api_error() -> None:
     """Ответ success=false от WS превращается в ToolFailure, а не в исключение."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "success": False,
-            "warnings": [{"warningcode": "findcoursesdb", "message": "DB error"}],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": False,
+                "warnings": [{"warningcode": "findcoursesdb", "message": "DB error"}],
+            },
+        )
 
     result = _find_courses_impl(
-        make_settings(), "", 0, 0, 20, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        "",
+        0,
+        0,
+        20,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "Поиск курсов не выполнен" in result["error"]
@@ -1870,6 +2309,7 @@ def test_find_courses_tool_forwards_args(monkeypatch: pytest.MonkeyPatch) -> Non
 
 # === _resolve_course_id (шаг 6) ===============================================
 
+
 class _StubCourseClient:
     """Двойник MoodleClient: только find_courses (для _resolve_course_id)."""
 
@@ -1889,12 +2329,14 @@ class _StubCourseClient:
         offset: int = 0,
         limit: int = 20,
     ) -> dict[str, object]:
-        self.calls.append({
-            "query": query,
-            "category_id": category_id,
-            "offset": offset,
-            "limit": limit,
-        })
+        self.calls.append(
+            {
+                "query": query,
+                "category_id": category_id,
+                "offset": offset,
+                "limit": limit,
+            }
+        )
         index = len(self.calls) - 1
         page = self.pages[index] if index < len(self.pages) else []
         return {
@@ -1920,24 +2362,26 @@ def test_resolve_course_id_numeric_string() -> None:
 
 def test_resolve_course_id_shortname_exact_match() -> None:
     """Точное совпадение shortname без учёта регистра даёт id курса."""
-    client = _StubCourseClient([
-        {"id": 5, "shortname": "math", "fullname": "Математика"},
-        {"id": 6, "shortname": "math-advanced", "fullname": "Математика (углублённая)"},
-    ])
+    client = _StubCourseClient(
+        [
+            {"id": 5, "shortname": "math", "fullname": "Математика"},
+            {"id": 6, "shortname": "math-advanced", "fullname": "Математика (углублённая)"},
+        ]
+    )
 
     assert _resolve_course_id(client, "MATH") == 5  # type: ignore[arg-type]
     # Подстрочное совпадение (math-advanced) отбрасывается: резолв однозначен.
-    assert client.calls == [
-        {"query": "MATH", "category_id": 0, "offset": 0, "limit": 50}
-    ]
+    assert client.calls == [{"query": "MATH", "category_id": 0, "offset": 0, "limit": 50}]
 
 
 def test_resolve_course_id_shortname_ambiguous() -> None:
     """Два курса с одинаковым shortname — ошибка с просьбой уточнить идентификатор."""
-    client = _StubCourseClient([
-        {"id": 5, "shortname": "math"},
-        {"id": 9, "shortname": " Math "},
-    ])
+    client = _StubCourseClient(
+        [
+            {"id": 5, "shortname": "math"},
+            {"id": 9, "shortname": " Math "},
+        ]
+    )
 
     with pytest.raises(MoodleApiError, match="Найдено 2 курсов"):
         _resolve_course_id(client, "math")  # type: ignore[arg-type]
@@ -1953,9 +2397,7 @@ def test_resolve_course_id_shortname_not_found() -> None:
 
 def test_resolve_course_id_paginates_has_more() -> None:
     """has_more=True на 1-й странице -> запрос offset=limit; совпадение на 2-й резолвится."""
-    first_page = [
-        {"id": 100 + index, "shortname": f"math-advanced-{index}"} for index in range(50)
-    ]
+    first_page = [{"id": 100 + index, "shortname": f"math-advanced-{index}"} for index in range(50)]
     client = _StubCourseClient(
         [],
         pages=[
@@ -1970,6 +2412,7 @@ def test_resolve_course_id_paginates_has_more() -> None:
 
 # === Резолв shortname в инструментах чтения материалов (шаг 6) ================
 
+
 def test_list_course_materials_resolves_shortname() -> None:
     """courseid по shortname резолвится через find_courses, затем читается структура."""
     functions: list[str] = []
@@ -1979,37 +2422,51 @@ def test_list_course_materials_resolves_shortname() -> None:
         functions.append(form["wsfunction"])
         if form["wsfunction"] == "local_mcp_find_courses":
             assert form["query"] == "my-course"
-            return httpx.Response(200, json={
-                "success": True,
-                "courses": [
-                    {
-                        "id": 4, "shortname": "my-course", "fullname": "Мой курс",
-                        "categoryid": 1, "categoryname": "Категория", "visible": True,
-                    },
-                ],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courses": [
+                        {
+                            "id": 4,
+                            "shortname": "my-course",
+                            "fullname": "Мой курс",
+                            "categoryid": 1,
+                            "categoryname": "Категория",
+                            "visible": True,
+                        },
+                    ],
+                    "warnings": [],
+                },
+            )
         assert form["wsfunction"] == "local_mcp_get_course_structure"
         assert form["courseid"] == "4"
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 4,
-            "fullname": "Мой курс",
-            "shortname": "my-course",
-            "idnumber": "",
-            "sections": [{
-                "sectionid": 1,
-                "section": 0,
-                "name": "Общее",
-                "summary": "",
-                "visible": True,
-                "available": True,
-                "modules": [],
-            }],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 4,
+                "fullname": "Мой курс",
+                "shortname": "my-course",
+                "idnumber": "",
+                "sections": [
+                    {
+                        "sectionid": 1,
+                        "section": 0,
+                        "name": "Общее",
+                        "summary": "",
+                        "visible": True,
+                        "available": True,
+                        "modules": [],
+                    }
+                ],
+            },
+        )
 
     result = _list_course_materials_impl(
-        make_settings(), "my-course", moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        "my-course",
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert result["courseid"] == 4
@@ -2027,7 +2484,9 @@ def test_list_course_materials_shortname_not_found() -> None:
         return httpx.Response(200, json={"success": True, "courses": [], "warnings": []})
 
     result = _list_course_materials_impl(
-        make_settings(), "missing", moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        "missing",
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "не найден" in result["error"]
@@ -2042,34 +2501,51 @@ def test_get_course_materials_resolves_shortname() -> None:
         form = dict(parse_qsl(request.content.decode()))
         functions.append(form["wsfunction"])
         if form["wsfunction"] == "local_mcp_find_courses":
-            return httpx.Response(200, json={
-                "success": True,
-                "courses": [
-                    {
-                        "id": 4, "shortname": "my-course", "fullname": "Мой курс",
-                        "categoryid": 1, "categoryname": "Категория", "visible": True,
-                    },
-                ],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courses": [
+                        {
+                            "id": 4,
+                            "shortname": "my-course",
+                            "fullname": "Мой курс",
+                            "categoryid": 1,
+                            "categoryname": "Категория",
+                            "visible": True,
+                        },
+                    ],
+                    "warnings": [],
+                },
+            )
         assert form["wsfunction"] == "local_mcp_get_module_content"
         assert form["courseid"] == "4"
         assert form["cmids[0]"] == "10"
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 4,
-            "modules": [
-                {
-                    "cmid": 10, "modname": "page", "name": "P1",
-                    "content": "Текст страницы.", "format": "markdown",
-                    "truncated": False, "warnings": [],
-                },
-            ],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 4,
+                "modules": [
+                    {
+                        "cmid": 10,
+                        "modname": "page",
+                        "name": "P1",
+                        "content": "Текст страницы.",
+                        "format": "markdown",
+                        "truncated": False,
+                        "warnings": [],
+                    },
+                ],
+                "warnings": [],
+            },
+        )
 
     result = _get_course_materials_impl(
-        make_settings(), "my-course", [10], moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        "my-course",
+        [10],
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert result["courseid"] == 4
@@ -2090,14 +2566,22 @@ def test_cleanup_empty_sections_success() -> None:
         assert form["courseid"] == "15"
         # Moodle PARAM_BOOL принимает только 0/1 (не 'true'/'false' от httpx).
         assert form["dryrun"] == "0"
-        return httpx.Response(200, json={
-            "success": True, "courseid": 15, "deletedcount": 2,
-            "sections": [{"section": 3, "name": "Секция 3"}, {"section": 1, "name": ""}],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "deletedcount": 2,
+                "sections": [{"section": 3, "name": "Секция 3"}, {"section": 1, "name": ""}],
+                "warnings": [],
+            },
+        )
 
     result: DeleteEmptySectionsResult = _delete_empty_sections_impl(
-        make_settings(), 15, False, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        15,
+        False,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert result["courseid"] == 15
@@ -2115,24 +2599,41 @@ def test_cleanup_empty_sections_resolves_shortname() -> None:
         functions.append(form["wsfunction"])
         if form["wsfunction"] == "local_mcp_find_courses":
             assert form["query"] == "my-course"
-            return httpx.Response(200, json={
-                "success": True,
-                "courses": [{
-                    "id": 4, "shortname": "my-course", "fullname": "Мой курс",
-                    "categoryid": 1, "categoryname": "Категория", "visible": True,
-                }],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courses": [
+                        {
+                            "id": 4,
+                            "shortname": "my-course",
+                            "fullname": "Мой курс",
+                            "categoryid": 1,
+                            "categoryname": "Категория",
+                            "visible": True,
+                        }
+                    ],
+                    "warnings": [],
+                },
+            )
         assert form["wsfunction"] == "local_mcp_delete_empty_sections"
         assert form["courseid"] == "4"
-        return httpx.Response(200, json={
-            "success": True, "courseid": 4, "deletedcount": 1,
-            "sections": [{"section": 2, "name": "Секция 2"}],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 4,
+                "deletedcount": 1,
+                "sections": [{"section": 2, "name": "Секция 2"}],
+                "warnings": [],
+            },
+        )
 
     result = _delete_empty_sections_impl(
-        make_settings(), "my-course", True, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        "my-course",
+        True,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
     assert result["deletedcount"] == 1
@@ -2143,13 +2644,18 @@ def test_cleanup_empty_sections_moodle_api_error() -> None:
     """Ответ success=false от WS превращается в ToolFailure, а не в исключение."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "success": False,
-            "warnings": [{"warningcode": "deleteerrordb", "message": "DB error"}],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": False,
+                "warnings": [{"warningcode": "deleteerrordb", "message": "DB error"}],
+            },
+        )
 
     result = _delete_empty_sections_impl(
-        make_settings(), 15, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        15,
+        moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
     assert "Удаление пустых секций не выполнено" in result["error"]
@@ -2182,40 +2688,72 @@ def test_build_or_update_course_remove_empty_sections() -> None:
         function = form.get("wsfunction", "")
         calls.append(function)
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": True, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": True,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_populate_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-                "modules": [], "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "sectionsprocessed": 1,
+                    "modulescreated": 1,
+                    "modulesupdated": 0,
+                    "modulesdeleted": 0,
+                    "modules": [],
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_delete_empty_sections":
             assert form["courseid"] == "15"
             assert form["dryrun"] == "0"
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "deletedcount": 2,
-                "sections": [
-                    {"section": 3, "name": "Секция 3"},
-                    {"section": 1, "name": ""},
-                ],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "deletedcount": 2,
+                    "sections": [
+                        {"section": 3, "name": "Секция 3"},
+                        {"section": 1, "name": ""},
+                    ],
+                    "warnings": [],
+                },
+            )
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "remove_empty_sections": True,
-        "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "remove_empty_sections": True,
+            "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
+        }
+    )
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -2225,44 +2763,72 @@ def test_build_or_update_course_remove_empty_sections() -> None:
     # Счётчик удалённых секций — в сводке результата (только при включённом флаге).
     assert result["sectionsdeleted"] == 2
 
+
 def test_build_or_update_course_propagates_populate_warnings() -> None:
     """warnings WS populate_course (например, о неудачном обновлении quiz) доходят до ответа."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
         function = form.get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": True, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": True,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_populate_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 0, "modulesupdated": 1, "modulesdeleted": 0,
-                "modules": [
-                    {"modname": "quiz", "name": "Тест", "action": "updated", "cmid": 71},
-                ],
-                "warnings": [
-                    {
-                        "warningcode": "populatequizupdatefailed",
-                        "item": "sections[0].modules[0]",
-                        "message": "The quiz could not be updated in place.",
-                        "messagecode": "populateerror_quizupdatefailed",
-                    },
-                ],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "sectionsprocessed": 1,
+                    "modulescreated": 0,
+                    "modulesupdated": 1,
+                    "modulesdeleted": 0,
+                    "modules": [
+                        {"modname": "quiz", "name": "Тест", "action": "updated", "cmid": 71},
+                    ],
+                    "warnings": [
+                        {
+                            "warningcode": "populatequizupdatefailed",
+                            "item": "sections[0].modules[0]",
+                            "message": "The quiz could not be updated in place.",
+                            "messagecode": "populateerror_quizupdatefailed",
+                        },
+                    ],
+                },
+            )
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
+        }
+    )
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -2274,41 +2840,78 @@ def test_build_or_update_course_propagates_populate_warnings() -> None:
 
 def test_build_or_update_course_propagates_cleanup_warnings() -> None:
     """warnings WS delete_empty_sections также попадают в сводку build_or_update_course."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
         function = form.get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": True, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": True,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_populate_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-                "modules": [], "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "sectionsprocessed": 1,
+                    "modulescreated": 1,
+                    "modulesupdated": 0,
+                    "modulesdeleted": 0,
+                    "modules": [],
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_delete_empty_sections":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "deletedcount": 0, "sections": [],
-                "warnings": [
-                    {"warningcode": "deleteerroraccessdenied", "item": "section",
-                     "message": "Access denied"},
-                ],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "deletedcount": 0,
+                    "sections": [],
+                    "warnings": [
+                        {
+                            "warningcode": "deleteerroraccessdenied",
+                            "item": "section",
+                            "message": "Access denied",
+                        },
+                    ],
+                },
+            )
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "remove_empty_sections": True,
-        "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "remove_empty_sections": True,
+            "sections": [{"sectionnum": 0, "modules": [{"type": "label", "content": "# Привет"}]}],
+        }
+    )
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "Тестовый курс", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -2316,32 +2919,46 @@ def test_build_or_update_course_propagates_cleanup_warnings() -> None:
     assert [w["warningcode"] for w in result["warnings"]] == ["deleteerroraccessdenied"]
 
 
-
-
 def test_course_schema_remove_empty_sections_default_false() -> None:
     """Поле remove_empty_sections по умолчанию False; явный True валидируется."""
-    default_schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс", "sections": [{"sectionnum": 0}],
-    })
+    default_schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [{"sectionnum": 0}],
+        }
+    )
     assert default_schema.remove_empty_sections is False
 
-    explicit_schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс", "remove_empty_sections": True,
-        "sections": [{"sectionnum": 0}],
-    })
+    explicit_schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "remove_empty_sections": True,
+            "sections": [{"sectionnum": 0}],
+        }
+    )
     assert explicit_schema.remove_empty_sections is True
 
 
 # === Ресурсы: ResourceModule + upload_draft_file + upload_course_resource ======
 
+
 def test_resource_module_in_schema() -> None:
     """CourseSchema принимает resource-модуль; payload отдаёт modname/draftitemid/display."""
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"modules": [
-            {"type": "resource", "name": "F", "file_path": "/tmp/x.txt", "display": 4},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "resource", "name": "F", "file_path": "/tmp/x.txt", "display": 4},
+                    ]
+                }
+            ],
+        }
+    )
     module = schema.sections[0].modules[0]
     assert isinstance(module, ResourceModule)
     assert module.file_path == "/tmp/x.txt"
@@ -2357,15 +2974,28 @@ def test_resource_module_in_schema() -> None:
 
 # === url-модуль и per-module visible (шаги 4–5) ===============================
 
+
 def test_url_module_in_schema() -> None:
     """CourseSchema принимает url-модуль; payload отдаёт modname/externalurl/display/visible."""
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"modules": [
-            {"type": "url", "name": "Wiki", "externalurl": "https://wiki.example.com/Page",
-             "display": 2, "visible": 0},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "modules": [
+                        {
+                            "type": "url",
+                            "name": "Wiki",
+                            "externalurl": "https://wiki.example.com/Page",
+                            "display": 2,
+                            "visible": 0,
+                        },
+                    ]
+                }
+            ],
+        }
+    )
     module = schema.sections[0].modules[0]
     assert isinstance(module, UrlModule)
     assert module.externalurl == "https://wiki.example.com/Page"
@@ -2384,26 +3014,40 @@ def test_url_module_in_schema() -> None:
 def test_url_module_invalid_externalurl_rejected() -> None:
     """Не-URL в externalurl отклоняется валидатором схемы."""
     with pytest.raises(ValidationError, match=r"externalurl must be a valid http\(s\) URL"):
-        CourseSchema.model_validate({
-            "shortname": "c-1", "fullname": "Курс",
-            "sections": [{"modules": [
-                {"type": "url", "name": "Broken", "externalurl": "not a url"},
-            ]}],
-        })
+        CourseSchema.model_validate(
+            {
+                "shortname": "c-1",
+                "fullname": "Курс",
+                "sections": [
+                    {
+                        "modules": [
+                            {"type": "url", "name": "Broken", "externalurl": "not a url"},
+                        ]
+                    }
+                ],
+            }
+        )
 
 
 def test_module_visible_serialized() -> None:
     """visible модуля (0/1) попадает в payload; visible секции не перетирается модулями."""
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{
-            "sectionnum": 1, "name": "S1", "visible": 1,
-            "modules": [
-                {"type": "page", "name": "P", "content": "text", "visible": 0},
-                {"type": "label", "content": "Приветствие"},
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "sectionnum": 1,
+                    "name": "S1",
+                    "visible": 1,
+                    "modules": [
+                        {"type": "page", "name": "P", "content": "text", "visible": 0},
+                        {"type": "label", "content": "Приветствие"},
+                    ],
+                }
             ],
-        }],
-    })
+        }
+    )
     payload = section_to_payload(schema.sections[0])
     assert payload["visible"] == 1
     assert payload["modules"][0]["visible"] == 0
@@ -2416,23 +3060,42 @@ def test_populate_course_serializes_allow_shrink() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(dict(parse_qsl(request.content.decode())))
-        return httpx.Response(200, json={
-            "success": True, "courseid": 2, "sectionsprocessed": 1,
-            "modulescreated": 0, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "sectionsprocessed": 1,
+                "modulescreated": 0,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [],
+                "warnings": [],
+            },
+        )
 
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"sectionnum": 1, "modules": [
-            {"type": "page", "name": "Страница", "content": "Текст"},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "sectionnum": 1,
+                    "modules": [
+                        {"type": "page", "name": "Страница", "content": "Текст"},
+                    ],
+                }
+            ],
+        }
+    )
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.populate_course(
-            2, [section_to_payload(schema.sections[0])], allow_shrink=True,
+            2,
+            [section_to_payload(schema.sections[0])],
+            allow_shrink=True,
         )
 
     assert result["success"] is True
@@ -2446,20 +3109,37 @@ def test_populate_course_allow_shrink_defaults_to_zero() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(dict(parse_qsl(request.content.decode())))
-        return httpx.Response(200, json={
-            "success": True, "courseid": 2, "sectionsprocessed": 1,
-            "modulescreated": 0, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "sectionsprocessed": 1,
+                "modulescreated": 0,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [],
+                "warnings": [],
+            },
+        )
 
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"sectionnum": 1, "modules": [
-            {"type": "page", "name": "Страница", "content": "Текст"},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "sectionnum": 1,
+                    "modules": [
+                        {"type": "page", "name": "Страница", "content": "Текст"},
+                    ],
+                }
+            ],
+        }
+    )
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.populate_course(2, [section_to_payload(schema.sections[0])])
 
@@ -2473,24 +3153,45 @@ def test_populate_course_serializes_url_fields() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(dict(parse_qsl(request.content.decode())))
-        return httpx.Response(200, json={
-            "success": True, "courseid": 2, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [],
+                "warnings": [],
+            },
+        )
 
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{
-            "sectionnum": 1, "name": "S1", "visible": 1,
-            "modules": [
-                {"type": "url", "name": "Wiki", "externalurl": "https://wiki.example.com/Page",
-                 "display": 4, "visible": 0},
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "sectionnum": 1,
+                    "name": "S1",
+                    "visible": 1,
+                    "modules": [
+                        {
+                            "type": "url",
+                            "name": "Wiki",
+                            "externalurl": "https://wiki.example.com/Page",
+                            "display": 4,
+                            "visible": 0,
+                        },
+                    ],
+                }
             ],
-        }],
-    })
+        }
+    )
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.populate_course(2, [section_to_payload(schema.sections[0])])
 
@@ -2509,22 +3210,43 @@ def test_get_course_structure_visible_int_and_url() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
         assert form["wsfunction"] == "local_mcp_get_course_structure"
-        return httpx.Response(200, json={
-            "success": True, "courseid": 2, "fullname": "Курс", "shortname": "K",
-            "idnumber": "", "warnings": [],
-            "sections": [{
-                "sectionid": 1, "section": 1, "name": "S1", "summary": "",
-                "visible": 0, "available": True,
-                "modules": [{
-                    "cmid": 10, "modname": "url", "name": "Wiki", "visible": 0,
-                    "url": "https://wiki.example.com/Page", "uservisible": True,
-                    "supported": True, "char_count_estimate": 0,
-                }],
-            }],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "fullname": "Курс",
+                "shortname": "K",
+                "idnumber": "",
+                "warnings": [],
+                "sections": [
+                    {
+                        "sectionid": 1,
+                        "section": 1,
+                        "name": "S1",
+                        "summary": "",
+                        "visible": 0,
+                        "available": True,
+                        "modules": [
+                            {
+                                "cmid": 10,
+                                "modname": "url",
+                                "name": "Wiki",
+                                "visible": 0,
+                                "url": "https://wiki.example.com/Page",
+                                "uservisible": True,
+                                "supported": True,
+                                "char_count_estimate": 0,
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
 
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.get_course_structure(2)
 
@@ -2544,13 +3266,20 @@ def test_upload_draft_file_client() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
         captured.update(form)
-        return httpx.Response(200, json={
-            "success": True, "draftitemid": 77, "filename": "x.txt",
-            "filesize": 5, "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "draftitemid": 77,
+                "filename": "x.txt",
+                "filesize": 5,
+                "warnings": [],
+            },
+        )
 
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.upload_draft_file("x.txt", b"hello")
 
@@ -2572,9 +3301,13 @@ def test_upload_draft_file_too_large() -> None:
         calls.append(request.url.path)
         return httpx.Response(200, json={"success": True})
 
-    with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
-    ) as client, pytest.raises(MoodleApiError, match="больше 15 МБ"):
+    with (
+        MoodleClient(
+            settings=make_settings(),
+            transport=httpx.MockTransport(handler),
+        ) as client,
+        pytest.raises(MoodleApiError, match="больше 15 МБ"),
+    ):
         client.upload_draft_file("big.bin", b"A" * (15 * 1024 * 1024 + 1))
 
     assert calls == []
@@ -2609,22 +3342,41 @@ def test_upload_course_resource_success(tmp_path: Path) -> None:
         if function == "local_mcp_upload_draft_file":
             assert form["filename"] == "notes.txt"
             assert form["contentbase64"] == base64.b64encode(b"content").decode("ascii")
-            return httpx.Response(200, json={
-                "success": True, "draftitemid": 42, "filename": "notes.txt",
-                "filesize": 7, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "draftitemid": 42,
+                    "filename": "notes.txt",
+                    "filesize": 7,
+                    "warnings": [],
+                },
+            )
         assert function == "local_mcp_populate_course"
         captured.update(form)
         assert form["allow_shrink"] == "0"
-        return httpx.Response(200, json={
-            "success": True, "courseid": 15, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [{"modname": "resource", "name": "Notes", "action": "created", "cmid": 99}],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "resource", "name": "Notes", "action": "created", "cmid": 99}
+                ],
+                "warnings": [],
+            },
+        )
 
     result = _upload_course_resource_impl(
-        make_settings(resource_root=str(tmp_path)), 15, 2, "Notes", str(file_path),
+        make_settings(resource_root=str(tmp_path)),
+        15,
+        2,
+        "Notes",
+        str(file_path),
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -2645,7 +3397,11 @@ def test_upload_course_resource_missing_file(tmp_path: Path) -> None:
         return httpx.Response(200, json={"success": True})
 
     result = _upload_course_resource_impl(
-        make_settings(resource_root=str(tmp_path)), 15, 1, "Notes", str(tmp_path / "missing.txt"),
+        make_settings(resource_root=str(tmp_path)),
+        15,
+        1,
+        "Notes",
+        str(tmp_path / "missing.txt"),
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -2664,7 +3420,12 @@ def test_upload_course_resource_invalid_display(tmp_path: Path) -> None:
         return httpx.Response(200, json={"success": True})
 
     result = _upload_course_resource_impl(
-        make_settings(), 15, 1, "Notes", str(file_path), display=7,
+        make_settings(),
+        15,
+        1,
+        "Notes",
+        str(file_path),
+        display=7,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -2684,38 +3445,75 @@ def test_build_or_update_course_resource_uploads_file(tmp_path: Path) -> None:
         function = form["wsfunction"]
         functions.append(function)
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": True, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": True,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_upload_draft_file":
             assert form["filename"] == "doc.txt"
-            return httpx.Response(200, json={
-                "success": True, "draftitemid": 42, "filename": "doc.txt",
-                "filesize": 3, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "draftitemid": 42,
+                    "filename": "doc.txt",
+                    "filesize": 3,
+                    "warnings": [],
+                },
+            )
         assert function == "local_mcp_populate_course"
         captured.update(form)
-        return httpx.Response(200, json={
-            "success": True, "courseid": 15, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [{"modname": "resource", "name": "Doc", "action": "created", "cmid": 99}],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "resource", "name": "Doc", "action": "created", "cmid": 99}
+                ],
+                "warnings": [],
+            },
+        )
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "sections": [{"modules": [
-            {"type": "resource", "name": "Doc", "file_path": str(file_path)},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "resource", "name": "Doc", "file_path": str(file_path)},
+                    ]
+                }
+            ],
+        }
+    )
 
     result = _build_or_update_course_impl(
         make_settings(resource_root=str(tmp_path)),
-        "course-1", "Тестовый курс", "Категория", schema,
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -2743,22 +3541,42 @@ def test_upload_course_resource_remote_file_success() -> None:
         if function == "local_mcp_upload_draft_file":
             assert form["filename"] == "remote.txt"
             assert form["contentbase64"] == content_b64
-            return httpx.Response(200, json={
-                "success": True, "draftitemid": 42, "filename": "remote.txt",
-                "filesize": len(content), "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "draftitemid": 42,
+                    "filename": "remote.txt",
+                    "filesize": len(content),
+                    "warnings": [],
+                },
+            )
         assert function == "local_mcp_populate_course"
         captured.update(form)
-        return httpx.Response(200, json={
-            "success": True, "courseid": 15, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [{"modname": "resource", "name": "Remote", "action": "created", "cmid": 99}],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "resource", "name": "Remote", "action": "created", "cmid": 99}
+                ],
+                "warnings": [],
+            },
+        )
 
     result = _upload_course_resource_impl(
-        make_settings(), 15, 2, "Remote", "",
-        filename="remote.txt", file_content_base64=content_b64,
+        make_settings(),
+        15,
+        2,
+        "Remote",
+        "",
+        filename="remote.txt",
+        file_content_base64=content_b64,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -2780,7 +3598,11 @@ def test_upload_course_resource_both_sources_rejected(tmp_path: Path) -> None:
         return httpx.Response(200, json={"success": True})
 
     result = _upload_course_resource_impl(
-        make_settings(), 15, 1, "Notes", str(file_path),
+        make_settings(),
+        15,
+        1,
+        "Notes",
+        str(file_path),
         filename="remote.txt",
         file_content_base64=base64.b64encode(b"content").decode("ascii"),
         moodle_transport=httpx.MockTransport(handler),
@@ -2799,7 +3621,11 @@ def test_upload_course_resource_no_source_rejected() -> None:
         return httpx.Response(200, json={"success": True})
 
     result = _upload_course_resource_impl(
-        make_settings(), 15, 1, "Notes", "",
+        make_settings(),
+        15,
+        1,
+        "Notes",
+        "",
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -2816,8 +3642,13 @@ def test_upload_course_resource_base64_invalid() -> None:
         return httpx.Response(200, json={"success": True})
 
     result = _upload_course_resource_impl(
-        make_settings(), 15, 1, "Notes", "",
-        filename="notes.txt", file_content_base64="not base64!!!",
+        make_settings(),
+        15,
+        1,
+        "Notes",
+        "",
+        filename="notes.txt",
+        file_content_base64="not base64!!!",
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -2836,8 +3667,13 @@ def test_upload_course_resource_filename_path_traversal() -> None:
     content_b64 = base64.b64encode(b"content").decode("ascii")
     for bad_name in ("../x", "a/b.txt", "evil\x00.txt", ".."):
         result = _upload_course_resource_impl(
-            make_settings(), 15, 1, "Notes", "",
-            filename=bad_name, file_content_base64=content_b64,
+            make_settings(),
+            15,
+            1,
+            "Notes",
+            "",
+            filename=bad_name,
+            file_content_base64=content_b64,
             moodle_transport=httpx.MockTransport(handler),
         )
         assert result["success"] is False
@@ -2855,8 +3691,13 @@ def test_upload_course_resource_remote_too_large() -> None:
 
     huge = b"A" * (15 * 1024 * 1024 + 1)
     result = _upload_course_resource_impl(
-        make_settings(), 15, 1, "Notes", "",
-        filename="big.bin", file_content_base64=base64.b64encode(huge).decode("ascii"),
+        make_settings(),
+        15,
+        1,
+        "Notes",
+        "",
+        filename="big.bin",
+        file_content_base64=base64.b64encode(huge).decode("ascii"),
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -2898,13 +3739,20 @@ def test_delete_empty_sections_bool_form_values(dry_run: bool, expected: str) ->
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(dict(parse_qsl(request.content.decode())))
-        return httpx.Response(200, json={
-            "success": True, "courseid": 15, "deletedcount": 0,
-            "sections": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "deletedcount": 0,
+                "sections": [],
+                "warnings": [],
+            },
+        )
 
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.delete_empty_sections(15, dry_run=dry_run)
 
@@ -2921,22 +3769,36 @@ def test_cleanup_empty_sections_dry_run_form_value(dry_run: bool) -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(dict(parse_qsl(request.content.decode())))
-        return httpx.Response(200, json={
-            "success": True, "courseid": 15, "deletedcount": 0,
-            "sections": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "deletedcount": 0,
+                "sections": [],
+                "warnings": [],
+            },
+        )
 
     result = _delete_empty_sections_impl(
-        make_settings(), 15, dry_run, moodle_transport=httpx.MockTransport(handler),
+        make_settings(),
+        15,
+        dry_run,
+        moodle_transport=httpx.MockTransport(handler),
     )
 
     assert result["success"] is True
     assert captured["dryrun"] == ("1" if dry_run else "0")
 
+
 def test_parse_transport_args_defaults_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
     """Без CLI-флагов и env — дефолтный транспорт stdio с параметрами по умолчанию."""
     for var in (
-        "MCP_TRANSPORT", "MCP_HOST", "MCP_PORT", "MCP_PATH", "MCP_MAX_REQUEST_BODY_SIZE",
+        "MCP_TRANSPORT",
+        "MCP_HOST",
+        "MCP_PORT",
+        "MCP_PATH",
+        "MCP_MAX_REQUEST_BODY_SIZE",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -2972,11 +3834,16 @@ def test_parse_transport_args_cli_overrides_env(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("MCP_HOST", "0.0.0.0")
     monkeypatch.setenv("MCP_PORT", "9000")
 
-    config = parse_transport_args([
-        "--transport", "streamable-http",
-        "--host", "127.0.0.1",
-        "--port", "8000",
-    ])
+    config = parse_transport_args(
+        [
+            "--transport",
+            "streamable-http",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8000",
+        ]
+    )
 
     assert config["transport"] == "streamable-http"
     assert config["host"] == "127.0.0.1"
@@ -2997,64 +3864,102 @@ def test_parse_transport_args_rejects_unknown_transport(
         parse_transport_args([])
 
 
-
 # === idnumber модулей (шаг 4, v0.7.0) ========================================
+
 
 def test_course_schema_idnumber_validates() -> None:
     """idnumber: None допустим, 100 символов ок, 101 символ -> ValidationError."""
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"modules": [
-            {"type": "label", "content": "Текст"},
-            {"type": "page", "name": "P", "content": "x"},
-            {"type": "book", "name": "B"},
-            {"type": "resource", "name": "R", "file_path": "/tmp/a.txt"},
-            {"type": "url", "name": "U", "externalurl": "https://e.com/"},
-            {"type": "quiz", "name": "Q", "question_ids": [1]},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "label", "content": "Текст"},
+                        {"type": "page", "name": "P", "content": "x"},
+                        {"type": "book", "name": "B"},
+                        {"type": "resource", "name": "R", "file_path": "/tmp/a.txt"},
+                        {"type": "url", "name": "U", "externalurl": "https://e.com/"},
+                        {"type": "quiz", "name": "Q", "question_ids": [1]},
+                    ]
+                }
+            ],
+        }
+    )
     for module in schema.sections[0].modules:
         assert module.idnumber is None
 
     long_ok = "a" * 100
-    ok_schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"modules": [
-            {"type": "page", "name": "P", "idnumber": long_ok},
-        ]}],
-    })
+    ok_schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "page", "name": "P", "idnumber": long_ok},
+                    ]
+                }
+            ],
+        }
+    )
     assert section_to_payload(ok_schema.sections[0])["modules"][0]["idnumber"] == long_ok
 
     with pytest.raises(ValidationError):
-        CourseSchema.model_validate({
-            "shortname": "c-1", "fullname": "Курс",
-            "sections": [{"modules": [
-                {"type": "page", "name": "P", "idnumber": "a" * 101},
-            ]}],
-        })
+        CourseSchema.model_validate(
+            {
+                "shortname": "c-1",
+                "fullname": "Курс",
+                "sections": [
+                    {
+                        "modules": [
+                            {"type": "page", "name": "P", "idnumber": "a" * 101},
+                        ]
+                    }
+                ],
+            }
+        )
 
 
 def test_section_to_payload_emits_idnumber() -> None:
     """section_to_payload кладёт idnumber во все типы модулей (пустая строка по умолчанию)."""
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"modules": [
-            {"type": "label", "content": "Метка", "idnumber": "L1"},
-            {"type": "page", "name": "P", "content": "x", "idnumber": "P1"},
-            {"type": "book", "name": "B", "idnumber": "B1"},
-            {"type": "resource", "name": "R", "file_path": "/tmp/a.txt", "idnumber": "R1"},
-            {"type": "url", "name": "U", "externalurl": "https://e.com/", "idnumber": "U1"},
-            {"type": "quiz", "name": "Q", "question_ids": [1], "idnumber": "Q1"},
-            {"type": "page", "name": "NoId", "content": "y"},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "label", "content": "Метка", "idnumber": "L1"},
+                        {"type": "page", "name": "P", "content": "x", "idnumber": "P1"},
+                        {"type": "book", "name": "B", "idnumber": "B1"},
+                        {
+                            "type": "resource",
+                            "name": "R",
+                            "file_path": "/tmp/a.txt",
+                            "idnumber": "R1",
+                        },
+                        {
+                            "type": "url",
+                            "name": "U",
+                            "externalurl": "https://e.com/",
+                            "idnumber": "U1",
+                        },
+                        {"type": "quiz", "name": "Q", "question_ids": [1], "idnumber": "Q1"},
+                        {"type": "page", "name": "NoId", "content": "y"},
+                    ]
+                }
+            ],
+        }
+    )
     payload = section_to_payload(schema.sections[0])
     idnumbers = [module["idnumber"] for module in payload["modules"]]
     assert idnumbers == ["L1", "P1", "B1", "R1", "U1", "Q1", ""]
 
 
-
 # === include_system и idnumber (шаг 5, v0.7.0) ===============================
+
 
 def test_get_course_structure_passes_include_system() -> None:
     """include_system уходит в форму как 1/0 и пробрасывается из impl-функции."""
@@ -3063,19 +3968,25 @@ def test_get_course_structure_passes_include_system() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         captured.clear()
         captured.update(dict(parse_qsl(request.content.decode())))
-        return httpx.Response(200, json={
-            "success": True,
-            "courseid": 2,
-            "fullname": "Курс",
-            "shortname": "K",
-            "idnumber": "",
-            "sections": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "fullname": "Курс",
+                "shortname": "K",
+                "idnumber": "",
+                "sections": [],
+            },
+        )
 
     transport = httpx.MockTransport(handler)
     for flag, expected in ((False, "0"), (True, "1")):
         result = _list_course_materials_impl(
-            make_settings(), 2, include_system=flag, moodle_transport=transport,
+            make_settings(),
+            2,
+            include_system=flag,
+            moodle_transport=transport,
         )
         assert result["success"] is True
         assert captured["wsfunction"] == "local_mcp_get_course_structure"
@@ -3089,21 +4000,38 @@ def test_populate_course_serializes_idnumber() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         # keep_blank_values: пустой idnumber тоже должен быть виден в форме.
         captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
-        return httpx.Response(200, json={
-            "success": True, "courseid": 2, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [],
+                "warnings": [],
+            },
+        )
 
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"sectionnum": 1, "modules": [
-            {"type": "page", "name": "Страница", "content": "Текст", "idnumber": "Q1"},
-            {"type": "page", "name": "Без номера", "content": "Текст"},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "sectionnum": 1,
+                    "modules": [
+                        {"type": "page", "name": "Страница", "content": "Текст", "idnumber": "Q1"},
+                        {"type": "page", "name": "Без номера", "content": "Текст"},
+                    ],
+                }
+            ],
+        }
+    )
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         client.populate_course(2, [section_to_payload(schema.sections[0])])
 
@@ -3112,6 +4040,7 @@ def test_populate_course_serializes_idnumber() -> None:
 
 
 # === shortanswer (шаг 1: quiz_builder) ========================================
+
 
 def test_generate_shortanswer_from_agent_spec() -> None:
     """shortanswer: строка в answers становится вариантом с fraction=100."""
@@ -3154,13 +4083,15 @@ def test_generate_shortanswer_usecase_and_fraction() -> None:
 def test_generate_shortanswer_requires_100_fraction() -> None:
     """Без варианта с fraction=100 сборка падает с QuizBuildError."""
     with pytest.raises(QuizBuildError, match="fraction=100"):
-        build_quiz_xml([
-            {
-                "type": "shortanswer",
-                "questiontext": "Вопрос",
-                "answers": [{"text": "ответ", "fraction": 50}],
-            }
-        ])
+        build_quiz_xml(
+            [
+                {
+                    "type": "shortanswer",
+                    "questiontext": "Вопрос",
+                    "answers": [{"text": "ответ", "fraction": 50}],
+                }
+            ]
+        )
 
 
 def test_generate_shortanswer_wildcard_and_hyphens() -> None:
@@ -3184,17 +4115,17 @@ def test_generate_shortanswer_wildcard_and_hyphens() -> None:
 # === shortanswer (шаг 2: quiz_xml) ============================================
 
 SHORTANSWER_XML = (
-    '<quiz>'
+    "<quiz>"
     '  <question type="shortanswer">'
-    '    <name><text>Короткий ответ</text></name>'
+    "    <name><text>Короткий ответ</text></name>"
     '    <questiontext format="html">'
-    '<text><![CDATA[Сколько секунд в минуте?]]></text></questiontext>'
-    '    <defaultgrade>1.0000000</defaultgrade>'
-    '    <usecase>0</usecase>'
+    "<text><![CDATA[Сколько секунд в минуте?]]></text></questiontext>"
+    "    <defaultgrade>1.0000000</defaultgrade>"
+    "    <usecase>0</usecase>"
     '    <answer fraction="100" format="html"><text><![CDATA[60]]></text></answer>'
     '    <answer fraction="0" format="html"><text><![CDATA[30]]></text></answer>'
-    '  </question>'
-    '</quiz>'
+    "  </question>"
+    "</quiz>"
 )
 
 
@@ -3223,22 +4154,28 @@ def test_validate_shortanswer_no_100_fraction_answer() -> None:
 
 # === create_quiz: санитизация intro (шаг 3) ===================================
 
+
 def test_create_quiz_sanitizes_intro() -> None:
     """intro очищается по whitelist: <script> и on*-атрибуты вырезаются до отправки."""
     captured: dict[str, str] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(dict(parse_qsl(request.content.decode())))
-        return httpx.Response(200, json={
-            "success": True,
-            "quizid": 5,
-            "cmid": 9,
-            "url": "http://moodle.test/mod/quiz/view.php?id=9",
-            "addedcount": 0,
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "quizid": 5,
+                "cmid": 9,
+                "url": "http://moodle.test/mod/quiz/view.php?id=9",
+                "addedcount": 0,
+            },
+        )
 
     result = _create_quiz_impl(
-        make_settings(), 2, "Тест",
+        make_settings(),
+        2,
+        "Тест",
         intro='<p>ok</p><script>alert(1)</script><a onclick="x">z</a>',
         moodle_transport=httpx.MockTransport(handler),
     )
@@ -3250,6 +4187,7 @@ def test_create_quiz_sanitizes_intro() -> None:
 
 
 # === Issue #9: immutable defaults и негативные pytest (шаг 4) =================
+
 
 def test_schema_list_defaults_are_not_shared() -> None:
     """default_factory=list: дефолтные списки моделей не разделяются экземплярами."""
@@ -3282,7 +4220,8 @@ def test_moodle_http_error_exposes_status_code() -> None:
 
     with (
         MoodleClient(
-            settings=make_settings(), transport=httpx.MockTransport(handler),
+            settings=make_settings(),
+            transport=httpx.MockTransport(handler),
         ) as client,
         pytest.raises(MoodleHTTPError) as exc_info,
     ):
@@ -3299,29 +4238,41 @@ def test_populate_course_isolated() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
-        return httpx.Response(200, json={
-            "success": True, "courseid": 7, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [{"cmid": 12, "modname": "page", "action": "created"}],
-            "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 7,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [{"cmid": 12, "modname": "page", "action": "created"}],
+                "warnings": [],
+            },
+        )
 
-    sections = [{
-        "sectionnum": 1,
-        "name": "Введение",
-        "summary": "<p>HTML</p>",
-        "visible": 1,
-        "modules": [{
-            "modname": "page",
-            "name": "Страница",
-            "intro": "",
-            "content": "<p>Текст</p>",
+    sections = [
+        {
+            "sectionnum": 1,
+            "name": "Введение",
+            "summary": "<p>HTML</p>",
             "visible": 1,
-            "idnumber": "",
-        }],
-    }]
+            "modules": [
+                {
+                    "modname": "page",
+                    "name": "Страница",
+                    "intro": "",
+                    "content": "<p>Текст</p>",
+                    "visible": 1,
+                    "idnumber": "",
+                }
+            ],
+        }
+    ]
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.populate_course(7, sections, mode="append", allow_shrink=True)
 
@@ -3337,13 +4288,21 @@ def test_populate_course_isolated() -> None:
 
 def test_idnumber_duplicates_passed_through_to_payload() -> None:
     """Дубликаты idnumber не блокируются на Python-слое (предупреждение даёт PHP)."""
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{"sectionnum": 1, "modules": [
-            {"type": "page", "name": "P1", "idnumber": "DUP"},
-            {"type": "page", "name": "P2", "idnumber": "DUP"},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "sectionnum": 1,
+                    "modules": [
+                        {"type": "page", "name": "P1", "idnumber": "DUP"},
+                        {"type": "page", "name": "P2", "idnumber": "DUP"},
+                    ],
+                }
+            ],
+        }
+    )
     payload = section_to_payload(schema.sections[0])
     assert [module["idnumber"] for module in payload["modules"]] == ["DUP", "DUP"]
 
@@ -3362,7 +4321,11 @@ def test_upload_course_resource_without_resource_root_rejected(tmp_path: Path) -
         return httpx.Response(200, json={"success": True})
 
     result = _upload_course_resource_impl(
-        make_settings(), 15, 1, "Notes", str(file_path),
+        make_settings(),
+        15,
+        1,
+        "Notes",
+        str(file_path),
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -3384,7 +4347,11 @@ def test_upload_course_resource_path_outside_root_rejected(tmp_path: Path) -> No
 
     for candidate in (str(secret), str(root / ".." / "secret.txt")):
         result = _upload_course_resource_impl(
-            make_settings(resource_root=str(root)), 15, 1, "Notes", candidate,
+            make_settings(resource_root=str(root)),
+            15,
+            1,
+            "Notes",
+            candidate,
             moodle_transport=httpx.MockTransport(handler),
         )
         assert result["success"] is False
@@ -3402,7 +4369,11 @@ def test_upload_course_resource_symlink_outside_root_rejected(tmp_path: Path) ->
     link.symlink_to(secret)
 
     result = _upload_course_resource_impl(
-        make_settings(resource_root=str(root)), 15, 1, "Notes", str(link),
+        make_settings(resource_root=str(root)),
+        15,
+        1,
+        "Notes",
+        str(link),
         moodle_transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
     )
     assert result["success"] is False
@@ -3481,6 +4452,7 @@ def test_bearer_middleware_passes_authorized_request() -> None:
 
 # === W9/W10/W11: валидация и границы (шаг 6) ==================================
 
+
 def test_course_schema_sectionnum_over_max_rejected() -> None:
     """sectionnum=201 выходит за верхнюю границу le=200 -> ValidationError."""
     with pytest.raises(ValidationError):
@@ -3498,7 +4470,10 @@ def test_get_course_materials_max_chars_over_cap_rejected() -> None:
         raise AssertionError("При превышении cap max_chars сеть не должна вызываться")
 
     result = _get_course_materials_impl(
-        make_settings(), 2, [10], max_chars=200001,
+        make_settings(),
+        2,
+        [10],
+        max_chars=200001,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -3512,7 +4487,9 @@ def test_import_invalid_xml_has_quizvalidationfailed_errorcode() -> None:
         raise AssertionError("Сеть не должна вызываться при невалидном XML")
 
     result = _import_quiz_xml_impl(
-        make_settings(), 2, "<root></root>",
+        make_settings(),
+        2,
+        "<root></root>",
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -3528,39 +4505,76 @@ def test_build_course_categoryname_sanitizes_slash() -> None:
         form = dict(parse_qsl(request.content.decode()))
         function = form.get("wsfunction", "")
         if function == "local_mcp_find_or_create_category":
-            return httpx.Response(200, json={
-                "success": True, "categoryid": 7, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "categoryid": 7,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_ensure_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "created": False, "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "created": False,
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_import_xml":
             captured.append(form.get("categoryname", ""))
-            return httpx.Response(200, json={
-                "success": True, "imported": 1, "skipped": 0, "categoryid": 8,
-                "questionids": [42], "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "imported": 1,
+                    "skipped": 0,
+                    "categoryid": 8,
+                    "questionids": [42],
+                    "warnings": [],
+                },
+            )
         if function == "local_mcp_populate_course":
-            return httpx.Response(200, json={
-                "success": True, "courseid": 15, "sectionsprocessed": 1,
-                "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-                "modules": [
-                    {"modname": "quiz", "name": "Тест", "action": "created", "cmid": 72},
-                ],
-                "warnings": [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "courseid": 15,
+                    "sectionsprocessed": 1,
+                    "modulescreated": 1,
+                    "modulesupdated": 0,
+                    "modulesdeleted": 0,
+                    "modules": [
+                        {"modname": "quiz", "name": "Тест", "action": "created", "cmid": 72},
+                    ],
+                    "warnings": [],
+                },
+            )
         raise AssertionError(f"Неожиданный wsfunction: {function}")
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "A/B",
-        "sections": [{"modules": [
-            {"type": "quiz", "name": "Тест", "xmlcontent": VALID_XML},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "A/B",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "quiz", "name": "Тест", "xmlcontent": VALID_XML},
+                    ]
+                }
+            ],
+        }
+    )
 
     result = _build_or_update_course_impl(
-        make_settings(), "course-1", "A/B", "Категория", schema,
+        make_settings(),
+        "course-1",
+        "A/B",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is True
@@ -3579,17 +4593,27 @@ def test_build_course_resource_preflight_before_network(tmp_path: Path) -> None:
         functions.append(form.get("wsfunction", ""))
         return httpx.Response(200, json={"success": True})
 
-    schema = CourseSchema.model_validate({
-        "shortname": "course-1", "fullname": "Тестовый курс",
-        "sections": [{"modules": [
-            {"type": "resource", "name": "First", "file_path": str(existing)},
-            {"type": "resource", "name": "Second", "file_path": str(missing)},
-        ]}],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "course-1",
+            "fullname": "Тестовый курс",
+            "sections": [
+                {
+                    "modules": [
+                        {"type": "resource", "name": "First", "file_path": str(existing)},
+                        {"type": "resource", "name": "Second", "file_path": str(missing)},
+                    ]
+                }
+            ],
+        }
+    )
 
     result = _build_or_update_course_impl(
         make_settings(resource_root=str(tmp_path)),
-        "course-1", "Тестовый курс", "Категория", schema,
+        "course-1",
+        "Тестовый курс",
+        "Категория",
+        schema,
         moodle_transport=httpx.MockTransport(handler),
     )
     assert result["success"] is False
@@ -3611,6 +4635,7 @@ def test_decode_resource_base64_with_newlines() -> None:
 
 
 # === Этап 3 (mod_assign): AssignModule и сериализация (шаг 6) ==================
+
 
 def test_assign_module_validation() -> None:
     """AssignModule: дефолты и отказы валидации для grade/submissiontypes/idnumber."""
@@ -3636,14 +4661,23 @@ def test_assign_module_validation() -> None:
 
 def test_assign_section_to_payload() -> None:
     """section_to_payload: assign с duedate=None → 0, submissiontypes строкой."""
-    section = CourseSectionSchema.model_validate({
-        "sectionnum": 1,
-        "modules": [{
-            "type": "assign", "name": "HW", "intro": "**Do** it",
-            "duedate": None, "allowsubmissionsfromdate": 0,
-            "grade": 75.5, "submissiontypes": "onlinetext,file", "visible": 0,
-        }],
-    })
+    section = CourseSectionSchema.model_validate(
+        {
+            "sectionnum": 1,
+            "modules": [
+                {
+                    "type": "assign",
+                    "name": "HW",
+                    "intro": "**Do** it",
+                    "duedate": None,
+                    "allowsubmissionsfromdate": 0,
+                    "grade": 75.5,
+                    "submissiontypes": "onlinetext,file",
+                    "visible": 0,
+                }
+            ],
+        }
+    )
     payload = section_to_payload(section)
     modules = payload["modules"]
     assert isinstance(modules, list)
@@ -3664,25 +4698,44 @@ def test_populate_course_serializes_assign_fields() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(dict(parse_qsl(request.content.decode())))
-        return httpx.Response(200, json={
-            "success": True, "courseid": 2, "sectionsprocessed": 1,
-            "modulescreated": 1, "modulesupdated": 0, "modulesdeleted": 0,
-            "modules": [], "warnings": [],
-        })
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [],
+                "warnings": [],
+            },
+        )
 
-    schema = CourseSchema.model_validate({
-        "shortname": "c-1", "fullname": "Курс",
-        "sections": [{
-            "sectionnum": 1,
-            "modules": [{
-                "type": "assign", "name": "HW", "duedate": 1893456000,
-                "allowsubmissionsfromdate": 100, "grade": 50.0,
-                "submissiontypes": "file",
-            }],
-        }],
-    })
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "sectionnum": 1,
+                    "modules": [
+                        {
+                            "type": "assign",
+                            "name": "HW",
+                            "duedate": 1893456000,
+                            "allowsubmissionsfromdate": 100,
+                            "grade": 50.0,
+                            "submissiontypes": "file",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
     with MoodleClient(
-        settings=make_settings(), transport=httpx.MockTransport(handler),
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.populate_course(2, [section_to_payload(schema.sections[0])])
 
@@ -3693,4 +4746,3 @@ def test_populate_course_serializes_assign_fields() -> None:
     assert captured["sections[0][modules][0][allowsubmissionsfromdate]"] == "100"
     assert captured["sections[0][modules][0][grade]"] == "50.0"
     assert captured["sections[0][modules][0][submissiontypes]"] == "file"
-

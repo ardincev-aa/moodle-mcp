@@ -815,9 +815,7 @@ class MoodleClient:
             "moodlewsrestformat": "json",
         }
         # bool → 1/0: Moodle PARAM_BOOL отклоняет строки 'true'/'false' от httpx.
-        request_data.update(
-            {key: normalize_ws_bool(value) for key, value in payload.items()}
-        )
+        request_data.update({key: normalize_ws_bool(value) for key, value in payload.items()})
 
         try:
             response = self._client.post(

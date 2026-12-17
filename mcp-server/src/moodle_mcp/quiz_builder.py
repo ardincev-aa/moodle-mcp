@@ -330,4 +330,3 @@ def build_quiz_xml(questions: Sequence[QuizQuestionSpec | dict[str, object]]) ->
         lines.extend(_render_question(_coerce(question)))
     lines.append("</quiz>")
     return "\n".join(lines)
-

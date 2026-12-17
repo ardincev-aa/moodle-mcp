@@ -59,9 +59,7 @@ _RAW_TAG_NAME_PATTERN = re.compile(r"<\s*/?\s*([^\W\d_][\w-]*)")
 _NEGATIVE_FEEDBACK = re.compile(
     r"^(неверн|неправильн|не\s+верн|ложн|ложь|false|incorrect|not\s+true)", re.IGNORECASE
 )
-_AFFIRMATIVE_FEEDBACK = re.compile(
-    r"^(верн|правильн|истин|true|correct)", re.IGNORECASE
-)
+_AFFIRMATIVE_FEEDBACK = re.compile(r"^(верн|правильн|истин|true|correct)", re.IGNORECASE)
 
 
 class QuizXmlError(ValueError):
@@ -221,7 +219,7 @@ def _check_truefalse_feedback(question: ET.Element, warnings: list[str]) -> None
     if not correct_feedback and wrong_feedback:
         raise QuizXmlError(
             f"Вопрос truefalse '{label}': feedback задан только у неправильного варианта — "
-            "у правильного (fraction=\"100\") он пуст, подписи вариантов перепутаны."
+            'у правильного (fraction="100") он пуст, подписи вариантов перепутаны.'
         )
     if not correct_feedback and not wrong_feedback:
         warnings.append(f"вопрос truefalse '{label}': у обоих вариантов пустой feedback")
@@ -351,4 +349,3 @@ def _check_text_scripts(question: ET.Element, warnings: list[str]) -> None:
             warnings.append(
                 f"вопрос '{label}': кириллица и латиница внутри слова: {mixed_tokens[:3]}"
             )
-

@@ -72,6 +72,7 @@ TRUNCATION_MARKER = (
     " через get_course_materials(courseid, cmids=[...]).]"
 )
 
+
 class CourseMaterialsResult(TypedDict):
     """Успешный результат инструмента get_course_materials (текст с учётом обрезки)."""
 
@@ -232,8 +233,7 @@ def _is_unresolved_module(module: ModuleContent) -> bool:
     if module.get("modname"):
         return False
     return any(
-        (warning.get("warningcode") == "cmnotfound")
-        for warning in (module.get("warnings") or [])
+        (warning.get("warningcode") == "cmnotfound") for warning in (module.get("warnings") or [])
     )
 
 
@@ -590,9 +590,7 @@ def get_course_materials(
     @return CourseMaterialsResult (materials, total_chars, returned_chars, truncated,
         omitted_cmids, modules) либо ToolFailure при ошибке.
     """
-    return _get_course_materials_impl(
-        Settings(), courseid, cmids, max_chars
-    )
+    return _get_course_materials_impl(Settings(), courseid, cmids, max_chars)
 
 
 @mcp.tool()
@@ -804,15 +802,20 @@ def build_or_update_course(
             schema = CourseSchema.model_validate(schema)
         except ValidationError as exc:
             details = "; ".join(
-                f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
-                for err in exc.errors()
+                f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}" for err in exc.errors()
             )
             return _failure(f"Схема CourseSchema некорректна. {details}")
 
     settings = Settings()  # pydantic BaseSettings читает MOODLE_URL/MOODLE_TOKEN из .env
     return _build_or_update_course_impl(
-        settings, shortname, fullname, category_name, schema, mode=mode,
-        allow_shrink=allow_shrink, visible_on_create=visible_on_create,
+        settings,
+        shortname,
+        fullname,
+        category_name,
+        schema,
+        mode=mode,
+        allow_shrink=allow_shrink,
+        visible_on_create=visible_on_create,
     )
 
 
@@ -861,20 +864,21 @@ class BearerAuthMiddleware:
             return
         raw_headers = cast(list[tuple[bytes, bytes]], scope.get("headers") or [])
         headers = {
-            key.decode("latin-1").lower(): value.decode("latin-1")
-            for key, value in raw_headers
+            key.decode("latin-1").lower(): value.decode("latin-1") for key, value in raw_headers
         }
         if not _bearer_token_ok(headers.get("authorization"), self._expected_token):
             body = b'{"error":"unauthorized"}'
-            await send({
-                "type": "http.response.start",
-                "status": 401,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode("ascii")),
-                    (b"www-authenticate", b"Bearer"),
-                ],
-            })
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 401,
+                    "headers": [
+                        (b"content-type", b"application/json"),
+                        (b"content-length", str(len(body)).encode("ascii")),
+                        (b"www-authenticate", b"Bearer"),
+                    ],
+                }
+            )
             await send({"type": "http.response.body", "body": body})
             return
         await self._app(scope, receive, send)
@@ -992,4 +996,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
