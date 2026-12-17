@@ -4,6 +4,19 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-17 → Гигиена phpcs 0/0, NIT и финализация v0.8.0 (#48)
+
+- **Шаг 1 (PHP):** `lang/en/local_mcp.php` — файловый docblock + алфавитная сортировка ключей.
+- **Шаг 2 (PHP):** `content_helper.php` — `error_log`→`debugging(...,DEBUG_DEVELOPER)`, CASE-блоки, комменты, NIT 4 (перенос `require_once`).
+- **Шаг 3 (PHP):** `create_quiz.php` — error_log, docblock/@param, комменты.
+- **Шаг 4 (PHP):** `import_xml.php` — error_log, docblock, длинные строки, NIT 5 (`$catnode->parentNode->removeChild`).
+- **Шаг 5 (PHP):** `populate_course.php` — error_log, docblock/@param, комменты.
+- **Шаг 6 (PHP, [CLOUD]):** малые external-файлы (`ensure_course`/`find_or_create_category`/`delete_empty_sections`/`upload_draft_file`) — error_log, docblock, MOODLE_INTERNAL.
+- **Шаг 7 (PHP, [CLOUD]):** warning-only файлы + NIT 1 (`include_system`) + NIT 3 (событие `chapter_created` в `book_helper::add_book_chapters`).
+- **Шаг 8 (Python):** `ruff format` в `mcp-server/`.
+- **Шаг 9 (Docs, [CLOUD]):** DEPLOYMENT/moodle-api-notes/README/ARCHITECTURE/CHANGELOG.
+- **Гейты:** `phpcs --standard=moodle public/local/mcp` → 0/0; PHPUnit `local_mcp_testsuite`; `ruff check`/`pytest`.
+
 ## 2026-12-16 → Релиз v0.8.0 (версии, MySQL 8.4 staging, документация)
 
 - **Версии:** PHP-плагин `local_mcp` — `version.php = 2026121602`, `release = '0.8.0'`; Python MCP-сервер — `0.8.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
