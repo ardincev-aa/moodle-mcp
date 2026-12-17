@@ -141,13 +141,23 @@ services:
 
 1. Включите веб-сервисы (**Site administration -> Advanced features -> Enable web services**) и протокол **REST** (**Site administration -> Server -> Web services -> Manage protocols**).
 2. Создайте выделенную **сервисную учётную запись** (например, `mcp_service`). Не используйте суперадминистратора `admin`.
-3. Назначьте сервисному пользователю **отдельную роль с минимально необходимыми правами** в системном контексте (не `manager` целиком, если это допустимо политикой). Минимальный набор capability для работы инструментов:
-   - управление курсами и категориями: `moodle/course:create`, `moodle/course:update`, `moodle/course:changecategory`, `moodle/course:manageactivities`, `moodle/category:manage`;
-   - создание модулей: `mod/label:addinstance`, `mod/page:addinstance`, `mod/book:addinstance`, `mod/quiz:addinstance`, `mod/resource:addinstance`, `mod/url:addinstance`;
-   - банк вопросов и тесты: `moodle/question:add`, `moodle/question:useall`, `moodle/question:viewall`, `mod/quiz:viewreports`;
-   - чтение курсов/материалов: `moodle/course:view`, `moodle/course:viewhiddencourses`, `moodle/course:viewhiddensections`, `moodle/course:ignoreavailabilityrestrictions`;
-   - загрузка draft-файлов: `moodle/user:manageownfiles`;
-   - веб-сервисы: `webservice/rest:use`.
+3. Назначьте сервисному пользователю **отдельную роль с минимально необходимыми правами** в системном контексте (не `manager` целиком, если это допустимо политикой). Эталон — кастомная роль `mcp_service` с уровнями контекста `CONTEXT_SYSTEM`, `CONTEXT_COURSECAT`, `CONTEXT_COURSE` (её создаёт `staging/setup_service_user.php`). Минимальный набор capability для работы инструментов (строгий профиль v0.8.0):
+
+   | Группа | Capability |
+   |---|---|
+   | Управление курсами и категориями | `moodle/course:create`, `moodle/course:update`, `moodle/course:changecategory`, `moodle/course:manageactivities`, `moodle/course:movesections`, `moodle/course:sectionvisibility`, `moodle/category:manage`, `moodle/category:viewhiddencategories` |
+   | Создание модулей | `mod/label:addinstance`, `mod/page:addinstance`, `mod/book:addinstance`, `mod/quiz:addinstance`, `mod/resource:addinstance`, `mod/url:addinstance`, `mod/assign:addinstance` |
+   | Банк вопросов и тесты | `moodle/question:add`, `moodle/question:useall`, `moodle/question:viewall`, `moodle/question:managecategory`, `mod/quiz:manage`, `mod/quiz:viewreports` |
+   | Чтение курсов и материалов | `moodle/course:view`, `moodle/course:viewhiddencourses`, `moodle/course:viewhiddenactivities`, `moodle/course:viewhiddensections`, `moodle/course:ignoreavailabilityrestrictions`, `mod/page:view`, `mod/quiz:view`, `mod/resource:view`, `mod/url:view`, `mod/assign:view`, `mod/qbank:view` |
+   | Загрузка draft-файлов | `moodle/user:manageownfiles` |
+   | Веб-сервисы | `webservice/rest:use` |
+
+   Примечания:
+   - `mod/assign:addinstance`, `mod/assign:view` — поддержка `mod_assign` в v0.8.0;
+   - `mod/quiz:manage` — обновление существующего теста (`create_quiz::update_quiz`), `moodle/question:managecategory` — создание категорий банка вопросов при импорте;
+   - `moodle/course:viewhiddenactivities` — обязательна для импорта вопросов: системный банк `mod_qbank` создаётся скрытым, а `import_xml::execute()` вызывает `validate_context()` на его контексте (`require_login` требует доступ к скрытому модулю);
+   - `booktool/importhtml:import` **не требуется**: главы книг создаются плагином напрямую через API `book_chapters`, HTML-импорт (`booktool/importhtml`) не используется;
+   - `mod/*:view` для модулей сервиса перечислены явно, т.к. роль `user` (выдаётся всем залогиненным) не содержит `mod/quiz:view`, `mod/assign:view`, `mod/qbank:view`.
 4. Включите сервис **`mcp`** (*shortname* `mcp`, компонент `local_mcp`, содержит 10 функций `local_mcp_*`) и добавьте сервисного пользователя в список **Authorised users** сервиса.
 5. Выпустите для пользователя **постоянный токен** (Site administration -> Server -> Web services -> Manage tokens, либо через CLI/скрипт `staging/setup_service_user.php`).
 
