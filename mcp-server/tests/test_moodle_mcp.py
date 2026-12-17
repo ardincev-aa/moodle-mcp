@@ -2307,6 +2307,34 @@ def test_find_courses_tool_forwards_args(monkeypatch: pytest.MonkeyPatch) -> Non
     assert captured == [("math", 7, 0, 5)]
 
 
+def test_find_courses_rejects_negative_offset() -> None:
+    """offset < 0 -> ToolFailure с явным текстом, без сетевого вызова."""
+    result = _find_courses_impl(make_settings(), "math", 0, -1, 10)
+    assert result["success"] is False
+    assert "offset" in result["error"]
+
+
+def test_find_courses_rejects_limit_above_max() -> None:
+    """limit > 200 -> ToolFailure (диапазон 1..200), без сетевого вызова."""
+    result = _find_courses_impl(make_settings(), "math", 0, 0, 201)
+    assert result["success"] is False
+    assert "limit" in result["error"]
+
+
+def test_find_courses_rejects_limit_below_one() -> None:
+    """limit < 1 -> ToolFailure, без сетевого вызова."""
+    result = _find_courses_impl(make_settings(), "math", 0, 0, 0)
+    assert result["success"] is False
+    assert "limit" in result["error"]
+
+
+def test_find_courses_rejects_negative_category_id() -> None:
+    """category_id < 0 -> ToolFailure, без сетевого вызова."""
+    result = _find_courses_impl(make_settings(), "math", -5, 0, 10)
+    assert result["success"] is False
+    assert "category_id" in result["error"]
+
+
 # === _resolve_course_id (шаг 6) ===============================================
 
 

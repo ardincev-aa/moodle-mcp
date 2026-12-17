@@ -1033,7 +1033,7 @@ Body text", (string) $mdmod['content']);
         $this->assertNotNull($mod);
         $this->assertSame('markdown', $mod['format']);
         $this->assertStringContainsString('Do the assignment', (string) $mod['content']);
-        $this->assertStringContainsString('Макс. балл', (string) $mod['content']);
+        $this->assertStringContainsString('Max grade', (string) $mod['content']);
     }
 
     /**

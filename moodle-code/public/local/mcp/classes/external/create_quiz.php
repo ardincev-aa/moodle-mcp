@@ -38,6 +38,7 @@ require_once($CFG->dirroot . '/mod/quiz/classes/quiz_settings.php');
  * actions happen: section placement, grade item setup, completion tracking and events.
  * Questions are attached one by one with quiz_add_quiz_question(); each failure is captured
  * as a warning instead of aborting the whole creation, since the quiz itself is already valid.
+ * This class also hosts update_quiz(), the in-place quiz update path used by populate_course.
  *
  * @package    local_mcp
  * @copyright  2026 onwards

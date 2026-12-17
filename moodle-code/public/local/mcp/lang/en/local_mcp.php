@@ -24,6 +24,10 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['assigncontent_allowfrom'] = 'Submissions start: {$a}';
+$string['assigncontent_duedate'] = 'Due date: {$a}';
+$string['assigncontent_maxgrade'] = 'Max grade: {$a}';
+$string['assigncontent_submissiontypes'] = 'Submission types: {$a}';
 $string['categoryerror_accessdenied'] = 'You do not have permission to manage course categories.';
 $string['categoryerror_createfailed'] = 'The course category could not be created. Check the server logs for details.';
 $string['categoryerror_db'] = 'A database error occurred while working with categories. Check the server logs for details.';

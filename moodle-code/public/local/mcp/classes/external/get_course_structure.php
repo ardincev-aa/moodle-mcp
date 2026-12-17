@@ -151,6 +151,8 @@ class get_course_structure extends external_api {
     public static function execute(int $courseid, bool $includesystem = false): array {
         global $DB;
 
+        // The WS parameter is 'include_system' (with underscore) to match the Python client;
+        // the PHP variable omits the underscore per Moodle's variable naming convention.
         $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => $courseid,
             'include_system' => $includesystem,
@@ -287,6 +289,7 @@ class get_course_structure extends external_api {
      * @return array|null Structure for this module, or null when it should be skipped.
      */
     protected static function build_module_structure(\cm_info $cm, bool $includesystem = false): ?array {
+        global $DB;
         if (!$cm->uservisible) {
             return null;
         }
@@ -302,7 +305,6 @@ class get_course_structure extends external_api {
             return null;
         }
         [$supported, $estimate] = self::evaluate_module_content_support($cm);
-        global $DB;
         // Idnumber is not part of the cached cm_info payload, so read it from the
         // course_modules record (DML API, cross-DB safe).
         $idnumber = (string) $DB->get_field('course_modules', 'idnumber', ['id' => $cm->id], IGNORE_MISSING);
@@ -328,10 +330,10 @@ class get_course_structure extends external_api {
      * @return string The external URL, or an empty string for non-url modules.
      */
     protected static function get_module_external_url(\cm_info $cm): string {
+        global $DB;
         if ($cm->modname !== 'url') {
             return '';
         }
-        global $DB;
         $externalurl = $DB->get_field('url', 'externalurl', ['id' => $cm->instance], IGNORE_MISSING);
         if (!is_string($externalurl)) {
             return '';

@@ -422,13 +422,21 @@ class get_module_content extends external_api {
 
         $blocks = [];
         if ((float) $assign->grade > 0) {
-            $blocks[] = 'Макс. балл: ' . format_float((float) $assign->grade, 2, false, true);
+            $blocks[] = get_string(
+                'assigncontent_maxgrade',
+                'local_mcp',
+                format_float((float) $assign->grade, 2, false, true)
+            );
         }
         if ((int) $assign->duedate > 0) {
-            $blocks[] = 'Срок сдачи: ' . userdate((int) $assign->duedate);
+            $blocks[] = get_string('assigncontent_duedate', 'local_mcp', userdate((int) $assign->duedate));
         }
         if ((int) $assign->allowsubmissionsfromdate > 0) {
-            $blocks[] = 'Начало приёма: ' . userdate((int) $assign->allowsubmissionsfromdate);
+            $blocks[] = get_string(
+                'assigncontent_allowfrom',
+                'local_mcp',
+                userdate((int) $assign->allowsubmissionsfromdate)
+            );
         }
 
         // The value column is TEXT, so compare it through sql_compare_text() to stay
@@ -440,7 +448,11 @@ class get_module_content extends external_api {
             [(int) $cm->instance, 'assignsubmission', 'enabled', '1']
         );
         if (!empty($types)) {
-            $blocks[] = 'Типы сдачи: ' . implode(', ', array_map('strval', $types));
+            $blocks[] = get_string(
+                'assigncontent_submissiontypes',
+                'local_mcp',
+                implode(', ', array_map('strval', $types))
+            );
         }
 
         $intro = content_helper::html_to_clean_text((string) $assign->intro);
