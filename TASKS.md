@@ -1,110 +1,106 @@
-# Текущий план: Автонастройка роли mcp_service, CLI и UI-мастер (Issue #50, v0.9.0)
-**Issue:** #50
+# Текущий план: Патч-релиз v0.9.1 — #51 file_path, #52 mode=replace, #53 setup/deprecation
 
-> Эталон 34 capability и логики — `staging/setup_service_user.php` + `docs/DEPLOYMENT.md` §3.2.
-> ⚠️ Shortname WS-сервиса = `mcp` (НЕ `local_mcp`, как в тексте Issue; см. `db/services.php:138-154`).
-> ⚠️ Сброс кэшей ролей: прод — `accesslib_clear_all_caches(true)`; тесты — `accesslib_clear_all_caches_for_unit_testing()` (НЕ `..._tests()`).
-> Все PHP-файлы — `defined('MOODLE_INTERNAL') || die();`, `phpcs --standard=moodle` 0/0; lang ключи — алфавитно.
+> Патч-релиз закрывает 3 задачи (#51, #52, #53) по итогам боевого E2E-прогона v0.9.0
+> и устраняет все 11 PHPUnit Notices на Moodle 5.3.2 (депрекация API 5.2/5.3 + assertDebuggingCalled).
+> Целевой критерий: `vendor/bin/phpunit --testsuite local_mcp_testsuite` → `OK (121 tests, ...), 0 Notices`.
+> Совместимость с Moodle 5.1.10 (staging MOODLE_501_STABLE) — через feature-detection (class_exists/method_exists) с fallback.
+> ⚠️ RAG-пробелы: `core_courseformat\local\cmactions` и `\core\user::create_user` в индексе отсутствуют —
+> сигнатуры сверены архитектором и вписаны в Контракты шагов 4–5; расширить `TARGET_PATHS` в `.tools/moodle-rag/indexer.py` (шаг 8).
 
-- [x] **Шаг 1:** `classes/setup/role_manager.php` — константы + `get_required_capabilities()` + `ensure_role()` + `enable_webservices_and_rest()`
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/setup/role_manager.php` (новый, ~140 строк после шага)
-  - **Точка правки:** `local_mcp\setup\role_manager::ensure_role()` / `::enable_webservices_and_rest()` — весь новый файл
-  - **Строк изменяется:** ~140
+- [ ] **Шаг 1:** Относительный `file_path` в RESOURCE_ROOT (`_read_resource_file`)
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/course_tools.py` (539 строк), `mcp-server/tests/test_moodle_mcp.py` (4776 строк)
+  - **Точка правки:** `_read_resource_file()` — course_tools.py:68–113
+  - **Строк изменяется:** ~25 (≤150)
   - **Модель:** local
-  - **Риск:** medium
-  - **Контракт:** `namespace local_mcp\setup;`. Константы: `ROLE_SHORTNAME='mcp_service'`, `ROLE_NAME='MCP Service (minimal RBAC)'`, `ROLE_DESCRIPTION='Minimal capability set for the Moodle MCP service account (docs/DEPLOYMENT.md 3.2)'`. Уровни контекста — НЕ в `const` (CONTEXT_SYSTEM — define-константа): `private static function context_levels(): array { return [CONTEXT_SYSTEM, CONTEXT_COURSECAT, CONTEXT_COURSE]; }`.
-    `public static function get_required_capabilities(): array` — ровно 34 строки, строго из `staging/setup_service_user.php:52-95` (совпадает с `docs/DEPLOYMENT.md` §3.2): 8 курсы/категории + 7 addinstance (label,page,book,quiz,resource,url,assign) + 6 вопросы/quiz + 11 чтение (вкл. `mod/qbank:view`) + `moodle/user:manageownfiles` + `webservice/rest:use`.
-    `public static function ensure_role(bool $resetextra = false): int` — `$DB->get_record('role',['shortname'=>ROLE_SHORTNAME])`; нет → `create_role(ROLE_NAME, ROLE_SHORTNAME, ROLE_DESCRIPTION, '')`; `set_role_contextlevels($roleid, self::context_levels())`; если `$resetextra` → `$DB->delete_records('role_capabilities',['roleid'=>$roleid])`; цикл по 34 cap: `if (!get_capability_info($cap)) { debugging($cap, DEBUG_DEVELOPER); continue; } assign_capability($cap, CAP_ALLOW, $roleid, $sysctx->id, true);`; в конце `accesslib_clear_all_caches(true)`; return `(int)$roleid`.
-    `public static function enable_webservices_and_rest(): array` — `get_config('core','enablewebservices')`→0 значит `set_config('enablewebservices',1)`; `get_config('core','webserviceprotocols')`→если `'rest'` не в списке, `set_config('webserviceprotocols', implode(',', array_unique([...parts,'rest'])))`; `$service=$DB->get_record('external_services',['shortname'=>'mcp'])`→если `enabled!=1` `$DB->set_field('external_services','enabled',1,['id'=>$service->id])`; возврат `['enablewebservices'=>bool,'rest_protocol'=>bool,'service_enabled'=>bool]` (состояние ПОСЛЕ).
-  - **Ядро к проверке (`search_moodle_core`):** `create_role` (`lib/accesslib.php:1303`), `set_role_contextlevels` (`:3602`), `assign_capability` (`:1411`, кидает `coding_exception` если cap нет), `get_capability_info`, `accesslib_clear_all_caches` — сигнатуры сверены планировщиком и вписаны в Контракт; RAG-вызов опционален (≤1).
+  - **Риск:** low
+  - **Контракт:** После `root = Path(root_raw).expanduser().resolve()`: `if not Path(file_path).is_absolute(): candidate = (root / file_path).resolve()` иначе `candidate = Path(file_path).expanduser().resolve(strict=False)`; `if not candidate.is_relative_to(root): return _failure(f"file_path вне разрешённого каталога RESOURCE_ROOT ({root}): {file_path}", errorcode="resourcerootdenied")`; затем `path = candidate` (остальное — is_file/stat/MAX_DRAFT_FILE_SIZE/read_bytes — без изменений). errorcode-ы не менять. pytest (рядом с §RESOURCE_ROOT, ~строка 4338): (a) `test_read_resource_relative_path_inside_resource_root` — создать `tmp_path/"guide.txt"`, `make_settings(resource_root=str(tmp_path))`, `file_path="guide.txt"` → успех; (b) `test_read_resource_relative_path_traversal_blocked` — `file_path="../secret.txt"` → `resourcerootdenied`.
+  - **Ядро к проверке (`search_moodle_core`):** нет
   - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/setup/role_manager.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle ...` → 0/0
+  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [x] **Шаг 2:** `role_manager` — `ensure_service_user()` + `run_diagnostics()`
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/setup/role_manager.php` (добавить 2 метода; файл станет ~270 строк)
-  - **Точка правки:** `local_mcp\setup\role_manager::ensure_service_user()` / `::run_diagnostics()` — вставка в конец класса
-  - **Строк изменяется:** ~130
-  - **Модель:** local
-  - **Риск:** medium
-  - **Контракт:**
-    `public static function ensure_service_user(string $username = 'mcp_service', string $serviceshortname = 'mcp', bool $rotatetoken = false, string $iprestriction = '', int $validuntil = 0): array` — `$user=$DB->get_record('user',['username'=>$username,'deleted'=>0])`; нет → `new stdClass()` (`username, firstname='MCP', lastname='Service', email='mcp_service@example.com', lang='ru', confirmed=1, mnethostid=$CFG->mnet_localhost_id, auth='manual'`) + `password=hash_internal_user_password(uniqid('',true))`, `user_create_user($newuser,false,false)`; `$roleid=self::ensure_role()`; если нет `user_has_role_assignment($user->id,$roleid,$sysctx->id)` → `role_assign($roleid,$user->id,$sysctx->id)`; `$service=$DB->get_record('external_services',['shortname'=>$serviceshortname],'*',MUST_EXIST)`; `$wsmanager=new webservice();` если нет `get_ws_authorised_user($service->id,$user->id)` → `add_ws_authorised_user((object)['externalserviceid'=>$service->id,'userid'=>$user->id])`; токен: `$conditions=['userid'=>$user->id,'externalserviceid'=>$service->id,'tokentype'=>EXTERNAL_TOKEN_PERMANENT]`; если `$rotatetoken` → `$DB->delete_records('external_tokens',$conditions)` и выпустить новый; иначе `$DB->get_record('external_tokens',$conditions)`; нет → `external_generate_token(EXTERNAL_TOKEN_PERMANENT, $service, $user->id, $sysctx, $validuntil, $iprestriction)`; **токен НЕ сохранять в конфиг плагина**, только в return. Возврат: `['username'=>string,'userid'=>int,'roleid'=>int,'serviceid'=>int,'token'=>string,'tokenid'=>?int,'created'=>bool,'token_rotated'=>bool]`.
-    `public static function run_diagnostics(string $username = 'mcp_service', string $serviceshortname = 'mcp'): array` — возврат 5 проверок: `['enablewebservices'=>bool,'rest_protocol'=>bool,'service_enabled'=>bool,'role_capabilities'=>['total'=>34,'assigned'=>int,'missing'=>string[]],'user_and_token'=>['userid'=>?int,'authorised'=>bool,'has_valid_token'=>bool]]`.
-  - **Ядро к проверке (`search_moodle_core`):** `role_assign` (`lib/accesslib.php:1579`), `user_has_role_assignment`, `external_generate_token` (`lib/externallib.php:62`), `EXTERNAL_TOKEN_PERMANENT`, `webservice::get_ws_authorised_user`/`add_ws_authorised_user` (`webservice/lib.php`, RAG-пробел — брать из staging) — сверено, сигнатуры в Контракте.
-  - **Зависимости:** шаг 1
-  - **Проверка:** `php -l` → `phpcbf` → `phpcs --standard=moodle public/local/mcp/classes/setup/role_manager.php` → 0/0; `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/setup/role_manager.php`
-
-- [x] **Шаг 3:** `db/install.php` + `db/upgrade.php` + bump `version.php`
-  - **Слой:** PHP
-  - **Файлы:** `db/install.php` (новый), `db/upgrade.php` (новый), `version.php` (31 строка)
-  - **Точка правки:** `xmldb_local_mcp_install()`, `xmldb_local_mcp_upgrade($oldversion)`, `version.php:$plugin->version`
-  - **Строк изменяется:** ~45
+- [ ] **Шаг 2:** Docstring `build_or_update_course` — семантика `mode="replace"`
+  - **Слой:** Python
+  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (998 строк)
+  - **Точка правки:** `build_or_update_course()` docstring — server.py:787–791 (`@param mode`)
+  - **Строк изменяется:** ~10 (≤150)
   - **Модель:** local
   - **Риск:** low
-  - **Контракт:** `install.php`: `function xmldb_local_mcp_install() { \local_mcp\setup\role_manager::ensure_role(); }` (без пользователей/токенов!). `upgrade.php`: `function xmldb_local_mcp_upgrade($oldversion) { global $DB; $result=true; if ($oldversion < 2026121700) { if ($DB->record_exists('role',['shortname'=>\local_mcp\setup\role_manager::ROLE_SHORTNAME])) { \local_mcp\setup\role_manager::ensure_role(); } upgrade_plugin_savepoint(true, 2026121700, 'local_mcp'); } return $result; }`. `version.php`: `$plugin->version = 2026121700;`, `$plugin->release = '0.9.0';` (строго > текущего `2026121602`).
-  - **Ядро к проверке (`search_moodle_core`):** `upgrade_plugin_savepoint` (`lib/upgradelib.php`) — сверить сигнатуру.
-  - **Зависимости:** шаги 1–2
-  - **Проверка:** `php -l` по 3 файлам; `phpcs --standard=moodle` по 3 файлам → 0/0; `php admin/cli/upgrade.php --non-interactive` + `purge_caches.php` + `php public/admin/tool/phpunit/cli/init.php`
+  - **Контракт:** Обновить `@param mode` и блок подсказок docstring (строки 787–791): `replace` удаляет модули, отсутствующие в схеме, не только из явно переданных секций, но и из существующих секций курса с `section > 0`, НЕ переданных в `sections`; секция 0 остаётся нетронутой, если не передана явно. Сигнатуру функции НЕ менять.
+  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Зависимости:** нет
+  - **Проверка:** `cd mcp-server && uv run ruff check .`
 
-- [x] **Шаг 4:** CLI `cli/setup_service_user.php` + тонкая обёртка `staging/setup_service_user.php`
+- [ ] **Шаг 3:** Семантика `mode="replace"` для непереданных секций + PHPUnit
   - **Слой:** PHP
-  - **Файлы:** `cli/setup_service_user.php` (новый, ~140 строк), `staging/setup_service_user.php` (209 → ~20 строк, полная перезапись)
-  - **Точка правки:** новый `cli/setup_service_user.php`; `staging/setup_service_user.php` целиком
-  - **Строк изменяется:** ~150
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1142 строки), `moodle-code/public/local/mcp/tests/populate_course_test.php` (2623 строки)
+  - **Точка правки:** `populate_course::execute()` — строки 183–383 (вставка после цикла ~стр. 370); новый `populate_course::delete_modules_in_untouched_sections()`
+  - **Строк изменяется:** ~85 (≤150)
   - **Модель:** local
-  - **Риск:** medium (ротация токена, вывод секрета)
-  - **Контракт:** CLI: `define('CLI_SCRIPT', true); require(__DIR__.'/../../../config.php'); require_once($CFG->libdir.'/clilib.php');`. `cli_get_params(['username'=>'mcp_service','service'=>'mcp','rotate-token'=>false,'iprestriction'=>'','validuntil'=>0,'check'=>false,'help'=>false], ['rotate-token','check','help'])`. `--check` → только `run_diagnostics()` и выход. Иначе: `enable_webservices_and_rest()`, `ensure_role()`, `ensure_service_user(...)`; печать блока `.env`: `MOODLE_URL={$CFG->wwwroot}`, `MOODLE_TOKEN={token}`, `MOODLE_SERVICE=mcp`. `--help` → справка. `staging/setup_service_user.php`: `define('CLI_SCRIPT', true); require('/var/www/moodle/config.php'); require($CFG->dirroot.'/local/mcp/cli/setup_service_user.php');`. Легаси-очистка роли `manager` из старого staging НЕ переносится (mcp_service сам несёт `webservice/rest:use`; задокументировать).
-  - **Ядро к проверке (`search_moodle_core`):** `cli_get_params`/`cli_writeln`/`cli_error` (`lib/clilib.php`) — сверено по staging.
-  - **Зависимости:** шаги 1–2
-  - **Проверка:** `php -l` по 2 файлам; `phpcs --standard=moodle` по 2 файлам → 0/0; smoke `php public/local/mcp/cli/setup_service_user.php --check`
+  - **Риск:** medium (деструктивный путь replace)
+  - **Контракт:** В `execute()` завести `$processedsectionids = []`; после `$sectionsprocessed++` (стр. 369) добавлять `$processedsectionids[] = (int) $section->id;`. После основного `foreach` (перед `rebuild_course_cache`, стр. 374) в `if ($mode === 'replace')` вызвать `self::delete_modules_in_untouched_sections($course, $allsections, $processedsectionids, $claimedidnumbers, $warnings, $modulesdeleted);` в try/catch с `debugging(...)`. Новый `protected static function delete_modules_in_untouched_sections(object $course, array $allsections, array $processedids, array $claimedidnumbers, array &$warnings, int &$modulesdeleted): void`: `$modinfo = get_fast_modinfo($course);` цикл по `$allsections`: `$sectionnum = (int) $section->section`; пропуск при `$sectionnum <= 0` или `in_array((int) $section->id, $processedids, true)`; `$sectioncminfo = $modinfo->get_sections()[$sectionnum] ?? [];`; `$existingcmlist = self::index_existing_modules($modinfo, (array) $sectioncminfo);`; `$orderedcmids = self::preserved_module_cmids($modinfo, (array) $sectioncminfo);`; `self::delete_leftover_modules($existingcmlist, $orderedcmids, $warnings, $modulesdeleted, $claimedidnumbers);`; при непустом `$orderedcmids` — `self::reorder_section_modules((int) $section->id, $orderedcmids);`. warningcode-ы `PARAM_ALPHANUM` (без `_`). Тест `test_populate_course_replace_deletes_modules_in_untouched_sections()`: курс с секцией 1 (label "A"), секцией 2 (page "B"), секцией 0 (label "General"); `populate_course::execute($courseid, 'replace', [['sectionnum'=>1,'modules'=>[['modname'=>'label','name'=>'A',...]]]])`; ассерты: модуль секции 2 удалён, label секции 0 сохранён, секция 1 обработана.
+  - **Ядро к проверке (`search_moodle_core`):** `get_fast_modinfo` (lib/modinfolib.php), `rebuild_course_cache` — стандартные (RAG-вызов ≤1). НЕ `course_delete_module`/`moveto_module` (их замена — шаг 4).
+  - **Зависимости:** нет (шаг 4 переиспользует `delete_leftover_modules`)
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` (0/0) + `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [x] **Шаг 5:** `settings.php` + lang-строки в `lang/en/local_mcp.php`
+- [ ] **Шаг 4:** Замена `course_delete_module()` / `moveto_module()` на `\core_courseformat\local\cmactions`
   - **Слой:** PHP
-  - **Файлы:** `settings.php` (новый, ~15 строк), `lang/en/local_mcp.php` (104 строки)
-  - **Точка правки:** новый `settings.php`; `lang/en/local_mcp.php` — добавить ~10 ключей, сохранить алфавитный порядок
-  - **Строк изменяется:** ~35
+  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1142 строки)
+  - **Точка правки:** `populate_course::delete_leftover_modules()` (стр. 632) + `populate_course::move_matched_module()` (стр. 555)
+  - **Строк изменяется:** ~20 (≤150)
+  - **Модель:** local
+  - **Риск:** medium (смена ядерного вызова)
+  - **Контракт:** В `delete_leftover_modules()`: `course_delete_module($cmidtodelete)` → `if (class_exists(\core_courseformat\local\cmactions::class)) { $cmactions = new \core_courseformat\local\cmactions(get_course((int) $leftovercm->course)); $cmactions->delete($cmidtodelete); } else { course_delete_module($cmidtodelete); }`. В `move_matched_module()`: `moveto_module($cmrecord, $section)` → `if (class_exists(\core_courseformat\local\cmactions::class)) { $cmactions = new \core_courseformat\local\cmactions($course); $cmactions->move_end_section($cmid, (int) $section->id); } else { $cmrecord = get_coursemodule_from_id('', $cmid, 0, false, MUST_EXIST); moveto_module($cmrecord, $section); }` (`$cmrecord` нужен только в else-ветке). Сигнатуры ядра (сверено): `cmactions::__construct(\stdClass $course)`; `::delete(int $cmid, bool $async = false): void`; `::move_end_section(int $cmid, int $targetsectionid): bool`.
+  - **Ядро к проверке (`search_moodle_core`):** `\core_courseformat\local\cmactions` (RAG-пробел — сигнатуры вписаны выше; индекс не покрывает `course/format/classes/local/cmactions.php`)
+  - **Зависимости:** шаг 3 (разные методы того же файла)
+  - **Проверка:** `php -l` + `phpcbf`/`phpcs --standard=moodle` по populate_course.php; `vendor/bin/phpunit --testsuite local_mcp_testsuite` (депрекации delete/move → 0 Notices)
+
+- [ ] **Шаг 5:** Замена `user_create_user()` на `\core\user::create_user()`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/setup/role_manager.php` (397 строк)
+  - **Точка правки:** `role_manager::ensure_service_user()` — строка 237
+  - **Строк изменяется:** ~12 (≤150)
   - **Модель:** local
   - **Риск:** low
-  - **Контракт:** `settings.php`: `defined('MOODLE_INTERNAL') || die(); if ($hassiteconfig) { $ADMIN->add('localplugins', new admin_externalpage('local_mcp_setup', get_string('setuppagetitle','local_mcp'), new moodle_url('/local/mcp/setup.php'), 'moodle/site:config')); }`. Lang (алфавитно): `setupcheckrolecapabilities`, `setupcheckrestprotocol`, `setupcheckserviceenabled`, `setupcheckuserandtoken`, `setupcheckwebservices`, `setupdiagnostics`, `setupenvblock`, `setuppagetitle`, `setupservicetokenintro`, `setupsyncrole` (тексты англ.).
-  - **Ядро к проверке (`search_moodle_core`):** `admin_externalpage`/`admin_category` (`lib/adminlib.php`, RAG-пробел) — паттерн в Контракте.
-  - **Зависимости:** шаги 1–2
-  - **Проверка:** `php -l` по 2 файлам; `phpcs --standard=moodle` по 2 файлам → 0/0
+  - **Контракт:** `$userid = (int) user_create_user($newuser, false, false);` → `if (method_exists(\core\user::class, 'create_user')) { $userid = \core\user::create_user($newuser, false, false); } else { $userid = (int) user_create_user($newuser, false, false); }`. `$newuser` уже `\stdClass`. Сигнатура (сверено): `\core\user::create_user(\stdClass $user, bool $updatepassword = true, bool $triggerevent = true): int` (@since 5.3). Гейт именно `method_exists` (класс `\core\user` есть и в 5.1, метод — только с 5.3).
+  - **Ядро к проверке (`search_moodle_core`):** `\core\user::create_user` (RAG-пробел — сигнатура вписана; индекс не покрывает `lib/classes/user.php`), `user_create_user` (lib/deprecatedlib.php, deprecated 5.3)
+  - **Зависимости:** нет
+  - **Проверка:** `php -l` + `phpcbf`/`phpcs --standard=moodle` по role_manager.php; `vendor/bin/phpunit --testsuite local_mcp_testsuite` (setup_test → 0 Notices)
 
-- [x] **Шаг 6:** UI-страница `setup.php`
+- [ ] **Шаг 6:** Выравнивание баннера токена в `setup.php` (единый контейнер уведомления)
   - **Слой:** PHP
-  - **Файлы:** `setup.php` (новый, ~140 строк)
-  - **Точка правки:** весь новый файл
-  - **Строк изменяется:** ~140
+  - **Файлы:** `moodle-code/public/local/mcp/setup.php` (177 строк)
+  - **Точка правки:** блок `if ($token !== null) { ... }` — setup.php:73–82
+  - **Строк изменяется:** ~14 (≤20)
   - **Модель:** local
-  - **Риск:** medium (вывод токена, CSRF)
-  - **Контракт:** `require_once(__DIR__.'/../../config.php'); require_login(); $context=context_system::instance(); require_capability('moodle/site:config',$context);` + `$PAGE->set_url/set_title/set_heading`, `admin_externalpage_setup('local_mcp_setup')`. Все POST — `require_sesskey()`; действия: `syncrole` → `role_manager::ensure_role(true)`; `enablews` → `enable_webservices_and_rest()`; `provision` (username, `enablews`, `rotatetoken`, `iprestriction`) → `ensure_service_user(...)`. Таблица 5 проверок `run_diagnostics()` со статусами OK/WARNING/ERROR (`html_writer`). Токен показывать **однократно** в баннере (`\core\notification::warning`) с шаблоном `.env`; открытый токен никуда не сохранять. `echo $OUTPUT->header()`/`footer()`.
-  - **Ядро к проверке (`search_moodle_core`):** `admin_externalpage_setup` (`lib/adminlib.php`, RAG-пробел), `\core\notification::warning` — сверить; `require_sesskey`, `optional_param` — стандарт.
-  - **Зависимости:** шаг 5
-  - **Проверка:** `php -l public/local/mcp/setup.php`; `phpcbf`; `phpcs --standard=moodle public/local/mcp/setup.php` → 0/0
+  - **Риск:** low
+  - **Контракт:** Объединить интро-строку, блок `.env` (`MOODLE_URL`/`MOODLE_TOKEN`/`MOODLE_SERVICE`) и поясняющую подпись `setupenvblock` в единый контейнер и передать его в `\core\notification::warning()`: `$banner = html_writer::start_div('local-mcp-token-banner') . html_writer::tag('p', get_string('setupservicetokenintro', 'local_mcp')) . html_writer::tag('pre', s($envblock), ['class' => 'bg-light p-2 border rounded']) . html_writer::tag('p', get_string('setupenvblock', 'local_mcp'), ['class' => 'mb-0']) . html_writer::end_div(); echo \core\notification::warning($banner);`. Логику/CSRF/вывод токена не менять; lang-строки не добавлять.
+  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Зависимости:** нет
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/setup.php`; `phpcbf --standard=moodle`; `phpcs --standard=moodle public/local/mcp/setup.php` → 0/0
 
-- [x] **Шаг 7:** PHPUnit `tests/setup_test.php`
+- [ ] **Шаг 7:** `assertDebuggingCalled()` в 3 негативных тестах quiz_test.php
   - **Слой:** PHP
-  - **Файлы:** `tests/setup_test.php` (новый, ~150 строк, append-mostly)
-  - **Точка правки:** класс `local_mcp\setup_test` (extends `\advanced_testcase`)
-  - **Строк изменяется:** ~150
+  - **Файлы:** `moodle-code/public/local/mcp/tests/quiz_test.php` (474 строки)
+  - **Точка правки:** `test_import_xml_failures()` (стр. 133), `test_create_quiz_permissions_and_errors()` (стр. 153), `test_create_quiz_rejects_foreign_question()` (стр. 225)
+  - **Строк изменяется:** ~18 (≤150)
   - **Модель:** local
-  - **Риск:** medium (глобальные настройки/роль/токен; `resetAfterTest(true)`)
-  - **Контракт:** `namespace local_mcp; use local_mcp\setup\role_manager;` `class setup_test extends \advanced_testcase`; `setUp(): void { $this->resetAfterTest(true); }`. Тесты: `test_ensure_role_creates_role_with_34_capabilities()` (создание + `role_capabilities` count==34 + идемпотентность повторного вызова); `test_enable_webservices_and_rest()`; `test_ensure_service_user_creates_assigns_token()` (userid, роль в `context_system`, `external_services_users`, `external_tokens`); `test_ensure_service_user_rotates_token()` (`$rotatetoken=true` → старый токен удалён, новый выпущен); `test_run_diagnostics_reports_all_five_checks()`. В тестах — `accesslib_clear_all_caches_for_unit_testing()`.
-  - **Ядро к проверке (`search_moodle_core`):** `accesslib_clear_all_caches_for_unit_testing` (`lib/accesslib.php:203`) — сверено.
-  - **Зависимости:** шаги 1–6
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`; `phpcs --standard=moodle public/local/mcp/tests/setup_test.php` → 0/0
+  - **Риск:** low
+  - **Контракт:** (a) `test_import_xml_failures`: после каждого из двух вызовов `execute()` (невалидный XML, несуществующий курс), порождающих `debugging()`, вызвать `$this->assertDebuggingCalled();` (по одному на вызов). (b) `test_create_quiz_permissions_and_errors`: после `create_quiz::execute(999999, ...)` (debugging от несуществующего курса) — `$this->assertDebuggingCalled();`; для ветки с `required_capability_exception` НЕ использовать `$this->expectException(...)` — обернуть вызов в `try { create_quiz::execute(...); $this->fail('A student without capabilities must be rejected.'); } catch (\required_capability_exception $e) { $this->assertSame('nopermissions', $e->errorcode); }` и СРАЗУ после `try/catch` вызвать `$this->assertDebuggingCalled();` (ассерт выполнится гарантированно, даже если `debugging()` срабатывает в throwing-пути). (c) `test_create_quiz_rejects_foreign_question`: после `create_quiz::execute(...)` с чужим вопросом — `$this->assertDebuggingCalled();`. Если фактический счётчик иной — `assertDebuggingCalledCount(n)`.
+  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Зависимости:** шаги 4–5 (общий прогон сьюта)
+  - **Проверка:** `vendor/bin/phpunit --testsuite local_mcp_testsuite` → `OK (121 tests, ... assertions)`, `0 Notices`
 
-- [x] **Шаг 8:** Документация и bookkeeping (DEPLOYMENT, README, moodle-api-notes, архив)
+- [ ] **Шаг 8:** Бамп версии патч-релиза до v0.9.1 + bookkeeping
   - **Слой:** Docs
-  - **Файлы:** `docs/DEPLOYMENT.md` (334), `README.md` (187), `.clinerules/moodle-api-notes.md` (≤120), `docs/tasks-archive.md`
-  - **Точка правки:** DEPLOYMENT §3.2 (3 способа настройки: UI-мастер `/local/mcp/setup.php`, CLI `local/mcp/cli/setup_service_user.php`, ручной); README — v0.9.0 + новый функционал; moodle-api-notes — секция role_manager (≤120 строк); архив — `[x]` Issue #48.
-  - **Строк изменяется:** ~40
+  - **Файлы:** `moodle-code/public/local/mcp/version.php` (31), `mcp-server/pyproject.toml` (40), `mcp-server/src/moodle_mcp/__init__.py` (3), `mcp-server/uv.lock` (version), `CHANGELOG.md` (171), `README.md` (188), `docs/ARCHITECTURE.md` (174)
+  - **Точка правки:** версии `0.9.0`/`2026121700` → `0.9.1`/`2026121701` по всем файлам; `uv.lock` — `name = "moodle-mcp"` блок (строка `version = "0.9.0"`)
+  - **Строк изменяется:** ~25 (≤150)
   - **Модель:** [CLOUD]
   - **Риск:** low
-  - **Контракт:** DEPLOYMENT §3.2 переписать на 3 способа; README — версии `0.9.0`, `version.php 2026121700`; `moodle-api-notes.md` держать ≤120 строк; заархивировать `[x]` шаги Issue #48.
+  - **Контракт:** `version.php`: `$plugin->version = 2026121701;` + `$plugin->release = '0.9.1';`; `pyproject.toml` `version = "0.9.1"`; `__init__.py` `__version__ = "0.9.1"`; `uv.lock` `name = "moodle-mcp"` → `version = "0.9.1"`; `CHANGELOG.md` — секция `## [0.9.1] - 2026-12-17` с 3 фиксами (#51/#52/#53) и устранением Notices; `README.md`/`docs/ARCHITECTURE.md` — `v0.9.0`→`v0.9.1`, `2026121700`→`2026121701`, образ `moodle-mcp:0.9.0`→`moodle-mcp:0.9.1`. Промоушен в `.clinerules/moodle-api-notes.md` уже выполнен при планировании; расширить `TARGET_PATHS` в `.tools/moodle-rag/indexer.py` файлами `course/format/classes/local/cmactions.php` и `lib/classes/user.php`.
   - **Ядро к проверке (`search_moodle_core`):** нет
   - **Зависимости:** шаги 1–7
-  - **Проверка:** `wc -l .clinerules/moodle-api-notes.md` (≤120); визуальная сверка версий `0.9.0`/`2026121700`
+  - **Проверка:** `wc -l .clinerules/moodle-api-notes.md` (≤120); визуальная сверка версий `0.9.1`/`2026121701`; `cd mcp-server && uv lock --check`
 
-Финальный гейт (после всех шагов): `phpcs --standard=moodle public/local/mcp` → 0/0; `vendor/bin/phpunit --testsuite local_mcp_testsuite` (dev PostgreSQL 17 + staging MySQL 8.4); `cd mcp-server && uv run ruff check . && uv run pytest`.
+Финальный гейт (после всех шагов): `phpcs --standard=moodle public/local/mcp` → 0/0; `vendor/bin/phpunit --testsuite local_mcp_testsuite` (dev PostgreSQL 17 + staging MySQL 8.4) → `OK (121 tests, ...), 0 Notices`; `cd mcp-server && uv run ruff check . && uv run pytest`.
