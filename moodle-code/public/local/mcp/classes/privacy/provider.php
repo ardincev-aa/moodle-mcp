@@ -18,8 +18,6 @@ namespace local_mcp\privacy;
 
 use core_privacy\local\metadata\null_provider;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Privacy provider: the plugin does not store personal data itself - it only
  * imports question content into the course question bank.

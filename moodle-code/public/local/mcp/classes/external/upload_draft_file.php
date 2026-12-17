@@ -32,8 +32,6 @@ use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * External function to upload a file into the user's draft file area.
  *
@@ -160,7 +158,8 @@ class upload_draft_file extends external_api {
                 'filename' => $filename,
             ], $decoded);
         } catch (\Throwable $e) {
-            error_log('local_mcp_upload_draft_file storage failure: ' . get_class($e) . ': ' . $e->getMessage());
+            debugging('local_mcp_upload_draft_file storage failure: ' . get_class($e) . ': '
+                . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('uploaddraftsavefailed', 'uploaderror_draftsavefailed');
         }
 

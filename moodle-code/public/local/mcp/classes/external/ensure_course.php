@@ -56,7 +56,11 @@ class ensure_course extends external_api {
     /** Capability required on the existing course context before moving it to another category. */
     protected const CHANGECATEGORY_CAPABILITY = 'moodle/course:changecategory';
 
-    /** @return external_function_parameters Function parameters definition. */
+    /**
+     * Returns description of method parameters.
+     *
+     * @return external_function_parameters Function parameters definition.
+     */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'shortname' => new external_value(PARAM_TEXT, 'Unique course short name to look up or create'),
@@ -80,7 +84,11 @@ class ensure_course extends external_api {
         ]);
     }
 
-    /** @return external_single_structure Function result structure. */
+    /**
+     * Returns description of method result value.
+     *
+     * @return external_single_structure Function result structure.
+     */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'success' => new external_value(
@@ -179,8 +187,8 @@ class ensure_course extends external_api {
                     ]);
                 } catch (\moodle_exception $e) {
                     // Moodle exceptions carry sanitized, user-facing messages.
-                    error_log('MCPEnsureCourse creation failure: ' . get_class($e) . ': "'
-                        . $e->getMessage() . '" @ ' . $e->getFile() . ':' . $e->getLine());
+                    debugging('MCPEnsureCourse creation failure: ' . get_class($e) . ': "'
+                        . $e->getMessage() . '" @ ' . $e->getFile() . ':' . $e->getLine(), DEBUG_DEVELOPER);
                     return self::failure(
                         'coursecreatefailed',
                         'shortname',
@@ -229,8 +237,8 @@ class ensure_course extends external_api {
                 $existing->summaryformat = FORMAT_HTML;
                 update_course($existing);
             } catch (\moodle_exception $e) {
-                error_log('MCPEnsureCourse update failure: ' . get_class($e) . ': "'
-                    . $e->getMessage() . '" @ ' . $e->getFile() . ':' . $e->getLine());
+                debugging('MCPEnsureCourse update failure: ' . get_class($e) . ': "'
+                    . $e->getMessage() . '" @ ' . $e->getFile() . ':' . $e->getLine(), DEBUG_DEVELOPER);
                 return self::failure(
                     'courseupdatefailed',
                     'shortname',
@@ -249,7 +257,7 @@ class ensure_course extends external_api {
             ];
         } catch (\dml_exception $e) {
             // Database failures may contain SQL and data: log the details, expose a generic message.
-            error_log('MCPEnsureCourse DB failure: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+            debugging('MCPEnsureCourse DB failure: ' . $e->getMessage() . "\n" . $e->getTraceAsString(), DEBUG_DEVELOPER);
             return self::failure('coursedb', 'course', get_string('courseerror_db', 'local_mcp'));
         } catch (\required_capability_exception $e) {
             // Capability failures must not be swallowed as access-denied warnings: rethrow so the
@@ -258,7 +266,7 @@ class ensure_course extends external_api {
         } catch (\moodle_exception $e) {
             // Non-capability Moodle failures (context errors, etc.) surface as controlled
             // warnings instead of raw exceptions; required_capability_exception rethrows above.
-            error_log('MCPEnsureCourse Moodle exception: ' . $e->getMessage());
+            debugging('MCPEnsureCourse Moodle exception: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure(
                 'courseaccessdenied',
                 'course',

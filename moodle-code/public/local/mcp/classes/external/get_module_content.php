@@ -169,8 +169,8 @@ class get_module_content extends external_api {
                 continue;
             }
 
-            // cm_info::uservisible does not take section visibility into account, so a module
-            // placed in a hidden/restricted section would otherwise leak its content here.
+            // Note: cm_info::uservisible does not take section visibility into account, so a
+            // module placed in a hidden/restricted section would otherwise leak its content here.
             $sectioninfo = $cm->get_section_info();
             $sectionhidden = $sectioninfo !== null && empty($sectioninfo->uservisible);
 
@@ -212,7 +212,11 @@ class get_module_content extends external_api {
                         $content = content_helper::html_to_clean_text((string) $page->content);
                         $format = 'markdown';
                     } else {
-                        $warnings[] = self::warning('cmnotfound', (string) $cmid, get_string('contentwarning_cmnotfound', 'local_mcp'));
+                        $warnings[] = self::warning(
+                            'cmnotfound',
+                            (string) $cmid,
+                            get_string('contentwarning_cmnotfound', 'local_mcp')
+                        );
                     }
                     break;
 
@@ -226,7 +230,11 @@ class get_module_content extends external_api {
                         $content = content_helper::html_to_clean_text((string) $label->intro);
                         $format = 'markdown';
                     } else {
-                        $warnings[] = self::warning('cmnotfound', (string) $cmid, get_string('contentwarning_cmnotfound', 'local_mcp'));
+                        $warnings[] = self::warning(
+                            'cmnotfound',
+                            (string) $cmid,
+                            get_string('contentwarning_cmnotfound', 'local_mcp')
+                        );
                     }
                     break;
 
@@ -243,7 +251,7 @@ class get_module_content extends external_api {
                     break;
 
                 case 'quiz':
-                    // 'mod/quiz:view' only grants attempting the quiz, not reading its
+                    // Note: 'mod/quiz:view' only grants attempting the quiz, not reading its
                     // questions/answers, so question-bank visibility is required as well.
                     $canviewquestions = has_capability('mod/quiz:viewreports', $cm->context)
                         || has_capability('moodle/question:viewall', $context)
@@ -356,8 +364,8 @@ class get_module_content extends external_api {
             return ['', 'text', self::resource_warning_mapping('unsupportedfile')];
         }
 
-        // content_helper::extract_resource_text() returns an associative array
-        // (['text' => ..., 'format' => ..., 'warning' => ...]), not a list.
+        // Note: the content helper returns an associative array with text, format and
+        // warning keys, not a list.
         $extracted = content_helper::extract_resource_text($file);
         if (!empty($extracted['warning'])) {
             // The helper already returns alphanumeric codes; pass them through as-is.
@@ -524,7 +532,7 @@ class get_module_content extends external_api {
                 continue; // Description or random slot: no static question to read.
             }
             try {
-                // load_question() returns a question_definition instance whose answer
+                // Note: load_question() returns a question_definition instance whose answer
                 // options are exposed via its $answers property (each entry carries
                 // ->answer and ->fraction), not via an options->answers array.
                 $question = \question_bank::load_question($questionid);
@@ -573,13 +581,13 @@ class get_module_content extends external_api {
         }
 
         if ($qtype === 'truefalse') {
-            // qtype_truefalse keeps its options outside $question->answers: the definition only
+            // Note: qtype_truefalse keeps its options outside $question->answers: the definition
             // carries trueanswerid/falseanswerid, so the two rows are read by id.
             $answers = self::truefalse_answers($question);
         } else {
             $answers = $question->options->answers ?? null;
             if (!is_array($answers)) {
-                // question_definition exposes loaded answers via its $answers property.
+                // Note: question_definition exposes loaded answers via its $answers property.
                 $answers = $question->answers ?? null;
             }
         }
@@ -659,7 +667,7 @@ class get_module_content extends external_api {
 
         $text = preg_replace('~<[^>]*>~u', ' ', $html);
         $text = html_entity_decode((string) $text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        // \s does not match NBSP or the zero-width space in PCRE, so they are normalised first.
+        // Note: \s does not match NBSP or the zero-width space in PCRE, so they are normalised first.
         $text = str_replace(["\xC2\xA0", "\xE2\x80\x8B"], ' ', $text);
         $text = preg_replace('~\s+~u', ' ', $text);
 
@@ -677,7 +685,14 @@ class get_module_content extends external_api {
      * @param array $warnings Per-module warning list.
      * @return array Result row matching module_content_structure().
      */
-    protected static function module_result(int $cmid, string $modname, string $name, string $content, string $format, array $warnings): array {
+    protected static function module_result(
+        int $cmid,
+        string $modname,
+        string $name,
+        string $content,
+        string $format,
+        array $warnings
+    ): array {
         return [
             'cmid' => $cmid,
             'modname' => $modname,

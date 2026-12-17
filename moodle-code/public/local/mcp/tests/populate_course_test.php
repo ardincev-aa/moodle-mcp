@@ -608,6 +608,61 @@ XML;
 
 
     /**
+     * Create mode must fire a chapter_created event for every chapter of a freshly created book.
+     */
+    public function test_populate_course_book_create_fires_chapter_created_events(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sink = $this->redirectEvents();
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 0,
+                'modules' => [[
+                    'modname' => 'book',
+                    'name' => 'Create Events Book',
+                    'intro' => '<p>Intro</p>',
+                    'chapters' => [
+                        ['title' => 'Ch1', 'content' => '<p>one</p>'],
+                        ['title' => 'Ch2', 'content' => '<p>two</p>'],
+                    ],
+                ]],
+            ]])
+        );
+        $events = $sink->get_events();
+        $sink->close();
+
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $bookid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $chapters = $DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC');
+        $this->assertCount(2, $chapters, 'The first run must create exactly two chapters.');
+
+        $createdevents = [];
+        foreach ($events as $event) {
+            if ($event instanceof \mod_book\event\chapter_created) {
+                $createdevents[] = (int) $event->objectid;
+            }
+        }
+        $chapterids = [];
+        foreach ($chapters as $chapter) {
+            $chapterids[] = (int) $chapter->id;
+        }
+        sort($chapterids);
+        sort($createdevents);
+        $this->assertSame(
+            $chapterids,
+            $createdevents,
+            'Each chapter inserted by add_book_chapters() must fire a chapter_created event.'
+        );
+    }
+
+    /**
      * Replace mode must create a brand new module (with a new cmid) when the requested name does
      * not match any existing module, deleting the stale one.
      */

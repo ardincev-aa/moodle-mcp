@@ -33,8 +33,6 @@ use core_external\external_value;
 use core_external\external_warnings;
 use dml_exception;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * External function to delete empty course sections.
  *
@@ -116,7 +114,7 @@ class delete_empty_sections extends external_api {
             $course = get_course($courseid);
         } catch (dml_exception $e) {
             // An unknown course id must not escape the web service as a raw DB exception.
-            error_log('local_mcp_delete_empty_sections course lookup failure: ' . $e->getMessage());
+            debugging('local_mcp_delete_empty_sections course lookup failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('deletecourseinvalid', 0);
         }
 
@@ -132,7 +130,7 @@ class delete_empty_sections extends external_api {
             $sectionmodules = $modinfo->get_sections();
             $sections = array_values($modinfo->get_section_info_all());
         } catch (dml_exception $e) {
-            error_log('local_mcp_delete_empty_sections modinfo failure: ' . $e->getMessage());
+            debugging('local_mcp_delete_empty_sections modinfo failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('deletedb', $courseid);
         }
 
@@ -186,8 +184,8 @@ class delete_empty_sections extends external_api {
             try {
                 $deletedflag = course_delete_section($course, $section, false);
             } catch (\Throwable $e) {
-                error_log('local_mcp_delete_empty_sections section ' . $sectionnum . ' failure: '
-                    . get_class($e) . ': ' . $e->getMessage());
+                debugging('local_mcp_delete_empty_sections section ' . $sectionnum . ' failure: '
+                    . get_class($e) . ': ' . $e->getMessage(), DEBUG_DEVELOPER);
                 $warnings[] = self::warning('deletesectionfailed', (string) $sectionnum);
                 continue;
             }

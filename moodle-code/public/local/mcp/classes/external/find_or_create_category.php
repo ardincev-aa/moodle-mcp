@@ -49,7 +49,11 @@ class find_or_create_category extends external_api {
      */
     protected const MANAGE_CAPABILITY = 'moodle/category:manage';
 
-    /** @return external_function_parameters Function parameters definition. */
+    /**
+     * Returns description of method parameters.
+     *
+     * @return external_function_parameters Function parameters definition.
+     */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'name' => new external_value(PARAM_TEXT, 'Name of the category to find or create'),
@@ -62,7 +66,11 @@ class find_or_create_category extends external_api {
         ]);
     }
 
-    /** @return external_single_structure Function result structure. */
+    /**
+     * Returns description of method result value.
+     *
+     * @return external_single_structure Function result structure.
+     */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'success' => new external_value(PARAM_BOOL, 'Whether the category was found or created without fatal errors'),
@@ -162,8 +170,8 @@ class find_or_create_category extends external_api {
                 ]);
             } catch (\moodle_exception $e) {
                 // Moodle exceptions carry sanitized, user-facing messages.
-                error_log('MCPFindOrCreateCategory creation failure: ' . get_class($e) . ': "'
-                    . $e->getMessage() . '" @ ' . $e->getFile() . ':' . $e->getLine());
+                debugging('MCPFindOrCreateCategory creation failure: ' . get_class($e) . ': "'
+                    . $e->getMessage() . '" @ ' . $e->getFile() . ':' . $e->getLine(), DEBUG_DEVELOPER);
                 return self::failure(
                     'categorycreatefailed',
                     'name',
@@ -179,7 +187,7 @@ class find_or_create_category extends external_api {
             ];
         } catch (\dml_exception $e) {
             // Database failures may contain SQL and data: log the details, expose a generic message.
-            error_log('MCPFindOrCreateCategory DB failure: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+            debugging('MCPFindOrCreateCategory DB failure: ' . $e->getMessage() . "\n" . $e->getTraceAsString(), DEBUG_DEVELOPER);
             return self::failure('categorydb', 'category', get_string('categoryerror_db', 'local_mcp'));
         } catch (\required_capability_exception $e) {
             // Capability failures must not be swallowed as access-denied warnings: rethrow so the
@@ -188,7 +196,7 @@ class find_or_create_category extends external_api {
         } catch (\moodle_exception $e) {
             // Non-capability Moodle failures (context errors, etc.) surface as controlled warnings
             // instead of raw exceptions; required_capability_exception rethrows above.
-            error_log('MCPFindOrCreateCategory Moodle exception: ' . $e->getMessage());
+            debugging('MCPFindOrCreateCategory Moodle exception: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure(
                 'categoryaccessdenied',
                 'name',

@@ -16,8 +16,6 @@
 
 namespace local_mcp\external\populate;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Assignment (mod_assign) helper extracted from populate_course.
  *

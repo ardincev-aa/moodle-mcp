@@ -16,8 +16,6 @@
 
 namespace local_mcp\external\populate;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Book chapter helper extracted from populate_course.
  *
@@ -49,6 +47,16 @@ class book_helper {
         global $DB;
 
         try {
+            // Resolve the course module so chapter_created events carry the module context.
+            $cm = get_coursemodule_from_instance('book', $bookid);
+            if ($cm === false) {
+                $warnings[] = ['warningcode' => 'populatebookchaptersfailed', 'item' => $title,
+                    'message' => get_string('populateerror_bookchaptersfailed', 'local_mcp')];
+                return;
+            }
+            $context = \context_module::instance($cm->id);
+            $book = $DB->get_record('book', ['id' => $bookid], '*', MUST_EXIST);
+
             // Chapter order is stored in pagenum: the first chapter gets 1.
             $pagenum = 0;
             $now = time();
@@ -62,7 +70,7 @@ class book_helper {
                 $subchapter = max(0, (int) ($rawchap['subchapter'] ?? 0));
 
                 // Column set matching the mod/book book_chapters schema in Moodle 5.1.
-                $DB->insert_record('book_chapters', [
+                $newid = $DB->insert_record('book_chapters', [
                     'bookid' => $bookid,
                     'pagenum' => ++$pagenum,
                     'subchapter' => $subchapter,
@@ -74,6 +82,22 @@ class book_helper {
                     'timemodified' => $now,
                     'importsrc' => '',
                 ]);
+
+                // Fire chapter_created event for the newly inserted chapter (mirrors sync_book_chapters).
+                $newchapter = (object) [
+                    'id' => (int) $newid,
+                    'bookid' => $bookid,
+                    'pagenum' => $pagenum,
+                    'subchapter' => $subchapter,
+                    'title' => $chaptername,
+                    'content' => $contenttext,
+                    'contentformat' => FORMAT_HTML,
+                    'hidden' => 0,
+                    'timecreated' => $now,
+                    'timemodified' => $now,
+                    'importsrc' => '',
+                ];
+                \mod_book\event\chapter_created::create_from_chapter($book, $context, $newchapter)->trigger();
             }
 
             // Reset the course cache so the freshly inserted chapters are visible immediately.

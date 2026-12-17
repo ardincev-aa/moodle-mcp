@@ -145,15 +145,15 @@ class get_course_structure extends external_api {
      * Read the metadata, sections and modules of a course.
      *
      * @param int $courseid The course id to read the structure from.
-     * @param bool $includingsystem Whether system modules such as qbank are included.
+     * @param bool $includesystem Whether system modules such as qbank are included.
      * @return array The result structure as defined by execute_returns().
      */
-    public static function execute(int $courseid, bool $includingsystem = false): array {
+    public static function execute(int $courseid, bool $includesystem = false): array {
         global $DB;
 
         $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => $courseid,
-            'include_system' => $includingsystem,
+            'include_system' => $includesystem,
         ]);
         try {
             $course = get_course($params['courseid']);
@@ -234,10 +234,10 @@ class get_course_structure extends external_api {
                 }
                 // System modules (qbank) are hidden from the structure by default so the
                 // agent sees only the course's own learning content.
-                if ($cm->modname === 'qbank' && !$includingsystem) {
+                if ($cm->modname === 'qbank' && !$includesystem) {
                     continue;
                 }
-                $builtmodule = self::build_module_structure($cm, $includingsystem);
+                $builtmodule = self::build_module_structure($cm, $includesystem);
                 if ($builtmodule !== null) {
                     $modules[] = $builtmodule;
                 }
@@ -283,10 +283,10 @@ class get_course_structure extends external_api {
      * section listing entirely.
      *
      * @param cm_info $cm The module info object of a course modules record.
-     * @param bool $includingsystem Whether system modules (qbank) are included in the result.
+     * @param bool $includesystem Whether system modules (qbank) are included in the result.
      * @return array|null Structure for this module, or null when it should be skipped.
      */
-    protected static function build_module_structure(\cm_info $cm, bool $includingsystem = false): ?array {
+    protected static function build_module_structure(\cm_info $cm, bool $includesystem = false): ?array {
         if (!$cm->uservisible) {
             return null;
         }
@@ -318,7 +318,7 @@ class get_course_structure extends external_api {
             'supported' => $supported,
             'char_count_estimate' => $estimate,
             'idnumber' => $idnumber,
-            'is_system' => $cm->modname === 'qbank' && $includingsystem,
+            'is_system' => $cm->modname === 'qbank' && $includesystem,
         ];
     }
     /**

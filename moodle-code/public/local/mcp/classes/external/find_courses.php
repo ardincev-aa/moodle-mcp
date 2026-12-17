@@ -35,8 +35,6 @@ use core_external\external_value;
 use core_external\external_warnings;
 use dml_exception;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * External function to search courses by shortname or full name.
  *
@@ -219,7 +217,7 @@ class find_courses extends external_api {
             // One lookup for all category names keeps the per-row work free of extra queries.
             $categorynames = $DB->get_records_menu('course_categories', null, '', 'id, name');
         } catch (dml_exception $e) {
-            // mtrace() writes to the response stream, which would corrupt the JSON payload of
+            // Note: mtrace() writes to the response stream, which would corrupt the JSON payload of
             // a web service call (and pollute PHPUnit output), so debugging() is used instead.
             debugging('local_mcp_find_courses database error: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure(
