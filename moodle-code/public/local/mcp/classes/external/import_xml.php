@@ -43,7 +43,11 @@ require_once($CFG->dirroot . '/question/format/xml/format.php');
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class import_xml extends external_api {
-    /** @return external_function_parameters Function parameters definition. */
+    /**
+     * Define the parameters accepted by the import_xml web service.
+     *
+     * @return external_function_parameters Function parameters definition.
+     */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'ID of the course to import questions into'),
@@ -57,7 +61,11 @@ class import_xml extends external_api {
         ]);
     }
 
-    /** @return external_single_structure Function result structure. */
+    /**
+     * Define the result structure returned by the import_xml web service.
+     *
+     * @return external_single_structure Function result structure.
+     */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'success' => new external_value(PARAM_BOOL, 'Whether the import completed without errors'),
@@ -114,14 +122,14 @@ class import_xml extends external_api {
             $course = get_course($courseid);
         } catch (\dml_missing_record_exception $e) {
             // Course does not exist: report it as an invalid course, not a database error.
-            error_log('MCPImport course not found: ' . $e->getMessage());
+            debugging('MCPImport course not found: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcp'));
         } catch (\dml_exception $e) {
-            error_log('MCPImport course lookup DB failure: ' . $e->getMessage());
+            debugging('MCPImport course lookup DB failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Moodle's own exceptions carry safe, user-facing messages.
-            error_log('MCPImport course resolution failure: ' . $e->getMessage());
+            debugging('MCPImport course resolution failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('courseinvalid', 'course', get_string('importerror_courseinvalid', 'local_mcp'));
         }
 
@@ -137,10 +145,10 @@ class import_xml extends external_api {
         try {
             $cm = question_bank_helper::get_default_open_instance_system_type($course, true);
         } catch (\dml_exception $e) {
-            error_log('MCPImport bank lookup DB failure: ' . $e->getMessage());
+            debugging('MCPImport bank lookup DB failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('importfailed', 'questionbank', get_string('importerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
-            error_log('MCPImport bank resolution failure: ' . $e->getMessage());
+            debugging('MCPImport bank resolution failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('nobankfound', 'questionbank', get_string('importerror_nobankfound', 'local_mcp'));
         }
         if ($cm === null) {
@@ -154,12 +162,12 @@ class import_xml extends external_api {
             return self::import_questions($course, $cm, $xmlcontent, (string) $categoryname);
         } catch (\dml_exception $e) {
             // Database failures may contain SQL and data: log the details, expose only a generic message.
-            error_log('MCPImport DB failure during import: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+            debugging('MCPImport DB failure during import: ' . $e->getMessage() . "\n" . $e->getTraceAsString(), DEBUG_DEVELOPER);
             return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Moodle exceptions carry sanitized, user-facing messages.
-            error_log('MCPImport failure: ' . get_class($e) . ': "' . $e->getMessage()
-                . '" @ ' . $e->getFile() . ':' . $e->getLine());
+            debugging('MCPImport failure: ' . get_class($e) . ': "' . $e->getMessage()
+                . '" @ ' . $e->getFile() . ':' . $e->getLine(), DEBUG_DEVELOPER);
             return self::failure('importfailed', 'course', $e->getMessage());
         }
     }
@@ -201,7 +209,7 @@ class import_xml extends external_api {
                 // prepend exactly one node with the requested name. create_category_path() then resolves/
                 // creates it under the bank context - permissions and events included, no direct DB writes.
                 foreach ($catnodes as $catnode) {
-                    $root->removeChild($catnode);
+                    $catnode->parentNode->removeChild($catnode);
                     $droppedcategories++;
                 }
 
@@ -227,7 +235,8 @@ class import_xml extends external_api {
                 $warnings[] = [
                     'warningcode' => 'llmcategoriesignored',
                     'item' => 'xmlcontent',
-                    'message' => "Removed {$droppedcategories} category element(s) from the file: the requested categoryname takes precedence.",
+                    'message' => "Removed {$droppedcategories} category element(s) from the file: "
+                        . 'the requested categoryname takes precedence.',
                 ];
             }
 
@@ -235,12 +244,12 @@ class import_xml extends external_api {
             // category they would be imported into. Only existing categories are considered - a fresh
             // path cannot hold duplicates yet, and unresolvable file-defined paths skip dedup safely.
             $contextid = (int) $context->id;
-            $existingnamesbycatid = [];   // catid => [normalisedname => questionid] loaded from the DB
-            $seenbeforebycatid = [];      // catid => [normalisedname, ...] already accepted in this file
+            $existingnamesbycatid = [];   // Catid => [normalisedname => questionid] loaded from the DB.
+            $seenbeforebycatid = [];      // Catid => [normalisedname, ...] already accepted in this file.
             $duplicateskipped = 0;
             $skippedsample = [];
             $targetresolvedids = [];
-            $reuseids = [];               // questionid => true for skipped duplicates callers can still attach
+            $reuseids = [];               // Questionid => true for skipped duplicates callers can still attach.
 
             $nodecandidates = iterator_to_array($root->childNodes, false);
             foreach ($nodecandidates as $node) {
@@ -319,7 +328,9 @@ class import_xml extends external_api {
                         'success' => true,
                         'imported' => 0,
                         'skipped' => $duplicateskipped,
-                        'categoryid' => count($targetresolvedids) > 0 ? (int) array_key_first($targetresolvedids) : (int) $category->id,
+                        'categoryid' => count($targetresolvedids) > 0
+                            ? (int) array_key_first($targetresolvedids)
+                            : (int) $category->id,
                         'questionids' => array_map('intval', array_keys($reuseids)),
                         'warnings' => $warnings,
                     ];
@@ -346,7 +357,7 @@ class import_xml extends external_api {
         try {
             $qformat = new \qformat_xml();
             $qformat->setCourse($course);
-            // setCategory() validates that the category lives in a CONTEXT_MODULE, which is satisfied here.
+            // SetCategory() validates that the category lives in a CONTEXT_MODULE, which is satisfied here.
             $qformat->setCategory($category);
             $qformat->setContexts([$context]);
             $qformat->setFilename($tmpfile);
