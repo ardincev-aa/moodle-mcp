@@ -21,7 +21,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/setup/role_manager.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle ...` → 0/0
 
-- [ ] **Шаг 2:** `role_manager` — `ensure_service_user()` + `run_diagnostics()`
+- [x] **Шаг 2:** `role_manager` — `ensure_service_user()` + `run_diagnostics()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/setup/role_manager.php` (добавить 2 метода; файл станет ~270 строк)
   - **Точка правки:** `local_mcp\setup\role_manager::ensure_service_user()` / `::run_diagnostics()` — вставка в конец класса
@@ -35,7 +35,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `php -l` → `phpcbf` → `phpcs --standard=moodle public/local/mcp/classes/setup/role_manager.php` → 0/0; `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/setup/role_manager.php`
 
-- [ ] **Шаг 3:** `db/install.php` + `db/upgrade.php` + bump `version.php`
+- [x] **Шаг 3:** `db/install.php` + `db/upgrade.php` + bump `version.php`
   - **Слой:** PHP
   - **Файлы:** `db/install.php` (новый), `db/upgrade.php` (новый), `version.php` (31 строка)
   - **Точка правки:** `xmldb_local_mcp_install()`, `xmldb_local_mcp_upgrade($oldversion)`, `version.php:$plugin->version`
@@ -47,7 +47,7 @@
   - **Зависимости:** шаги 1–2
   - **Проверка:** `php -l` по 3 файлам; `phpcs --standard=moodle` по 3 файлам → 0/0; `php admin/cli/upgrade.php --non-interactive` + `purge_caches.php` + `php public/admin/tool/phpunit/cli/init.php`
 
-- [ ] **Шаг 4:** CLI `cli/setup_service_user.php` + тонкая обёртка `staging/setup_service_user.php`
+- [x] **Шаг 4:** CLI `cli/setup_service_user.php` + тонкая обёртка `staging/setup_service_user.php`
   - **Слой:** PHP
   - **Файлы:** `cli/setup_service_user.php` (новый, ~140 строк), `staging/setup_service_user.php` (209 → ~20 строк, полная перезапись)
   - **Точка правки:** новый `cli/setup_service_user.php`; `staging/setup_service_user.php` целиком
@@ -59,7 +59,7 @@
   - **Зависимости:** шаги 1–2
   - **Проверка:** `php -l` по 2 файлам; `phpcs --standard=moodle` по 2 файлам → 0/0; smoke `php public/local/mcp/cli/setup_service_user.php --check`
 
-- [ ] **Шаг 5:** `settings.php` + lang-строки в `lang/en/local_mcp.php`
+- [x] **Шаг 5:** `settings.php` + lang-строки в `lang/en/local_mcp.php`
   - **Слой:** PHP
   - **Файлы:** `settings.php` (новый, ~15 строк), `lang/en/local_mcp.php` (104 строки)
   - **Точка правки:** новый `settings.php`; `lang/en/local_mcp.php` — добавить ~10 ключей, сохранить алфавитный порядок
@@ -71,7 +71,7 @@
   - **Зависимости:** шаги 1–2
   - **Проверка:** `php -l` по 2 файлам; `phpcs --standard=moodle` по 2 файлам → 0/0
 
-- [ ] **Шаг 6:** UI-страница `setup.php`
+- [x] **Шаг 6:** UI-страница `setup.php`
   - **Слой:** PHP
   - **Файлы:** `setup.php` (новый, ~140 строк)
   - **Точка правки:** весь новый файл
@@ -83,7 +83,7 @@
   - **Зависимости:** шаг 5
   - **Проверка:** `php -l public/local/mcp/setup.php`; `phpcbf`; `phpcs --standard=moodle public/local/mcp/setup.php` → 0/0
 
-- [ ] **Шаг 7:** PHPUnit `tests/setup_test.php`
+- [x] **Шаг 7:** PHPUnit `tests/setup_test.php`
   - **Слой:** PHP
   - **Файлы:** `tests/setup_test.php` (новый, ~150 строк, append-mostly)
   - **Точка правки:** класс `local_mcp\setup_test` (extends `\advanced_testcase`)
@@ -95,7 +95,7 @@
   - **Зависимости:** шаги 1–6
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`; `phpcs --standard=moodle public/local/mcp/tests/setup_test.php` → 0/0
 
-- [ ] **Шаг 8:** Документация и bookkeeping (DEPLOYMENT, README, moodle-api-notes, архив)
+- [x] **Шаг 8:** Документация и bookkeeping (DEPLOYMENT, README, moodle-api-notes, архив)
   - **Слой:** Docs
   - **Файлы:** `docs/DEPLOYMENT.md` (334), `README.md` (187), `.clinerules/moodle-api-notes.md` (≤120), `docs/tasks-archive.md`
   - **Точка правки:** DEPLOYMENT §3.2 (3 способа настройки: UI-мастер `/local/mcp/setup.php`, CLI `local/mcp/cli/setup_service_user.php`, ручной); README — v0.9.0 + новый функционал; moodle-api-notes — секция role_manager (≤120 строк); архив — `[x]` Issue #48.

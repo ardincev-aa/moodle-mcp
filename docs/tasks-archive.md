@@ -4,6 +4,18 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-17 → v0.9.0: автонастройка роли `mcp_service`, CLI и UI-мастер (#50)
+
+- **Шаг 1 (PHP):** `classes/setup/role_manager.php` — константы, `get_required_capabilities()` (34 capability), `ensure_role()`, `enable_webservices_and_rest()`.
+- **Шаг 2 (PHP):** `role_manager::ensure_service_user()` (пользователь, роль, авторизация в сервисе `mcp`, постоянный токен, ротация) и `run_diagnostics()` (5 проверок).
+- **Шаг 3 (PHP):** `db/install.php` (создаёт роль), `db/upgrade.php` (`upgrade_plugin_savepoint(true, 2026121700, 'local', 'mcp')`), `version.php` → `2026121700` / `0.9.0`.
+- **Шаг 4 (PHP):** CLI `cli/setup_service_user.php` (`--check`, `--rotate-token`, `--iprestriction`, `--validuntil`, `--help`) + тонкая обёртка `staging/setup_service_user.php`.
+- **Шаг 5 (PHP):** `settings.php` (`admin_externalpage` → `/local/mcp/setup.php`) + 10 lang-ключей (алфавитно).
+- **Шаг 6 (PHP):** UI-страница `setup.php` (5 диагностических проверок, действия `syncrole`/`provision` с `sesskey`, токен в баннере однократно).
+- **Шаг 7 (PHP):** PHPUnit `tests/setup_test.php` (5 тестов: роль/34 capability, веб-сервисы, пользователь+токен, ротация токена, диагностика).
+- **Шаг 8 (Docs, [CLOUD]):** `docs/DEPLOYMENT.md` §3.2 (3 способа настройки), README v0.9.0, `moodle-api-notes.md` (≤120 строк), архив.
+- **Гейты:** `phpcs --standard=moodle public/local/mcp` → 0/0; `vendor/bin/phpunit --testsuite local_mcp_testsuite` → `OK (120 tests, 830 assertions)`.
+
 ## 2026-12-17 → Гигиена phpcs 0/0, NIT и финализация v0.8.0 (#48)
 
 - **Шаг 1 (PHP):** `lang/en/local_mcp.php` — файловый docblock + алфавитная сортировка ключей.

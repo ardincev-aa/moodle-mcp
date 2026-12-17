@@ -189,6 +189,201 @@ class role_manager {
     }
 
     /**
+     * Ensure the MCP service user exists, holds the mcp_service role, is
+     * authorised in the web service and has a permanent REST token.
+     *
+     * The generated token is returned to the caller only and is never stored
+     * in the plugin configuration.
+     *
+     * @param string $username Service user name.
+     * @param string $serviceshortname Shortname of the external service.
+     * @param bool $rotatetoken When true, an existing permanent token is deleted and a new one issued.
+     * @param string $iprestriction Optional IP restriction for the token.
+     * @param int $validuntil Optional token expiry timestamp (0 = never).
+     * @return array ['username' => string, 'userid' => int, 'roleid' => int, 'serviceid' => int,
+     *               'token' => string, 'tokenid' => int|null, 'created' => bool,
+     *               'token_rotated' => bool]
+     */
+    public static function ensure_service_user(
+        string $username = 'mcp_service',
+        string $serviceshortname = 'mcp',
+        bool $rotatetoken = false,
+        string $iprestriction = '',
+        int $validuntil = 0
+    ): array {
+        global $DB, $CFG;
+
+        require_once($CFG->dirroot . '/user/lib.php');
+        require_once($CFG->dirroot . '/webservice/lib.php');
+
+        $sysctx = context_system::instance();
+
+        $user = $DB->get_record('user', ['username' => $username, 'deleted' => 0]);
+        $created = false;
+        if (!$user) {
+            $newuser = new \stdClass();
+            $newuser->username = $username;
+            $newuser->password = hash_internal_user_password(uniqid('', true));
+            $newuser->firstname = 'MCP';
+            $newuser->lastname = 'Service';
+            $newuser->email = 'mcp_service@example.com';
+            $newuser->lang = 'ru';
+            if (!array_key_exists($newuser->lang, get_string_manager()->get_list_of_translations())) {
+                $newuser->lang = current_language();
+            }
+            $newuser->confirmed = 1;
+            $newuser->mnethostid = $CFG->mnet_localhost_id;
+            $newuser->auth = 'manual';
+            $userid = (int) user_create_user($newuser, false, false);
+            $user = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
+            $created = true;
+        }
+        $userid = (int) $user->id;
+
+        $roleid = self::ensure_role();
+        if (!user_has_role_assignment($userid, $roleid, $sysctx->id)) {
+            role_assign($roleid, $userid, $sysctx->id);
+        }
+
+        $service = $DB->get_record('external_services', ['shortname' => $serviceshortname], '*', MUST_EXIST);
+        $serviceid = (int) $service->id;
+
+        $wsmanager = new \webservice();
+        if (!$wsmanager->get_ws_authorised_user($serviceid, $userid)) {
+            $wsuser = new \stdClass();
+            $wsuser->externalserviceid = $serviceid;
+            $wsuser->userid = $userid;
+            $wsmanager->add_ws_authorised_user($wsuser);
+        }
+
+        $conditions = [
+            'userid' => $userid,
+            'externalserviceid' => $serviceid,
+            'tokentype' => EXTERNAL_TOKEN_PERMANENT,
+        ];
+
+        $tokenrotated = false;
+        if ($rotatetoken) {
+            $tokenrotated = $DB->delete_records('external_tokens', $conditions) > 0;
+        }
+
+        $token = $DB->get_record('external_tokens', $conditions);
+        if (!$token) {
+            $tokenstr = \core_external\util::generate_token(
+                EXTERNAL_TOKEN_PERMANENT,
+                $service,
+                $userid,
+                $sysctx,
+                $validuntil,
+                $iprestriction
+            );
+            $token = $DB->get_record('external_tokens', $conditions);
+        } else {
+            $tokenstr = $token->token;
+        }
+
+        return [
+            'username' => $username,
+            'userid' => $userid,
+            'roleid' => $roleid,
+            'serviceid' => $serviceid,
+            'token' => $tokenstr,
+            'tokenid' => $token ? (int) $token->id : null,
+            'created' => $created,
+            'token_rotated' => $tokenrotated,
+        ];
+    }
+
+    /**
+     * Report the current state of the MCP service account setup.
+     *
+     * @param string $username Service user name.
+     * @param string $serviceshortname Shortname of the external service.
+     * @return array ['enablewebservices' => bool, 'rest_protocol' => bool,
+     *               'service_enabled' => bool,
+     *               'role_capabilities' => ['total' => int, 'assigned' => int, 'missing' => string[]],
+     *               'user_and_token' => ['userid' => int|null, 'authorised' => bool,
+     *               'has_valid_token' => bool]]
+     */
+    public static function run_diagnostics(
+        string $username = 'mcp_service',
+        string $serviceshortname = 'mcp'
+    ): array {
+        global $DB, $CFG;
+
+        require_once($CFG->dirroot . '/webservice/lib.php');
+
+        $wsenabled = (bool) get_config('core', 'enablewebservices');
+
+        $protocols = get_config('core', 'webserviceprotocols');
+        $parts = $protocols ? explode(',', $protocols) : [];
+        $restprotocol = in_array('rest', $parts, true);
+
+        $service = $DB->get_record('external_services', ['shortname' => $serviceshortname]);
+        $serviceenabled = $service && (bool) $service->enabled;
+
+        // Capabilities assigned to the role.
+        $required = self::get_required_capabilities();
+        $role = $DB->get_record('role', ['shortname' => self::ROLE_SHORTNAME]);
+        $assignedcaps = [];
+        if ($role) {
+            $sysctx = context_system::instance();
+            $records = $DB->get_records('role_capabilities', [
+                'roleid' => $role->id,
+                'contextid' => $sysctx->id,
+            ]);
+            foreach ($records as $record) {
+                if ((int) $record->permission === CAP_ALLOW) {
+                    $assignedcaps[$record->capability] = true;
+                }
+            }
+        }
+        $missing = [];
+        $assignedcount = 0;
+        foreach ($required as $cap) {
+            if (isset($assignedcaps[$cap])) {
+                $assignedcount++;
+            } else {
+                $missing[] = $cap;
+            }
+        }
+
+        // Service user, WS authorisation and token.
+        $user = $DB->get_record('user', ['username' => $username, 'deleted' => 0]);
+        $userid = $user ? (int) $user->id : null;
+        $authorised = false;
+        $hasvalidtoken = false;
+        if ($user && $service) {
+            $wsmanager = new \webservice();
+            $authorised = (bool) $wsmanager->get_ws_authorised_user((int) $service->id, $userid);
+            $token = $DB->get_record('external_tokens', [
+                'userid' => $userid,
+                'externalserviceid' => $service->id,
+                'tokentype' => EXTERNAL_TOKEN_PERMANENT,
+            ]);
+            if ($token) {
+                $hasvalidtoken = empty($token->validuntil) || (int) $token->validuntil > time();
+            }
+        }
+
+        return [
+            'enablewebservices' => $wsenabled,
+            'rest_protocol' => $restprotocol,
+            'service_enabled' => (bool) $serviceenabled,
+            'role_capabilities' => [
+                'total' => count($required),
+                'assigned' => $assignedcount,
+                'missing' => $missing,
+            ],
+            'user_and_token' => [
+                'userid' => $userid,
+                'authorised' => $authorised,
+                'has_valid_token' => $hasvalidtoken,
+            ],
+        ];
+    }
+
+    /**
      * Context levels where the role may be assigned.
      *
      * CONTEXT_* are define-constants, therefore they cannot be declared as

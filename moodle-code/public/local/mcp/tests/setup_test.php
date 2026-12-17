@@ -1,0 +1,167 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+namespace local_mcp;
+
+use local_mcp\setup\role_manager;
+
+defined('MOODLE_INTERNAL') || die();
+
+/**
+ * Tests for the MCP service account setup helpers (role_manager).
+ *
+ * @package    local_mcp
+ * @category   test
+ * @copyright  2026 onwards
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(role_manager::class)]
+final class setup_test extends \advanced_testcase {
+    /**
+     * Reset after each test: role, user, token and web service settings are global.
+     */
+    public function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest(true);
+    }
+
+    /**
+     * ensure_role() creates the role with exactly 34 capabilities and is idempotent.
+     */
+    public function test_ensure_role_creates_role_with_34_capabilities(): void {
+        global $DB;
+
+        $this->assertCount(34, role_manager::get_required_capabilities());
+
+        $roleid = role_manager::ensure_role(true);
+        $role = $DB->get_record('role', ['id' => $roleid], '*', MUST_EXIST);
+        $this->assertSame(role_manager::ROLE_SHORTNAME, $role->shortname);
+        $this->assertSame(34, $DB->count_records('role_capabilities', ['roleid' => $roleid]));
+
+        // Second call must reuse the same role and keep 34 capabilities.
+        $again = role_manager::ensure_role();
+        $this->assertSame($roleid, $again);
+        $this->assertSame(34, $DB->count_records('role_capabilities', ['roleid' => $roleid]));
+
+        accesslib_clear_all_caches_for_unit_testing();
+    }
+
+    /**
+     * enable_webservices_and_rest() switches web services, REST and the mcp service on.
+     */
+    public function test_enable_webservices_and_rest(): void {
+        set_config('enablewebservices', 0);
+        set_config('webserviceprotocols', '');
+
+        $state = role_manager::enable_webservices_and_rest();
+        $this->assertTrue($state['enablewebservices']);
+        $this->assertTrue($state['rest_protocol']);
+        $this->assertTrue($state['service_enabled']);
+
+        $this->assertSame(1, (int) get_config('core', 'enablewebservices'));
+        $protocols = explode(',', (string) get_config('core', 'webserviceprotocols'));
+        $this->assertContains('rest', $protocols);
+    }
+
+    /**
+     * ensure_service_user() creates the user, assigns the role, authorises it and issues a token.
+     */
+    public function test_ensure_service_user_creates_assigns_token(): void {
+        global $DB;
+
+        role_manager::enable_webservices_and_rest();
+        $result = role_manager::ensure_service_user('mcp_service_test', 'mcp');
+
+        $this->assertTrue($result['created']);
+        $this->assertNotEmpty($result['token']);
+        $this->assertNotNull($result['tokenid']);
+
+        $user = $DB->get_record('user', ['id' => $result['userid']], '*', MUST_EXIST);
+        $this->assertSame('mcp_service_test', $user->username);
+
+        $sysctx = \context_system::instance();
+        $this->assertTrue(user_has_role_assignment($result['userid'], $result['roleid'], $sysctx->id));
+
+        $this->assertTrue($DB->record_exists('external_services_users', [
+            'externalserviceid' => $result['serviceid'],
+            'userid' => $result['userid'],
+        ]));
+
+        $token = $DB->get_record('external_tokens', [
+            'userid' => $result['userid'],
+            'externalserviceid' => $result['serviceid'],
+            'tokentype' => EXTERNAL_TOKEN_PERMANENT,
+        ], '*', MUST_EXIST);
+        $this->assertSame($result['token'], $token->token);
+
+        // Repeat call without rotation keeps the same token.
+        $repeat = role_manager::ensure_service_user('mcp_service_test', 'mcp');
+        $this->assertFalse($repeat['created']);
+        $this->assertFalse($repeat['token_rotated']);
+        $this->assertSame($result['token'], $repeat['token']);
+    }
+
+    /**
+     * ensure_service_user() with $rotatetoken=true deletes the old token and issues a new one.
+     */
+    public function test_ensure_service_user_rotates_token(): void {
+        global $DB;
+
+        role_manager::enable_webservices_and_rest();
+        $first = role_manager::ensure_service_user('mcp_service_rotate', 'mcp');
+        $oldtoken = $first['token'];
+
+        $second = role_manager::ensure_service_user('mcp_service_rotate', 'mcp', true);
+        $this->assertTrue($second['token_rotated']);
+        $this->assertNotSame($oldtoken, $second['token']);
+        $this->assertFalse($second['created']);
+
+        $this->assertSame(1, $DB->count_records('external_tokens', [
+            'userid' => $first['userid'],
+            'externalserviceid' => $first['serviceid'],
+            'tokentype' => EXTERNAL_TOKEN_PERMANENT,
+        ]));
+        $this->assertFalse($DB->record_exists('external_tokens', ['token' => $oldtoken]));
+        $this->assertSame(
+            $second['token'],
+            $DB->get_field('external_tokens', 'token', ['id' => $second['tokenid']])
+        );
+    }
+
+    /**
+     * run_diagnostics() reports the five setup checks before and after provisioning.
+     */
+    public function test_run_diagnostics_reports_all_five_checks(): void {
+        $empty = role_manager::run_diagnostics('mcp_service_diag', 'mcp');
+        $this->assertSame(34, $empty['role_capabilities']['total']);
+        $this->assertNull($empty['user_and_token']['userid']);
+        $this->assertFalse($empty['user_and_token']['authorised']);
+        $this->assertFalse($empty['user_and_token']['has_valid_token']);
+
+        role_manager::enable_webservices_and_rest();
+        $result = role_manager::ensure_service_user('mcp_service_diag', 'mcp');
+
+        $diag = role_manager::run_diagnostics('mcp_service_diag', 'mcp');
+        $this->assertTrue($diag['enablewebservices']);
+        $this->assertTrue($diag['rest_protocol']);
+        $this->assertTrue($diag['service_enabled']);
+        $this->assertSame(34, $diag['role_capabilities']['assigned']);
+        $this->assertSame([], $diag['role_capabilities']['missing']);
+        $this->assertSame($result['userid'], $diag['user_and_token']['userid']);
+        $this->assertTrue($diag['user_and_token']['authorised']);
+        $this->assertTrue($diag['user_and_token']['has_valid_token']);
+    }
+}

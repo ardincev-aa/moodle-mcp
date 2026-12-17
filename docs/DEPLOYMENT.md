@@ -139,9 +139,26 @@ services:
 
 ### 3.2 Включение веб-сервисов и создание сервисного пользователя
 
+Настроить сервисный аккаунт можно одним из трёх способов — все они используют один и тот же набор из 34 capability (`role_manager`, v0.9.0).
+
+* **Способ А — UI-мастер (рекомендуется):** *Site administration -> Plugins -> Local plugins -> MCP service account setup* (`/local/mcp/setup.php`, право `moodle/site:config`). Страница показывает 5 проверок (веб-сервисы, REST, сервис `mcp`, 34 capability роли, пользователь и токен) и предлагает действия: синхронизировать роль, включить веб-сервисы и создать/перевыпустить сервисного пользователя. Токен показывается **однократно** в баннере вместе с готовым блоком `.env`.
+* **Способ Б — CLI из плагина:**
+
+  ```bash
+  # проверить состояние (без изменений)
+  docker compose exec -T -w /var/www/moodle moodle php public/local/mcp/cli/setup_service_user.php --check
+  # настроить всё и напечатать блок .env (токен показывается один раз)
+  docker compose exec -T -w /var/www/moodle moodle php public/local/mcp/cli/setup_service_user.php
+  # опции: --username, --service, --rotate-token, --iprestriction, --validuntil
+  ```
+
+  Для staging есть тонкая обёртка `staging/setup_service_user.php` (тот же скрипт, но со staging-конфигом). При установке/обновлении плагина роль `mcp_service` с 34 capability создаётся автоматически (`db/install.php`, `db/upgrade.php`); пользователь, токен и включение веб-сервисов — только через мастер/CLI.
+
+* **Способ В — вручную:**
+
 1. Включите веб-сервисы (**Site administration -> Advanced features -> Enable web services**) и протокол **REST** (**Site administration -> Server -> Web services -> Manage protocols**).
 2. Создайте выделенную **сервисную учётную запись** (например, `mcp_service`). Не используйте суперадминистратора `admin`.
-3. Назначьте сервисному пользователю **отдельную роль с минимально необходимыми правами** в системном контексте (не `manager` целиком, если это допустимо политикой). Эталон — кастомная роль `mcp_service` с уровнями контекста `CONTEXT_SYSTEM`, `CONTEXT_COURSECAT`, `CONTEXT_COURSE` (её создаёт `staging/setup_service_user.php`). Минимальный набор capability для работы инструментов (строгий профиль v0.8.0):
+3. Назначьте сервисному пользователю **отдельную роль с минимально необходимыми правами** в системном контексте (не `manager` целиком, если это допустимо политикой). Эталон — кастомная роль `mcp_service` с уровнями контекста `CONTEXT_SYSTEM`, `CONTEXT_COURSECAT`, `CONTEXT_COURSE` (создаётся автоматически при установке плагина или кнопкой синхронизации мастера). Минимальный набор capability для работы инструментов (строгий профиль v0.9.0):
 
    | Группа | Capability |
    |---|---|
@@ -159,15 +176,11 @@ services:
    - `booktool/importhtml:import` **не требуется**: главы книг создаются плагином напрямую через API `book_chapters`, HTML-импорт (`booktool/importhtml`) не используется;
    - `mod/*:view` для модулей сервиса перечислены явно, т.к. роль `user` (выдаётся всем залогиненным) не содержит `mod/quiz:view`, `mod/assign:view`, `mod/qbank:view`.
 4. Включите сервис **`mcp`** (*shortname* `mcp`, компонент `local_mcp`, содержит 10 функций `local_mcp_*`) и добавьте сервисного пользователя в список **Authorised users** сервиса.
-5. Выпустите для пользователя **постоянный токен** (Site administration -> Server -> Web services -> Manage tokens, либо через CLI/скрипт `staging/setup_service_user.php`).
+5. Выпустите для пользователя **постоянный токен** (Site administration -> Server -> Web services -> Manage tokens, либо через мастер/CLI из способов А/Б выше).
 
-Пример CLI-инициализации (адаптируйте под свои политики, не храните пароль/токен в репозитории):
+Скрипт/мастер печатают готовые `MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE` — перенесите их в `mcp-server/.env` (вне Git); токен никуда не сохраняется и показывается один раз.
 
-```bash
-docker compose exec -T -w /var/www/moodle moodle php /path/to/setup_service_user.php
-```
-
-Скрипт печатает готовые `MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE` — перенесите их в `mcp-server/.env` (вне Git).
+> Примечание (v0.9.0): устаревшая очистка роли `manager` (снятие назначения и возврат `webservice/rest:use`) не выполняется — право `webservice/rest:use` теперь несёт сама роль `mcp_service`, а ручные изменения роли `manager` выходят за рамки автоматической настройки.
 
 ### 3.3 Безопасность токена
 

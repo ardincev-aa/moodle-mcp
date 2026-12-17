@@ -1,0 +1,177 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Setup wizard for the MCP service account (role mcp_service, WS service, token).
+ *
+ * @package    local_mcp
+ * @copyright  2026 onwards
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+require_once(__DIR__ . '/../../config.php');
+require_once($CFG->libdir . '/adminlib.php');
+
+use local_mcp\setup\role_manager;
+
+require_login();
+$context = context_system::instance();
+require_capability('moodle/site:config', $context);
+
+admin_externalpage_setup('local_mcp_setup');
+$PAGE->set_url(new moodle_url('/local/mcp/setup.php'));
+$PAGE->set_title(get_string('setuppagetitle', 'local_mcp'));
+$PAGE->set_heading(get_string('setuppagetitle', 'local_mcp'));
+
+$token = null;
+$notices = [];
+
+if (data_submitted() && confirm_sesskey()) {
+    $action = required_param('action', PARAM_ALPHA);
+    if ($action === 'syncrole') {
+        role_manager::ensure_role(true);
+        $notices[] = 'Role capabilities synchronised.';
+    } else if ($action === 'enablews') {
+        role_manager::enable_webservices_and_rest();
+        $notices[] = 'Web services settings applied.';
+    } else if ($action === 'provision') {
+        $username = optional_param('username', 'mcp_service', PARAM_USERNAME);
+        $rotatetoken = optional_param('rotatetoken', 0, PARAM_BOOL);
+        $iprestriction = optional_param('iprestriction', '', PARAM_RAW_TRIMMED);
+        role_manager::enable_webservices_and_rest();
+        $result = role_manager::ensure_service_user($username, 'mcp', $rotatetoken, $iprestriction);
+        $token = $result['token'];
+        $notices[] = 'Service user provisioned: ' . $result['username']
+            . ($result['created'] ? ' (created)' : '')
+            . ($result['token_rotated'] ? ', token rotated' : '');
+    } else {
+        $notices[] = 'Unknown action.';
+    }
+}
+
+$diagnostics = role_manager::run_diagnostics();
+
+echo $OUTPUT->header();
+
+foreach ($notices as $notice) {
+    echo \core\notification::success($notice);
+}
+
+if ($token !== null) {
+    $envblock = 'MOODLE_URL=' . $CFG->wwwroot . "\n"
+        . 'MOODLE_TOKEN=' . $token . "\n"
+        . 'MOODLE_SERVICE=mcp';
+    echo \core\notification::warning(
+        get_string('setupservicetokenintro', 'local_mcp')
+        . html_writer::tag('pre', s($envblock))
+        . html_writer::tag('p', get_string('setupenvblock', 'local_mcp'))
+    );
+}
+
+// Diagnostics table.
+echo $OUTPUT->heading(get_string('setupdiagnostics', 'local_mcp'), 3);
+
+$ok = html_writer::span('OK', 'badge badge-success');
+$warn = html_writer::span('WARNING', 'badge badge-warning');
+$err = html_writer::span('ERROR', 'badge badge-danger');
+
+$rows = [
+    [
+        get_string('setupcheckwebservices', 'local_mcp'),
+        $diagnostics['enablewebservices'] ? $ok : $err,
+    ],
+    [
+        get_string('setupcheckrestprotocol', 'local_mcp'),
+        $diagnostics['rest_protocol'] ? $ok : $err,
+    ],
+    [
+        get_string('setupcheckserviceenabled', 'local_mcp'),
+        $diagnostics['service_enabled'] ? $ok : $err,
+    ],
+];
+
+$caps = $diagnostics['role_capabilities'];
+$capsstatus = $caps['assigned'] === $caps['total'] ? $ok : ($caps['assigned'] > 0 ? $warn : $err);
+$capsdetail = $caps['assigned'] . '/' . $caps['total'];
+if ($caps['missing']) {
+    $capsdetail .= html_writer::empty_tag('br')
+        . html_writer::tag('small', s(implode(', ', $caps['missing'])));
+}
+$rows[] = [get_string('setupcheckrolecapabilities', 'local_mcp'), $capsstatus . ' ' . $capsdetail];
+
+$ut = $diagnostics['user_and_token'];
+$utstatus = ($ut['authorised'] && $ut['has_valid_token']) ? $ok : $warn;
+$utdetail = ($ut['userid'] === null ? 'user: not found' : 'user id: ' . $ut['userid'])
+    . ', authorised: ' . ($ut['authorised'] ? 'yes' : 'no')
+    . ', valid token: ' . ($ut['has_valid_token'] ? 'yes' : 'no');
+$rows[] = [
+    get_string('setupcheckuserandtoken', 'local_mcp'),
+    $utstatus . ' ' . html_writer::tag('small', $utdetail),
+];
+
+$table = new html_table();
+$table->head = ['Check', 'Status'];
+$table->data = $rows;
+echo html_writer::table($table);
+
+// Actions.
+$actionurl = new moodle_url('/local/mcp/setup.php');
+$sesskeyfield = html_writer::empty_tag('input', [
+    'type' => 'hidden',
+    'name' => 'sesskey',
+    'value' => sesskey(),
+]);
+
+echo html_writer::start_tag('form', ['method' => 'post', 'action' => $actionurl]);
+echo $sesskeyfield;
+echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'syncrole']);
+echo html_writer::empty_tag('input', [
+    'type' => 'submit',
+    'class' => 'btn btn-secondary',
+    'value' => get_string('setupsyncrole', 'local_mcp'),
+]);
+echo html_writer::end_tag('form');
+
+echo html_writer::start_tag('form', [
+    'method' => 'post',
+    'action' => $actionurl,
+    'class' => 'mt-3',
+]);
+echo $sesskeyfield;
+echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'provision']);
+echo html_writer::label('Service username', 'mcpusername');
+echo html_writer::empty_tag('input', [
+    'type' => 'text',
+    'name' => 'username',
+    'id' => 'mcpusername',
+    'value' => 'mcp_service',
+]);
+echo html_writer::label('IP restriction (optional)', 'mcpiptestriction');
+echo html_writer::empty_tag('input', [
+    'type' => 'text',
+    'name' => 'iprestriction',
+    'id' => 'mcpiptestriction',
+    'value' => '',
+]);
+echo html_writer::checkbox('rotatetoken', 1, false, 'Rotate existing token');
+echo html_writer::empty_tag('input', [
+    'type' => 'submit',
+    'class' => 'btn btn-primary',
+    'value' => 'Enable web services and provision service user',
+]);
+echo html_writer::end_tag('form');
+
+echo $OUTPUT->footer();

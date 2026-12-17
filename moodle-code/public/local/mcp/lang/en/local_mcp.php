@@ -95,6 +95,16 @@ $string['populateerror_urlrequired'] = 'The external URL is required for url act
 
 $string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
 $string['quizshrinkblocked'] = 'Refusing to shrink the quiz from {$a->existing} to {$a->incoming} question(s). Pass allow_shrink=true to override.';
+$string['setupcheckrestprotocol'] = 'REST protocol enabled';
+$string['setupcheckrolecapabilities'] = 'Role capabilities (mcp_service)';
+$string['setupcheckserviceenabled'] = 'Web service "mcp" enabled';
+$string['setupcheckuserandtoken'] = 'Service user and token';
+$string['setupcheckwebservices'] = 'Web services enabled';
+$string['setupdiagnostics'] = 'Setup diagnostics';
+$string['setupenvblock'] = 'Copy these values into the MCP server .env file (the token is shown only once):';
+$string['setuppagetitle'] = 'MCP service account setup';
+$string['setupservicetokenintro'] = 'The token below is shown only once. Store it in the MCP server .env file and never commit it to the repository.';
+$string['setupsyncrole'] = 'Sync mcp_service role capabilities';
 $string['structureerror_courseinvalid'] = 'The specified course could not be found or is not accessible.';
 $string['structureerror_db'] = 'A database error occurred while reading the course structure. Check the server logs for details.';
 $string['structureerroraccessdenied'] = 'You do not have permission to view the structure of this course.';

@@ -1,0 +1,121 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * CLI setup of the MCP service account (role mcp_service, WS service, token).
+ *
+ * @package    local_mcp
+ * @copyright  2026 onwards
+ * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+// phpcs:disable moodle.Files.MoodleInternal.MoodleInternalGlobalState
+if (!defined('MOODLE_INTERNAL')) {
+    define('CLI_SCRIPT', true);
+    require(__DIR__ . '/../../../config.php');
+}
+// phpcs:enable
+require_once($CFG->libdir . '/clilib.php');
+
+$help = <<<EOT
+Sets up the Moodle MCP service account: enables web services and the REST
+protocol, creates the mcp_service role with its minimal capability set,
+creates the service user, authorises it in the web service and issues a
+permanent REST token (printed once, never stored).
+
+Options:
+  --username       Service user name (default: mcp_service)
+  --service        External service shortname (default: mcp)
+  --rotate-token   Delete the existing permanent token and issue a new one
+  --iprestriction  Allowed IP address/subnet for the token (default: empty)
+  --validuntil     Token expiry unix timestamp, 0 = never (default: 0)
+  --check          Only report the current setup state (no changes)
+  -h, --help       Print this help
+
+Example:
+  php local/mcp/cli/setup_service_user.php --username=mcp_service --check
+
+EOT;
+
+[$options, $unrecognized] = cli_get_params(
+    [
+        'username' => 'mcp_service',
+        'service' => 'mcp',
+        'rotate-token' => false,
+        'iprestriction' => '',
+        'validuntil' => 0,
+        'check' => false,
+        'help' => false,
+    ],
+    [
+        'rotate-token' => 'rotate-token',
+        'check' => 'check',
+        'help' => 'help',
+    ]
+);
+
+if ($unrecognized) {
+    $unrecognized = implode("\n  ", $unrecognized);
+    cli_error(get_string('cliunknowoption', 'admin', $unrecognized));
+}
+
+if ($options['help']) {
+    echo $help;
+    exit(0);
+}
+
+$username = (string) $options['username'];
+$service = (string) $options['service'];
+
+if ($options['check']) {
+    $diag = \local_mcp\setup\role_manager::run_diagnostics($username, $service);
+    cli_writeln('Web services enabled: ' . ($diag['enablewebservices'] ? 'OK' : 'FAIL'));
+    cli_writeln('REST protocol enabled: ' . ($diag['rest_protocol'] ? 'OK' : 'FAIL'));
+    cli_writeln('Service enabled: ' . ($diag['service_enabled'] ? 'OK' : 'FAIL'));
+    cli_writeln('Role capabilities: ' . $diag['role_capabilities']['assigned'] . '/'
+        . $diag['role_capabilities']['total']);
+    foreach ($diag['role_capabilities']['missing'] as $missingcap) {
+        cli_writeln('  missing: ' . $missingcap);
+    }
+    cli_writeln('Service user: ' . ($diag['user_and_token']['userid'] ?? 'not found'));
+    cli_writeln('User authorised in service: ' . ($diag['user_and_token']['authorised'] ? 'OK' : 'FAIL'));
+    cli_writeln('Valid permanent token: ' . ($diag['user_and_token']['has_valid_token'] ? 'OK' : 'FAIL'));
+    exit(0);
+}
+
+$wsstate = \local_mcp\setup\role_manager::enable_webservices_and_rest();
+cli_writeln('Web services enabled: ' . ($wsstate['enablewebservices'] ? 'OK' : 'FAIL'));
+cli_writeln('REST protocol enabled: ' . ($wsstate['rest_protocol'] ? 'OK' : 'FAIL'));
+cli_writeln('Service enabled: ' . ($wsstate['service_enabled'] ? 'OK' : 'FAIL'));
+
+$roleid = \local_mcp\setup\role_manager::ensure_role();
+cli_writeln("Role '" . \local_mcp\setup\role_manager::ROLE_SHORTNAME . "' ready (id={$roleid})");
+
+$result = \local_mcp\setup\role_manager::ensure_service_user(
+    $username,
+    $service,
+    (bool) $options['rotate-token'],
+    (string) $options['iprestriction'],
+    (int) $options['validuntil']
+);
+cli_writeln("Service user '{$result['username']}' ready (id={$result['userid']}"
+    . ($result['created'] ? ', created' : '') . ')');
+cli_writeln('Token rotated: ' . ($result['token_rotated'] ? 'yes' : 'no'));
+
+cli_writeln('');
+cli_writeln('MOODLE_URL=' . $CFG->wwwroot);
+cli_writeln('MOODLE_TOKEN=' . $result['token']);
+cli_writeln('MOODLE_SERVICE=' . $service);
