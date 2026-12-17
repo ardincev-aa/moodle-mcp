@@ -298,8 +298,13 @@ class find_or_create_category extends external_api {
     protected static function find_category_row_by_key(string $name, ?int $parentid): ?object {
         global $DB;
 
+        // Narrow the query to the columns the caller reads (id, name, parent) and, when a parent is
+        // known, to that parent's children; the parent lookup ($parentid === null) still reads the
+        // category table because PHP collation_key() (NBSP/whitespace/case folds) is the only way to
+        // match across both databases. This fallback only runs after the SQL exact match in
+        // find_category_row_exact() misses.
         $select = $parentid === null ? null : ['parent' => $parentid];
-        $rows = $DB->get_records('course_categories', $select, 'sortorder ASC');
+        $rows = $DB->get_records('course_categories', $select, 'sortorder ASC', 'id, name, parent');
 
         $namekey = self::category_name_key($name);
         foreach ($rows as $row) {

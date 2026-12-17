@@ -1,7 +1,7 @@
 name: moodle-mcp-prod
 services:
   moodle-mcp:
-    image: ghcr.io/ardincev-aa/moodle-mcp:v0.8.0
+    image: ghcr.io/ardincev-aa/moodle-mcp:v0.9.0
     container_name: moodle-mcp
     ports:
       - 127.0.0.1:8000:8000

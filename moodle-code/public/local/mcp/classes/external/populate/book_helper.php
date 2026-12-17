@@ -23,6 +23,10 @@ namespace local_mcp\external\populate;
  * update (cleaning the chapter filearea and firing chapter_deleted/chapter_created events).
  * The book revision bump is left to book_update_instance() inside update_moduleinfo().
  *
+ * NOTE: Moodle 5.1 exposes no public API to add chapters, so chapters are written directly
+ * to book_chapters (insert_record/delete_records) while firing chapter_created/chapter_deleted
+ * events manually. Keep the column set in sync with mod/book/db/install.xml on Moodle upgrades.
+ *
  * @package    local_mcp
  * @copyright  2026 onwards
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later

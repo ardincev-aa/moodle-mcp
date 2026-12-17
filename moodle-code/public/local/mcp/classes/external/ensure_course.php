@@ -294,8 +294,17 @@ class ensure_course extends external_api {
         $key = content_helper::collation_key($shortname);
         $exactid = null;
         $collatedid = null;
-        $candidates = $DB->get_records_select('course', 'id <> :siteid', ['siteid' => SITEID], '', 'id, shortname');
-        foreach ($candidates as $candidate) {
+        // Fast path: narrow through the unique shortname column instead of scanning every course.
+        // On MySQL the column collation already matches case-insensitively; on PostgreSQL only an
+        // exact match is found here.
+        $narrowed = $DB->get_records_select(
+            'course',
+            'id <> :siteid AND shortname = :shortname',
+            ['siteid' => SITEID, 'shortname' => $shortname],
+            '',
+            'id, shortname'
+        );
+        foreach ($narrowed as $candidate) {
             $candidateid = (int) $candidate->id;
             if (trim((string) $candidate->shortname) === $shortname) {
                 $exactid = $candidateid;
@@ -305,8 +314,22 @@ class ensure_course extends external_api {
                 $collatedid = $candidateid;
             }
         }
-
         $courseid = $exactid ?? $collatedid;
+
+        // Fallback: collation-equivalent match SQL equality cannot see (case, NBSP or internal
+        // whitespace differences on case-sensitive PostgreSQL). Only reached when the fast path
+        // found nothing, so the full scan never runs on the common path.
+        if ($courseid === null) {
+            $candidates = $DB->get_records_select('course', 'id <> :siteid', ['siteid' => SITEID], '', 'id, shortname');
+            foreach ($candidates as $candidate) {
+                if (content_helper::collation_key((string) $candidate->shortname) === $key) {
+                    $collatedid = (int) $candidate->id;
+                    break;
+                }
+            }
+            $courseid = $collatedid;
+        }
+
         if ($courseid === null) {
             return null;
         }

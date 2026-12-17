@@ -2,7 +2,7 @@
 
 Документ описывает внутреннее устройство системы, поток данных между компонентами и архитектурные решения, принятые для совместимости с **Moodle 5.1+**.
 
-> **Текущий релиз: v0.8.0** (минорный релиз): SQL-фильтрация в `find_courses` (#11) и пагинация `offset`/`limit` с `total`/`has_more` (#38), поддержка модуля заданий `mod_assign` (#29) — `AssignModule` в `course_schema.py`, `assign_helper` и `module_processor` в `populate_course`, чтение задания в `get_course_structure`/`get_module_content` (`read_assign()`).
+> **Текущий релиз: v0.9.0** (минорный релиз): автонастройка сервисного аккаунта MCP — роль `mcp_service` (34 capability) создаётся при установке/обновлении плагина (`db/install.php`, `db/upgrade.php`), UI-мастер `/local/mcp/setup.php` и CLI `local/mcp/cli/setup_service_user.php` включают веб-сервисы/REST, создают сервисного пользователя и выпускают постоянный токен (#50). Сохранены изменения v0.8.0: SQL-фильтрация в `find_courses` (#11), пагинация `offset`/`limit` с `total`/`has_more` (#38), поддержка модуля заданий `mod_assign` (#29).
 
 ## 1. Общая схема взаимодействия
 
@@ -26,7 +26,7 @@
                                             +-----------------------------+
 ```
 
-> **Транспорт:** по умолчанию — `stdio` (локальный запуск). Для удалённого доступа или Docker поддерживается `streamable-http` (`MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT`/`MCP_PATH`/`MCP_MAX_REQUEST_BODY_SIZE`; подробности — README, раздел «Настройка и запуск MCP-сервера»). Контейнеризация: `mcp-server/Dockerfile` (`ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономный `docker-compose.mcp.yml` (образ `moodle-mcp:0.8.0`, публикация `127.0.0.1:8000:8000`); пошаговая выкладка — в `docs/DEPLOYMENT.md`.
+> **Транспорт:** по умолчанию — `stdio` (локальный запуск). Для удалённого доступа или Docker поддерживается `streamable-http` (`MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT`/`MCP_PATH`/`MCP_MAX_REQUEST_BODY_SIZE`; подробности — README, раздел «Настройка и запуск MCP-сервера»). Контейнеризация: `mcp-server/Dockerfile` (`ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономный `docker-compose.mcp.yml` (образ `moodle-mcp:0.9.0`, публикация `127.0.0.1:8000:8000`); пошаговая выкладка — в `docs/DEPLOYMENT.md`.
 
 Содержание вопросов формирует агент-клиент (LLM на стороне клиента): MCP-сервер не вызывает внешнюю LLM, а только собирает из присланной структуры корректный XML (`generate_quiz_xml`) и валидирует его.
 
