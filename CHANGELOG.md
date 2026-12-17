@@ -2,6 +2,34 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.9.0] - 2026-12-17
+
+Закрывает Issue #50 (автонастройка сервисного аккаунта MCP: роль `mcp_service`, UI-мастер, CLI) и замечания аудита v0.9.0.
+
+### Добавлено
+- **Роль `mcp_service` (`local_mcp\setup\role_manager`):** `ensure_role()` создаёт/синхронизирует роль с 34 capability (строгий профиль `docs/DEPLOYMENT.md` §3.2) и уровнями контекста `CONTEXT_SYSTEM`/`CONTEXT_COURSECAT`/`CONTEXT_COURSE`; `enable_webservices_and_rest()` включает веб-сервисы, протокол `rest` и сервис `mcp`; `ensure_service_user()` создаёт сервисного пользователя, назначает роль в системном контексте, авторизует его в сервисе `mcp` и выпускает постоянный токен (с ротацией по флагу); `run_diagnostics()` — 5 диагностических проверок. Кэш ролей сбрасывается через `accesslib_clear_all_caches(true)`.
+- **Автосоздание роли при установке/обновлении:** `db/install.php` (`xmldb_local_mcp_install`) и `db/upgrade.php` (версия `2026121700`) вызывают `role_manager::ensure_role()`.
+- **UI-мастер `/local/mcp/setup.php`:** внешняя страница администрирования (`settings.php` + `admin_externalpage_setup('local_mcp_setup')`, capability `moodle/site:config`), действия POST с `require_sesskey()` (синхронизация роли, включение WS/REST, провижининг пользователя/токена), таблица диагностики; токен показывается один раз и никуда не сохраняется.
+- **CLI `local_mcp/cli/setup_service_user.php`:** флаги `--check`, `--rotate-token`, `--iprestriction`, `--validuntil`; печатает готовые `MOODLE_URL`/`MOODLE_TOKEN`/`MOODLE_SERVICE`.
+- **PHPUnit `tests/setup_test.php`:** создание роли (34 capability, идемпотентность), WS/REST, создание и ротация токена, диагностика, провижининг пользователя.
+- **Документация:** README/ARCHITECTURE/DEPLOYMENT обновлены до v0.9.0 (3 способа настройки сервисного аккаунта, образ `ghcr.io/ardincev-aa/moodle-mcp:v0.9.0`, `relay/nginx.conf`).
+
+### Исправлено (аудит v0.9.0)
+- **`ensure_course::find_course_by_shortname()`:** fast path сужает кандидатов по уникальной колонке `shortname` (SQL `=`), полный скан с `collation_key()` выполняется только как fallback при промахе.
+- **`find_or_create_category`:** выборка `course_categories` ограничена нужными колонками (`id, name, parent`) и дочерними элементами известного родителя; fallback-скан не выполняется на общем пути.
+- Удалены неиспользуемые lang-строки, добавлено пояснение к прямому доступу `book_helper` к `book_chapters`.
+
+### Python
+- Изменений логики нет: `ruff format` по `mcp-server/`, bump версии; тесты расширены до 170.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121700`, `$plugin->release = '0.9.0'`.
+- Python MCP-сервер: версия `0.9.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: 120 tests / 830 assertions — PostgreSQL 17 (dev) и MySQL 8.4.13 (staging); 3 notices (ожидаемые `debugging()` в негативных тестах `create_quiz`).
+- Python: `ruff check` — All checks passed; `pytest` — 170 passed.
+
 ## [0.8.0] - 2026-12-16
 
 Закрывает Issues #11 (SQL-фильтрация вместо полного скана `course`) и #38 (пагинация `offset`/`limit` + `total`/`has_more`).
