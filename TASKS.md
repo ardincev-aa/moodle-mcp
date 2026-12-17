@@ -6,7 +6,7 @@
 > Правило: `error_log()` → `debugging($msg, DEBUG_DEVELOPER)` (паттерн уже в `book_helper.php:85`).
 > `MOODLE_INTERNAL` — удалить проверку из 7 автозагружаемых class-файлов (ядро `cm_info.php` без проверки).
 
-- [ ] **Шаг 1:** `lang/en/local_mcp.php` — файловый docblock + алфавитная сортировка ключей
+- [x] **Шаг 1:** `lang/en/local_mcp.php` — файловый docblock + алфавитная сортировка ключей
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/lang/en/local_mcp.php` (112 строк)
   - **Точка правки:** файл целиком; строки 1–112 (docblock в 17–22; `$string[...]` 19–112)
