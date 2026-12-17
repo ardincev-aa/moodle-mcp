@@ -115,7 +115,11 @@ class create_quiz extends external_api {
         ];
     }
 
-    /** @return external_function_parameters Function parameters definition. */
+    /**
+     * Describe the parameters accepted by this external function.
+     *
+     * @return external_function_parameters Function parameters definition.
+     */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'ID of the course to create the quiz in'),
@@ -132,7 +136,11 @@ class create_quiz extends external_api {
         ]);
     }
 
-    /** @return external_single_structure Function result structure. */
+    /**
+     * Describe the structure of the value returned by execute().
+     *
+     * @return external_single_structure Function result structure.
+     */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'success' => new external_value(PARAM_BOOL, 'Whether the quiz was created without fatal errors'),
@@ -152,7 +160,7 @@ class create_quiz extends external_api {
      * @param string $name Quiz title.
      * @param string $intro Optional description text.
      * @param int $section Section number for placement (0 = top section).
-     * @param array<int,int> $questionids Question ids to attach.
+     * @param array $questionids Question ids to attach.
      * @param float $maxgrade Maximum activity grade.
      * @return array {success, quizid, cmid, url, addedcount, warnings}
      */
@@ -190,14 +198,14 @@ class create_quiz extends external_api {
             $course = get_course($courseid);
         } catch (\dml_missing_record_exception $e) {
             // Course does not exist: report it as an invalid course, not a database error.
-            error_log('MCPCreateQuiz course not found: ' . $e->getMessage());
+            debugging('MCPCreateQuiz course not found: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('createquizfailed', 'course', get_string('createquizerror_courseinvalid', 'local_mcp'));
         } catch (\dml_exception $e) {
-            error_log('MCPCreateQuiz course lookup DB failure: ' . $e->getMessage());
+            debugging('MCPCreateQuiz course lookup DB failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Moodle's own exceptions carry safe, user-facing messages.
-            error_log('MCPCreateQuiz course resolution failure: ' . $e->getMessage());
+            debugging('MCPCreateQuiz course resolution failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('createquizfailed', 'course', get_string('createquizerror_courseinvalid', 'local_mcp'));
         }
 
@@ -210,10 +218,10 @@ class create_quiz extends external_api {
             $module = $DB->get_record('modules', ['name' => 'quiz'], '*', MUST_EXIST);
         } catch (\dml_missing_record_exception $e) {
             // Quiz module disabled or uninstalled in this site.
-            error_log('MCPCreateQuiz quiz module record missing: ' . $e->getMessage());
+            debugging('MCPCreateQuiz quiz module record missing: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('createquizfailed', 'course', get_string('createquizerror_unknown', 'local_mcp'));
         } catch (\dml_exception $e) {
-            error_log('MCPCreateQuiz modules lookup DB failure: ' . $e->getMessage());
+            debugging('MCPCreateQuiz modules lookup DB failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcp'));
         }
 
@@ -233,7 +241,7 @@ class create_quiz extends external_api {
             'completionview' => COMPLETION_VIEW_NOT_REQUIRED,
             'completionexpected' => 0,
             'grade' => max(0.0, (float) $maxgrade),
-            // add_moduleinfo() syncs the grade item idnumber from this field; keep it
+            // Note: add_moduleinfo() syncs the grade item idnumber from this field; keep it
             // explicit so the property is always defined (no PHP undefined-property notice).
             'cmidnumber' => '',
         ]);
@@ -242,12 +250,18 @@ class create_quiz extends external_api {
             $mod = add_moduleinfo($moduleinfo, $course);
         } catch (\dml_exception $e) {
             // Database failures may contain SQL and data: log the details, expose only a generic message.
-            error_log('MCPCreateQuiz DB failure while creating module: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+            debugging(
+                'MCPCreateQuiz DB failure while creating module: ' . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                DEBUG_DEVELOPER
+            );
             return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
             // Moodle exceptions carry sanitized, user-facing messages.
-            error_log('MCPCreateQuiz module creation failure: ' . get_class($e) . ': "' . $e->getMessage()
-                . '" @ ' . $e->getFile() . ':' . $e->getLine());
+            debugging(
+                'MCPCreateQuiz module creation failure: ' . get_class($e) . ': "' . $e->getMessage()
+                    . '" @ ' . $e->getFile() . ':' . $e->getLine(),
+                DEBUG_DEVELOPER
+            );
             return self::failure('createquizfailed', 'course', $e->getMessage());
         }
 
@@ -257,7 +271,7 @@ class create_quiz extends external_api {
         $addedcount = 0;
 
         try {
-            // quiz_add_quiz_question() requires the cmid on the record it receives.
+            // Note: quiz_add_quiz_question() requires the cmid on the record it receives.
             $quiz = $DB->get_record('quiz', ['id' => $quizid], '*', MUST_EXIST);
             $quiz->cmid = $cmid;
             foreach (self::sanitize_question_ids($questionids) as $qid) {
@@ -265,7 +279,7 @@ class create_quiz extends external_api {
                     // Enforce per-question capability: only questions the user is allowed
                     // to use may be attached, preventing cross-course/bank question theft.
                     question_require_capability_on($qid, 'use');
-                    // quiz_add_quiz_question() returns false only when the question is
+                    // Note: quiz_add_quiz_question() returns false only when the question is
                     // already present in the quiz, and null when it was attached successfully.
                     if (quiz_add_quiz_question($qid, $quiz) !== false) {
                         $addedcount++;
@@ -274,7 +288,7 @@ class create_quiz extends external_api {
                     // A single bad question id (e.g. random type, missing record, no 'use'
                     // capability) must not break the whole quiz: log it and continue so the
                     // caller learns what happened per id.
-                    error_log('MCPCreateQuiz could not attach question ' . $qid . ': ' . $e->getMessage());
+                    debugging('MCPCreateQuiz could not attach question ' . $qid . ': ' . $e->getMessage(), DEBUG_DEVELOPER);
                     $warnings[] = [
                         'warningcode' => 'createquizerrorquestionadd',
                         'item' => 'questionids[' . $qid . ']',
@@ -287,15 +301,18 @@ class create_quiz extends external_api {
             \mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades();
             $quiz = $DB->get_record('quiz', ['id' => $quizid]);
             if ($quiz !== false) {
-                // quiz_grade_item_update() reads the activity grade from the freshly loaded record.
+                // Note: quiz_grade_item_update() reads the activity grade from the freshly loaded record.
                 $quiz->cmid = $cmid;
                 quiz_grade_item_update($quiz);
             }
         } catch (\dml_exception $e) {
-            error_log('MCPCreateQuiz DB failure while attaching questions: ' . $e->getMessage());
+            debugging('MCPCreateQuiz DB failure while attaching questions: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return self::failure('createquizfailed', 'course', get_string('createquizerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
-            error_log('MCPCreateQuiz post-creation failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            debugging(
+                'MCPCreateQuiz post-creation failure: ' . get_class($e) . ': "' . $e->getMessage() . '"',
+                DEBUG_DEVELOPER
+            );
             return self::failure('createquizfailed', 'course', $e->getMessage());
         }
 
@@ -322,7 +339,7 @@ class create_quiz extends external_api {
      * @param int $cmid Existing course module id to update in place.
      * @param string $name New quiz title.
      * @param string $intro Optional description text.
-     * @param array<int,int> $questionids Question ids to attach after rebuilding the slots.
+     * @param array $questionids Question ids to attach after rebuilding the slots.
      * @param float $maxgrade Maximum activity grade; defaults to 10.0 (the Python schema always serializes a concrete value).
      * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
      * @param bool $allowshrink When true, permits replacing a populated quiz with fewer questions.
@@ -347,7 +364,7 @@ class create_quiz extends external_api {
         try {
             $context = \context_course::instance($courseid);
         } catch (\Throwable $e) {
-            error_log('MCPCreateQuiz update context failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            debugging('MCPCreateQuiz update context failure: ' . get_class($e) . ': "' . $e->getMessage() . '"', DEBUG_DEVELOPER);
             return self::update_failure(
                 'populatequizupdatefailed',
                 'course',
@@ -371,7 +388,7 @@ class create_quiz extends external_api {
             $cm = get_coursemodule_from_id('quiz', $cmid, $courseid, false, MUST_EXIST);
             $quiz = $DB->get_record('quiz', ['id' => (int) $cm->instance], '*', MUST_EXIST);
         } catch (\Throwable $e) {
-            error_log('MCPCreateQuiz update lookup failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            debugging('MCPCreateQuiz update lookup failure: ' . get_class($e) . ': "' . $e->getMessage() . '"', DEBUG_DEVELOPER);
             return self::update_failure(
                 'populatequizupdatefailed',
                 'course',
@@ -381,23 +398,23 @@ class create_quiz extends external_api {
 
         $warnings = [];
 
-        // mod/quiz:manage is declared for CONTEXT_MODULE only, so it must be checked at module level.
+        // Note: mod/quiz:manage is declared for CONTEXT_MODULE only, so it must be checked at module level.
         require_capability('mod/quiz:manage', \context_module::instance((int) $cm->id));
 
         // Refresh the module metadata in place: cmid and instance stay untouched.
         try {
-            // get_moduleinfo_data() returns array($cm, $context, $module, $data, $cw).
+            // Note: get_moduleinfo_data() returns a five-element list: cm, context, module, data, cw.
             [$cm, $context, $module, $data, $cw] = get_moduleinfo_data($cm, $course);
             $data->name = $name;
             $data->intro = $intro;
             $data->introformat = FORMAT_HTML;
             $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => 0];
-            // quiz_process_options() reads the form field name "quizpassword" and writes it back to
-            // the "password" column, so map the stored column into the expected form key.
+            // Note: quiz_process_options() reads the form field name "quizpassword" and writes it back
+            // to the "password" column, so map the stored column into the expected form key.
             $data->quizpassword = (string) ($data->password ?? '');
             // Apply the requested visibility when given; otherwise keep the current one.
             $data->visible = $visible >= 0 ? max(0, min(1, $visible)) : (int) $cm->visible;
-            // get_moduleinfo_data() renders grade_item.gradepass with format_float(), which is
+            // Note: get_moduleinfo_data() renders grade_item.gradepass with format_float(), which is
             // locale aware ("0,00" on a Russian site). update_moduleinfo() then writes that string
             // straight back into the numeric column and PostgreSQL rejects the comma with a
             // dml_write_exception. Drop the field: this operation never changes gradepass.
@@ -405,11 +422,14 @@ class create_quiz extends external_api {
 
             update_moduleinfo($cm, $data, $course);
         } catch (\Throwable $e) {
-            // dml_exception::$debuginfo holds the raw driver error: without it a dml_write_exception
+            // Note: dml_exception::$debuginfo holds the raw driver error: without it a dml_write_exception
             // is indistinguishable from a capability or validation failure in the logs.
             $detail = self::describe_db_error($e);
-            error_log('MCPCreateQuiz update_moduleinfo failure: ' . get_class($e) . ': "'
-                . $e->getMessage() . '"' . $detail);
+            debugging(
+                'MCPCreateQuiz update_moduleinfo failure: ' . get_class($e) . ': "'
+                    . $e->getMessage() . '"' . $detail,
+                DEBUG_DEVELOPER
+            );
             return self::update_failure(
                 'populatequizupdatefailed',
                 $name,
@@ -442,9 +462,9 @@ class create_quiz extends external_api {
                     $slotnumbers = array_column($structure->get_slots(), 'slot');
                     rsort($slotnumbers);
                     foreach ($slotnumbers as $sn) {
-                        // remove_slot() mutates the in-memory structure (it shifts the remaining slots and
-                        // drops question metadata), so take a fresh snapshot for every removal instead of
-                        // reusing one and hitting stale question keys.
+                        // Note: remove_slot() mutates the in-memory structure (it shifts the remaining
+                        // slots and drops question metadata), so take a fresh snapshot for every removal
+                        // instead of reusing one and hitting stale question keys.
                         $snapshot = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
                         $snapshot->remove_slot((int) $sn);
                     }
@@ -457,7 +477,10 @@ class create_quiz extends external_api {
                         question_require_capability_on($qid, 'use');
                         quiz_add_quiz_question($qid, $quiz);
                     } catch (\moodle_exception | \coding_exception $e) {
-                        error_log('MCPCreateQuiz update could not attach question ' . $qid . ': ' . $e->getMessage());
+                        debugging(
+                            'MCPCreateQuiz update could not attach question ' . $qid . ': ' . $e->getMessage(),
+                            DEBUG_DEVELOPER
+                        );
                         $warnings[] = [
                             'warningcode' => 'createquizerrorquestionadd',
                             'item' => 'questionids[' . $qid . ']',
@@ -481,7 +504,7 @@ class create_quiz extends external_api {
                 ->update_quiz_maximum_grade(max(0.0, (float) $maxgrade));
             $quiz = $DB->get_record('quiz', ['id' => (int) $quiz->id]);
             if ($quiz !== false) {
-                // quiz_grade_item_update() reads the activity grade from the freshly loaded record.
+                // Note: quiz_grade_item_update() reads the activity grade from the freshly loaded record.
                 $quiz->cmid = (int) $cmid;
                 quiz_grade_item_update($quiz);
             }
@@ -491,7 +514,10 @@ class create_quiz extends external_api {
             if ($e instanceof \moodle_exception && $e->errorcode === 'quizshrinkblocked') {
                 throw $e;
             }
-            error_log('MCPCreateQuiz update slot/grade failure: ' . get_class($e) . ': "' . $e->getMessage() . '"');
+            debugging(
+                'MCPCreateQuiz update slot/grade failure: ' . get_class($e) . ': "' . $e->getMessage() . '"',
+                DEBUG_DEVELOPER
+            );
             return self::update_failure(
                 'populatequizupdatefailed',
                 $name,

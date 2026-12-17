@@ -30,7 +30,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` → `phpcbf --standard=moodle` → `phpcs --standard=moodle public/local/mcp/classes/content_helper.php` → 0/0
 
-- [ ] **Шаг 3:** `create_quiz.php` — error_log, docblock, @param, inline-комменты
+- [x] **Шаг 3:** `create_quiz.php` — error_log, docblock, @param, inline-комменты
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/create_quiz.php` (594 строки)
   - **Точка правки:** `create_quiz` — строки 119/136 (docblock execute_parameters/execute_returns), 155/325 (@param), 193–494 (15× error_log), 236–484 (inline-комменты), 389 (закомм. код)
