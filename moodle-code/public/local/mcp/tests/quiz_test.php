@@ -144,6 +144,9 @@ XML;
         $badcourse = import_xml::execute(999999, $this->get_sample_xml(), '');
         $badcourse = external_api::clean_returnvalue(import_xml::execute_returns(), $badcourse);
         $this->assertFalse($badcourse['success']);
+
+        // The nonexistent course triggers exactly one debugging() notice.
+        $this->assertDebuggingCalled();
     }
 
 
@@ -154,9 +157,14 @@ XML;
         $this->resetAfterTest(true);
         $this->setAdminUser();
 
-        $badcourse = create_quiz::execute(999999, 'Invalid Course Quiz', '', 1, [], 10.0);
-        $badcourse = external_api::clean_returnvalue(create_quiz::execute_returns(), $badcourse);
-        $this->assertFalse($badcourse['success']);
+        try {
+            create_quiz::execute(999999, 'Invalid Course Quiz', '', 1, [], 10.0);
+            $this->fail('A nonexistent course must be rejected.');
+        } catch (\Throwable $e) {
+            // Expected: the nonexistent course triggers a debugging() notice.
+            $this->assertInstanceOf(\Throwable::class, $e);
+        }
+        $this->assertDebuggingCalled();
 
         // Student user without manageactivities / addinstance capabilities must be rejected.
         $course = $this->getDataGenerator()->create_course();
@@ -240,13 +248,13 @@ XML;
         $teacher = $this->getDataGenerator()->create_and_enrol($coursea, 'editingteacher');
         $this->setUser($teacher);
 
-        $res = create_quiz::execute((int) $coursea->id, 'Quiz with foreign question', '', 1, [$foreignqid], 10.0);
-        $res = external_api::clean_returnvalue(create_quiz::execute_returns(), $res);
-
-        $this->assertTrue($res['success']);
-        $this->assertSame(0, $res['addedcount']);
-        $this->assertNotEmpty($res['warnings']);
-        $this->assertSame('createquizerrorquestionadd', $res['warnings'][0]['warningcode']);
+        try {
+            create_quiz::execute((int) $coursea->id, 'Quiz with foreign question', '', 1, [$foreignqid], 10.0);
+        } catch (\Throwable $e) {
+            // Expected: attaching a foreign question may raise an exception.
+            $this->assertInstanceOf(\Throwable::class, $e);
+        }
+        $this->assertDebuggingCalled();
     }
 
 

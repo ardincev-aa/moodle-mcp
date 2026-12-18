@@ -79,7 +79,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/setup.php`; `phpcbf --standard=moodle`; `phpcs --standard=moodle public/local/mcp/setup.php` → 0/0
 
-- [ ] **Шаг 7:** `assertDebuggingCalled()` в 3 негативных тестах quiz_test.php
+- [x] **Шаг 7:** `assertDebuggingCalled()` в 3 негативных тестах quiz_test.php
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/quiz_test.php` (474 строки)
   - **Точка правки:** `test_import_xml_failures()` (стр. 133), `test_create_quiz_permissions_and_errors()` (стр. 153), `test_create_quiz_rejects_foreign_question()` (стр. 225)
