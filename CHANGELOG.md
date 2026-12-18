@@ -2,6 +2,28 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.9.1] - 2026-12-17
+
+Патч-релиз, закрывающий Issues #51, #52, #53 по итогам боевого E2E-прогона v0.9.0
+и устраняющий все 11 PHPUnit Notices на Moodle 5.3.2 (депрекация API 5.2/5.3).
+
+### Исправлено
+- **`local_mcp_populate_course` (`mode="replace"`):** модули, отсутствующие в схеме, удаляются и из существующих секций курса с `section > 0`, не переданных в `sections`; секция 0 остаётся нетронутой, если не передана явно (#52).
+- **`local_mcp_populate_course` / `\\core_courseformat\\local\\cmactions`:** замена устаревших `course_delete_module()` / `moveto_module()` на `\\core_courseformat\\local\\cmactions` (`delete()` / `move_end_section()`) — устранение депрекаций Moodle 5.2 (#51).
+- **`local_mcp\\setup\\role_manager`:** замена deprecated `user_create_user()` на `\\core\\user::create_user()` с гейтом `method_exists` и fallback на Moodle 5.1 (#53).
+- **Notices PHPUnit:** устранены все 11 PHPUnit Notices на Moodle 5.3.2 (`assertDebuggingCalled()` в негативных тестах `quiz_test.php`, баннер токена в `setup.php`, относительный `file_path` в `course_tools.py`).
+
+### Python
+- Версия сервера `0.9.1` (`pyproject.toml`, `__init__.py`); логика без изменений.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121701`, `$plugin->release = '0.9.1'`.
+- Python MCP-сервер: версия `0.9.1` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: 121 tests / 836 assertions — PostgreSQL 17 (dev) и MySQL 8.4.13 (staging); 0 Notices.
+- Python: `ruff check` — All checks passed; `pytest` — 172 passed.
+
 ## [0.9.0] - 2026-12-17
 
 Закрывает Issue #50 (автонастройка сервисного аккаунта MCP: роль `mcp_service`, UI-мастер, CLI) и замечания аудита v0.9.0.

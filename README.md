@@ -4,7 +4,7 @@
 
 Проект связывает AI-агентов (DeepSeek Harness и др.) с Moodle 5.1+: собирает Moodle XML из структурированных описаний вопросов, которые формирует сам агент (внешняя LLM сервером не вызывается), валидирует структуру и семантику, импортирует вопросы в выбранный курс через собственный REST-веб-сервис, а также читает материалы курса (конспекты) для подготовки вопросов на их основе.
 
-> **Текущий релиз: v0.9.0** (`version.php` = `2026121700`) — автонастройка сервисного аккаунта MCP: роль `mcp_service` с 34 capability создаётся при установке/обновлении плагина (`db/install.php`, `db/upgrade.php`), UI-мастер `/local/mcp/setup.php` и CLI `local/mcp/cli/setup_service_user.php` включают веб-сервисы/REST, создают сервисного пользователя, авторизуют его в сервисе `mcp` и выпускают постоянный токен (показывается один раз) (#50).
+> **Текущий релиз: v0.9.1** (`version.php` = `2026121701`) — автонастройка сервисного аккаунта MCP: роль `mcp_service` с 34 capability создаётся при установке/обновлении плагина (`db/install.php`, `db/upgrade.php`), UI-мастер `/local/mcp/setup.php` и CLI `local/mcp/cli/setup_service_user.php` включают веб-сервисы/REST, создают сервисного пользователя, авторизуют его в сервисе `mcp` и выпускают постоянный токен (показывается один раз) (#50).
 
 ## Возможности
 - **Сборка Moodle XML (`generate_quiz_xml`):** детерминированная сборка документа `<quiz>` из структурированных вопросов, присланных агентом (`type`, `questiontext`, `answers`/`truefalse_answer`, `feedback`); `fraction` и подписи вариантов выставляет сервер, поэтому инверсия «верно/неверно» невозможна. Поддерживаются типы `multichoice`, `truefalse` и `shortanswer` (`ShortAnswerSpec` + union-ответы `QuizAnswerSpec | ShortAnswerSpec | str`, `<usecase>` 0/1, обязателен ответ с `fraction == 100`). Встроенный санитайзер экранирует «голый» `&`, плейсхолдеры вида `<порт>` и любые теги вне безопасного подмножества HTML (оставляются только разрешённые теги вроде `<b>`, `<i>`, `<p>`, `<br>`).
@@ -22,7 +22,7 @@
 ## Архитектура
 Проект состоит из двух компонентов:
 1. **`moodle-code/public/local/mcp/`** — локальный PHP-плагин для Moodle 5.1.10 (`MOODLE_501_STABLE`), регистрирующий веб-сервисы `local_mcp_import_xml`, `local_mcp_create_quiz`, `local_mcp_get_course_structure`, `local_mcp_get_module_content`, `local_mcp_find_courses`, `local_mcp_find_or_create_category`, `local_mcp_ensure_course`, `local_mcp_populate_course`, `local_mcp_delete_empty_sections` и `local_mcp_upload_draft_file`.
-2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3`). Поставляется с `mcp-server/Dockerfile` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономным `docker-compose.mcp.yml` (образ `moodle-mcp:0.9.0`, публикация `127.0.0.1:8000:8000`).
+2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3`). Поставляется с `mcp-server/Dockerfile` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` по умолчанию) и автономным `docker-compose.mcp.yml` (образ `moodle-mcp:0.9.1`, публикация `127.0.0.1:8000:8000`).
 
 ## Документация
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — внутреннее устройство системы, поток данных между компонентами и контракты веб-сервисов.

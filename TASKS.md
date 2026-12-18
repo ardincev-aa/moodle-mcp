@@ -91,7 +91,7 @@
   - **Зависимости:** шаги 4–5 (общий прогон сьюта)
   - **Проверка:** `vendor/bin/phpunit --testsuite local_mcp_testsuite` → `OK (121 tests, ... assertions)`, `0 Notices`
 
-- [ ] **Шаг 8:** Бамп версии патч-релиза до v0.9.1 + bookkeeping
+- [x] **Шаг 8:** Бамп версии патч-релиза до v0.9.1 + bookkeeping
   - **Слой:** Docs
   - **Файлы:** `moodle-code/public/local/mcp/version.php` (31), `mcp-server/pyproject.toml` (40), `mcp-server/src/moodle_mcp/__init__.py` (3), `mcp-server/uv.lock` (version), `CHANGELOG.md` (171), `README.md` (188), `docs/ARCHITECTURE.md` (174)
   - **Точка правки:** версии `0.9.0`/`2026121700` → `0.9.1`/`2026121701` по всем файлам; `uv.lock` — `name = "moodle-mcp"` блок (строка `version = "0.9.0"`)
