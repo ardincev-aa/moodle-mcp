@@ -618,8 +618,13 @@ class populate_course extends external_api {
             return $matchedcm;
         }
 
-        $cmrecord = get_coursemodule_from_id('', $cmid, 0, false, MUST_EXIST);
-        moveto_module($cmrecord, $section);
+        if (class_exists(\core_courseformat\local\cmactions::class)) {
+            $cmactions = new \core_courseformat\local\cmactions($course);
+            $cmactions->move_end_section($cmid, (int) $section->id);
+        } else {
+            $cmrecord = get_coursemodule_from_id('', $cmid, 0, false, MUST_EXIST);
+            moveto_module($cmrecord, $section);
+        }
         try {
             $idnumberindex = self::index_course_modules_by_idnumber(get_fast_modinfo($course));
         } catch (\moodle_exception $e) {
@@ -696,7 +701,12 @@ class populate_course extends external_api {
                     continue;
                 }
                 try {
-                    course_delete_module($cmidtodelete);
+                    if (class_exists(\core_courseformat\local\cmactions::class)) {
+                        $cmactions = new \core_courseformat\local\cmactions(get_course((int) $leftovercm->course));
+                        $cmactions->delete($cmidtodelete);
+                    } else {
+                        course_delete_module($cmidtodelete);
+                    }
                     $modulesdeleted++;
                 } catch (\Throwable $e) {
                     debugging('MCPPopulateCourse module delete failure (cmid ' . $cmidtodelete . '): ' .
