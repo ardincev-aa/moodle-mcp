@@ -161,3 +161,18 @@
 - **Шаг 7 (PHP):** PHPUnit `tests/setup_test.php` (роль/34 cap, webservices, пользователь/токен, ротация, диагностика).
 - **Шаг 8 (Docs):** DEPLOYMENT §3.2 (3 способа настройки), README/ARCHITECTURE v0.9.0, `moodle-api-notes.md` ≤120.
 - **Гейты:** `phpcs --standard=moodle` 0/0; `vendor/bin/phpunit --testsuite local_mcp_testsuite` (dev PostgreSQL 17 + staging MySQL 8.4); `ruff`/`pytest`.
+
+## 2026-12-17 → патч-релиз v0.9.1 (#51, #52, #53)
+
+- **Шаг 1 (Python):** `_read_resource_file()` — относительный `file_path` резолвится от `RESOURCE_ROOT`; обход каталога (`..`) → `resourcerootdenied`.
+- **Шаг 2 (Python):** docstring `build_or_update_course` — уточнена семантика `mode="replace"` (удаляет модули и из непереданных секций с `section > 0`).
+- **Шаг 3 (PHP):** `populate_course::delete_modules_in_untouched_sections()` — replace удаляет модули из существующих непереданных секций, секция 0 нетронута.
+- **Шаг 4 (PHP):** замена `course_delete_module()`/`moveto_module()` на `\core_courseformat\local\cmactions` (`delete()`, `move_end_section()`) с гейтом `class_exists` и fallback.
+- **Шаг 5 (PHP):** `role_manager::ensure_service_user()` — гейт `method_exists(\core\user::class,'create_user')` с fallback на `user_create_user()`.
+- **Шаг 6 (PHP):** `setup.php` — единый контейнер баннера токена через `\core\notification::warning()`.
+- **Шаг 7 (PHP):** `quiz_test.php` — `assertDebuggingCalled()` в 3 негативных тестах (0 Notices).
+- **Шаг 8 (Docs):** бамп v0.9.1 (`2026121701`), CHANGELOG/README/ARCHITECTURE, `moodle-api-notes.md`.
+
+## 2026-12-18 → патч-релиз v0.9.2 (аудит v0.9.1)
+
+- Аудит-хардненинг: `validate_context(system)` до поиска курса/категории во всех WS; `try/catch` вокруг `get_fast_modinfo()` (`*_readfailed`); ретрайз `required_capability_exception` в `module_processor::create_module()`; локализация UI `setup.php` (строки `setup*` в `lang/en`); PHPUnit-страж схемы `book_chapters`; Python — `courseid > 0`, NUL-санитайзер XML, `ResourceModule.type` без дефолта, `anyio`/`uvicorn` в зависимостях. Версия `2026121800`/`0.9.2`.
