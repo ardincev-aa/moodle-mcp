@@ -214,8 +214,26 @@ class find_courses extends external_api {
                 $limit
             );
 
-            // One lookup for all category names keeps the per-row work free of extra queries.
-            $categorynames = $DB->get_records_menu('course_categories', null, '', 'id, name');
+            // Only resolve the names of the categories that actually appear on this page.
+            $categorynames = [];
+            $categoryids = [];
+            foreach ($records as $row) {
+                $categoryids[(int) $row->category] = true;
+            }
+            if ($categoryids !== []) {
+                [$catinsql, $catparams] = $DB->get_in_or_equal(
+                    array_keys($categoryids),
+                    SQL_PARAMS_NAMED,
+                    'cn'
+                );
+                $catrows = $DB->get_records_sql(
+                    "SELECT id, name FROM {course_categories} WHERE id $catinsql",
+                    $catparams
+                );
+                foreach ($catrows as $catrow) {
+                    $categorynames[(int) $catrow->id] = (string) $catrow->name;
+                }
+            }
         } catch (dml_exception $e) {
             // Note: mtrace() writes to the response stream, which would corrupt the JSON payload of
             // a web service call (and pollute PHPUnit output), so debugging() is used instead.

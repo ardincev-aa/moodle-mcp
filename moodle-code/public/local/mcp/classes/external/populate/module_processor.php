@@ -425,6 +425,8 @@ class module_processor {
             return;
         }
 
+        // Direct numeric-keyed write (cross-DB safe): the caller rebuilds the course cache
+        // afterwards; course-format section events/sortorder are intentionally not touched here.
         $DB->set_field('course_sections', 'sequence', implode(',', $sequence), ['id' => $sectionid]);
     }
 }

@@ -523,7 +523,7 @@ def _build_or_update_course_impl(
 
     try:
         # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
-        with build_client(settings, transport=moodle_transport, timeout=120.0) as client:
+        with build_client(settings, transport=moodle_transport, timeout=TIMEOUT_UPLOAD) as client:
             category = client.find_or_create_category(category_name)
             categoryid = int(category["categoryid"])
             warnings.extend(category.get("warnings") or [])

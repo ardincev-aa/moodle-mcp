@@ -15,6 +15,9 @@ from moodle_mcp.moodle_client import MoodleApiError, MoodleClient
 # Сколько курсов запрашивать при резолве courseid по shortname (запас на одноимённые курсы).
 COURSE_ID_LOOKUP_LIMIT = 50
 
+# Потолок числа страниц выдачи при резолве shortname (защита от чрезмерного обхода).
+COURSE_ID_LOOKUP_MAX_PAGES = 20
+
 
 class ToolFailure(TypedDict):
     """Структурированный результат инструмента при ошибке (success=false)."""
@@ -59,11 +62,13 @@ def _resolve_course_id(client: MoodleClient, course_id: int | str) -> int:
     # 'math-advanced' и резолв станет неоднозначным (или потеряется на 2-й странице).
     courses: list[dict[str, object]] = []
     offset = 0
+    pages = 0
     while True:
         page = client.find_courses(query=raw, limit=COURSE_ID_LOOKUP_LIMIT, offset=offset)
         page_courses = cast(list[dict[str, object]], page.get("courses") or [])
         courses.extend(page_courses)
-        if not page.get("has_more") or not page_courses:
+        pages += 1
+        if not page.get("has_more") or not page_courses or pages >= COURSE_ID_LOOKUP_MAX_PAGES:
             break
         offset += len(page_courses)
     matches = [

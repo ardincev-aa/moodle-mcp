@@ -21,7 +21,7 @@
 ## Структура курса (`local_mcp_get_course_structure`)
 - `read`; capability не декларируется, в `execute()` — `moodle/course:view`/`is_enrolled()`; аргументы `courseid` и `include_system` (bool, `false` скрывает модули `qbank`); секция 0 — всегда.
 - Данные: `get_course()` + `get_fast_modinfo()` + `get_section_info_all()`; имя пустой секции — `get_section_name()`.
-- Модуль: пропуск при `!$cm->uservisible`; `has_capability('mod/<name>:view')` только если capability зарегистрирована (`get_capability_info`), у `label` её нет. `supported`/`char_count_estimate` — эвристика без чтения тел: `page/label/book/quiz` — длина HTML/слотов, `resource` — `estimate_resource_chars()` (txt/md/html через `stored_file::get_content()`, docx/pdf→0; >`MAX_RESOURCE_FILE_BYTES`→0). `pdftotext`/temp — только в `get_module_content` (#22).
+- Модуль: пропуск при `!$cm->uservisible`; `has_capability('mod/<name>:view')` только если capability зарегистрирована (`get_capability_info`): у `label` её нет, у `book` тоже (`mod/book:view` не существует; реальная — `mod/book:read`, CONTEXT_MODULE — guard пропускает); `mod/qbank:view` существует. `supported`/`char_count_estimate` читает длину тела `page/label/assign/url/book` (минимальные колонки, без извлечения/возврата текста), `resource` — `estimate_resource_chars()` (txt/md/html через `stored_file::get_content()`, docx/pdf→0; >`MAX_RESOURCE_FILE_BYTES`→0). `pdftotext`/temp — только в `get_module_content` (#22).
 - `visible` (int 0/1) у секции и модуля; `url` (string) у `mod_url` — `get_module_external_url(cm_info)` (`''` не для url, иначе `$DB->get_field('url','externalurl',['id'=>$cm->instance])`).
 
 ## Поиск курсов (`local_mcp_find_courses`)
@@ -69,7 +69,7 @@
 
 ## Пустые секции (`local_mcp_delete_empty_sections`)
 - `execute(int $courseid, bool $dryrun=false)`: `validate_context(context_system)` → `get_course()` → `require_capability('moodle/course:update', context_course)`. Возврат `{success, courseid, deletedcount, sections[{section,name}], warnings}`. Кандидат: `get_fast_modinfo()`→`get_section_info_all()`, `visible!=0`, номер>0, без `cm_info`; сортировка по возрастанию; секция 0 и скрытые не трогать.
-- `course_delete_section($course,$sectionno,false)`: `false` (уже удалена/не найдена) — не ошибка. warning-коды: `deleteerrorcoursenotfound`/`deleteerrordb`/`deleteerroraccessdenied`.
+- `course_delete_section($course, $sectionornum, $forcedeleteifnotempty=true, $async=false): bool` (`course/lib.php`) принимает `int|stdClass|section_info` (объект из `get_section_info_all()` валиден); `course_can_delete_section($course, $section)` — тоже объект (нужны `moodle/course:movesections`+`update`). `false` (уже удалена/не найдена) — не ошибка. warning-коды: `deleteerrorcoursenotfound`/`deleteerrordb`/`deleteerroraccessdenied`.
 
 ## Секции в `populate_course` (Issue #13)
 - `course_create_sections_if_missing($course,$numbers)` НЕ создаёт точные номера: `formatactions::section::create_from_object()` (course/format/classes/local/sectionactions.php) вставляет в конец (`$lastsection+1`), затем `move_section_to()`. На 1 секции 0: `range(1,3)`→1,2,3; одиночный `3`→только 1. Гарантия точного номера — `range(1, max(1,$sectionnum))`; после создания перечитать `course_sections` через `$DB->get_records()`.

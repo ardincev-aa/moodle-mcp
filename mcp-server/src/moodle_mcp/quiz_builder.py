@@ -188,6 +188,9 @@ def _render_answers(spec: QuizQuestionSpec) -> list[str]:
     """Собирает блоки ``<answer>`` для multichoice с долями и feedback."""
     if len(spec.answers) < 2:
         raise QuizBuildError("multichoice требует минимум два варианта в answers")
+    for answer in spec.answers:
+        if not isinstance(answer, QuizAnswerSpec):
+            raise QuizBuildError("вариант multichoice должен быть объектом QuizAnswerSpec")
     correct_count = sum(1 for answer in spec.answers if answer.correct)
     if correct_count != 1:
         raise QuizBuildError(

@@ -165,7 +165,7 @@ class AssignModule(BaseModel):
     name: str = Field(min_length=1)
     intro: str = ""
     idnumber: str | None = Field(default=None, max_length=100)
-    duedate: int | None = None
+    duedate: int | None = Field(default=None, ge=0)
     allowsubmissionsfromdate: int = Field(0, ge=0)
     grade: float = Field(
         100.0,

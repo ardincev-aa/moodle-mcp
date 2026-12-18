@@ -211,6 +211,10 @@ class populate_course extends external_api {
         $sections = (array) $params['sections'];
         $allowshrink = (bool) $params['allow_shrink'];
 
+        // Verify the caller's token before the course lookup so an invalid token never learns
+        // whether a course id exists.
+        self::validate_context(\context_system::instance());
+
         try {
             $course = get_course($courseid);
         } catch (\dml_exception $e) {

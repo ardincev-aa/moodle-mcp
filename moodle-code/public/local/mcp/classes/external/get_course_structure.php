@@ -361,11 +361,11 @@ class get_course_structure extends external_api {
      * it additionally requires question-bank visibility - without it
      * get_module_content() would refuse to return the body anyway.
      *
-     * The resource estimate is heuristic and never extracts content: plain text formats
-     * are counted in-process, while binary formats (docx, pdf) report 0 because their
-     * real length is only known after extraction. Extraction - and with it the
-     * pdftotext subprocess and temporary file copies - happens in get_module_content(),
-     * so listing a course structure stays cheap.
+     * The estimate is heuristic and never extracts or returns content. For page, book,
+     * label, assign and url the stored body is read to measure its length (only the
+     * minimal columns are selected); resource binaries are counted only for plain text
+     * formats in-process. Extraction - and with it the pdftotext subprocess and
+     * temporary file copies - happens in get_module_content().
      *
      * @param cm_info $cm The module info object to inspect.
      * @return array{0: bool, 1: int} A pair of [supported, char_count_estimate].
@@ -375,7 +375,7 @@ class get_course_structure extends external_api {
 
         switch ($cm->modname) {
             case 'page':
-                $page = $DB->get_record('page', ['id' => $cm->instance], '*', IGNORE_MISSING);
+                $page = $DB->get_record('page', ['id' => $cm->instance], 'id, content', IGNORE_MISSING);
                 if (!$page) {
                     return [false, 0];
                 }
@@ -383,12 +383,12 @@ class get_course_structure extends external_api {
 
             case 'book':
                 $estimate = 0;
-                foreach ($DB->get_records('book_chapters', ['bookid' => $cm->instance]) as $chapter) {
+                foreach ($DB->get_records('book_chapters', ['bookid' => $cm->instance], '', 'id, content') as $chapter) {
                     $estimate += mb_strlen(strip_tags($chapter->content));
                 }
                 return [true, (int) $estimate];
             case 'label':
-                $label = $DB->get_record('label', ['id' => $cm->instance], '*', IGNORE_MISSING);
+                $label = $DB->get_record('label', ['id' => $cm->instance], 'id, intro', IGNORE_MISSING);
                 if (!$label) {
                     return [false, 0];
                 }

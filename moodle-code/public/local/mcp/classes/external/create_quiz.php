@@ -194,6 +194,10 @@ class create_quiz extends external_api {
             return self::failure('createquizfailed', 'name', get_string('createquizerror_emptyname', 'local_mcp'));
         }
 
+        // Verify the caller's token before the course lookup so an invalid token never learns
+        // whether a course id exists.
+        self::validate_context(\context_system::instance());
+
         // Resolve the course with a controlled failure instead of letting a raw exception escape.
         try {
             $course = get_course($courseid);

@@ -29,7 +29,11 @@ from typing import Literal, NotRequired, TypedDict, cast
 
 import anyio
 import httpx
-from mcp.server.mcpserver import MCPServer  # в SDK mcp 2.x FastMCP переименован в MCPServer
+
+try:  # в SDK mcp 2.x FastMCP переименован в MCPServer
+    from mcp.server.mcpserver import MCPServer
+except ImportError:  # pragma: no cover - совместимость с более ранними/поздними версиями 2.x
+    from mcp.server.fastmcp import FastMCP as MCPServer
 from pydantic import ValidationError
 
 from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id
