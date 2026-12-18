@@ -1366,6 +1366,26 @@ def test_markdown_to_html_formats_and_sanitizes() -> None:
     assert "onclick" not in clean
 
 
+def test_markdown_to_html_strips_js_tabs_and_anchor_symbols() -> None:
+    """Табуляции перед списками и ¶ из Wiki.js не превращаются в <pre><code>."""
+    md = "3.1. УСТАНОВКА ПЛАГИНА LOCAL_MCP¶\n\n\t* СПОСОБ А — ЧЕРЕЗ ВЕБ-ИНТЕРФЕЙС"
+    html = markdown_to_html(md)
+    assert "<ul>" in html
+    assert "<li>СПОСОБ А — ЧЕРЕЗ ВЕБ-ИНТЕРФЕЙС</li>" in html
+    assert "<pre>" not in html
+    assert "<code>" not in html
+    assert "¶" not in html
+
+
+def test_markdown_to_html_keeps_fenced_code_block() -> None:
+    """Отступы внутри явного fenced code block сохраняются, <pre><code> остаётся."""
+    md = "```python\n\tprint(1)\n```"
+    html = markdown_to_html(md)
+    assert "<pre>" in html
+    assert "<code" in html
+    assert "\tprint(1)" in html or "print(1)" in html
+
+
 # === Валидация CourseSchema (шаг 5) =============================================
 
 

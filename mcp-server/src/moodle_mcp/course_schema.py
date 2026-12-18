@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import re
+import textwrap
 from typing import Annotated, Literal, Union
 from urllib.parse import urlparse
 
@@ -46,9 +48,36 @@ ALLOWED_TAGS = {
 ALLOWED_ATTRS = {"a": {"href", "title"}}
 
 
+def _normalize_markdown(md: str) -> str:
+    """Нормализует Markdown, скопированный из Wiki.js (ведущие табуляции/¶).
+
+    Внутри явных fenced-блоков (```` ``` ````) строки не трогаются, чтобы
+    не разрушить отступы кода.
+    """
+    if not md.strip():
+        return md
+
+    text = textwrap.dedent(md)
+    lines: list[str] = []
+    in_fence = False
+    for line in text.split("\n"):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            lines.append(line)
+            continue
+        if in_fence:
+            lines.append(line)
+            continue
+        line = re.sub(r"^\t+(?=[*\-+#]|\d+\.)", "", line)
+        line = re.sub(r"\s*¶\s*$", "", line)
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def markdown_to_html(md: str) -> str:
     """Конвертирует Markdown в HTML с последующей очисткой через nh3."""
-    html = markdown.markdown(md, extensions=["extra", "sane_lists"])
+    normalized = _normalize_markdown(md)
+    html = markdown.markdown(normalized, extensions=["extra", "sane_lists"])
     return nh3.clean(html, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRS)
 
 
