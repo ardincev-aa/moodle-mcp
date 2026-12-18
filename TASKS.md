@@ -19,7 +19,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 2:** Docstring `build_or_update_course` — семантика `mode="replace"`
+- [x] **Шаг 2:** Docstring `build_or_update_course` — семантика `mode="replace"`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (998 строк)
   - **Точка правки:** `build_or_update_course()` docstring — server.py:787–791 (`@param mode`)
