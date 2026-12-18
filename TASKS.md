@@ -7,7 +7,7 @@
 > Целевой критерий: PHPUnit `local_mcp_testsuite` (PG17 + MySQL 8.4) + `ruff` + `pytest` зелёные,
 > `phpcs --standard=moodle` 0/0 для новых файлов.
 
-- [ ] **Шаг 1:** Хелпер `module_updater::update()` — точечное обновление по `cmid` (PHP)
+- [x] **Шаг 1:** Хелпер `module_updater::update()` — точечное обновление по `cmid` (PHP)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/local/module_updater.php` (новый, ~140 строк)
   - **Точка правки:** новый `\local_mcp\local\module_updater::update()` — якорь; переиспользует `module_processor::update_module()` (module_processor.php:268)
@@ -34,7 +34,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/local/module_updater.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle public/local/mcp/classes/local/module_updater.php` (0/0)
 
-- [ ] **Шаг 2:** WS-эндпоинт `local_mcp_update_module` + регистрация (PHP)
+- [x] **Шаг 2:** WS-эндпоинт `local_mcp_update_module` + регистрация (PHP)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/update_module.php` (новый, ~100 строк), `moodle-code/public/local/mcp/db/services.php` (156 строк)
   - **Точка правки:** новый `\local_mcp\external\update_module::execute()` — якорь; `db/services.php:$functions` (27) + `$services['mcp']['functions']` (137)

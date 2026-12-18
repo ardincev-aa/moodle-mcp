@@ -132,6 +132,17 @@ $functions = [
         'capabilities'  => '',
         'ajax'          => false,
     ],
+    'local_mcp_update_module' => [
+        'classname'     => \local_mcp\external\update_module::class,
+        'methodname'    => 'execute',
+        'classpath'     => '',
+        'description'   => 'Update a single course module (label/page/book/url/resource) in place by cmid.',
+        'type'          => 'write',
+        // No service-level capability on purpose: validate_context(system) verifies the token,
+        // while module_updater::update() requires moodle/course:manageactivities on the module context.
+        'capabilities'  => '',
+        'ajax'          => false,
+    ],
 ];
 
 $services = [
@@ -147,6 +158,7 @@ $services = [
             'local_mcp_populate_course',
             'local_mcp_delete_empty_sections',
             'local_mcp_upload_draft_file',
+            'local_mcp_update_module',
         ],
         'restrictedusers' => 0,
         'enabled'         => 1,
