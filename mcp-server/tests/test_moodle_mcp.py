@@ -2089,7 +2089,7 @@ def test_build_or_update_course_mixed_quiz_sources() -> None:
 # === Регистрация инструментов ==================================================
 
 
-def test_server_registers_ten_tools() -> None:
+def test_server_registers_eleven_tools() -> None:
 
     result = asyncio.run(mcp.list_tools())
     # Разные версии SDK возвращают то list, то ListToolsResult — поддержим оба.
@@ -2104,6 +2104,7 @@ def test_server_registers_ten_tools() -> None:
         "get_course_materials",
         "import_quiz_xml",
         "list_course_materials",
+        "update_module",
         "upload_course_resource",
         "validate_quiz_xml",
     ]

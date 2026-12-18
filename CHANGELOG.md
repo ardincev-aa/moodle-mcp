@@ -2,6 +2,29 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.10.0] - 2026-12-18
+
+Релиз точечного обновления одного модуля курса по `cmid` (WS `local_mcp_update_module`
++ MCP-инструмент `update_module`) и закрытия UI/l10n-задач #54 и #55.
+
+### Добавлено
+- **WS `local_mcp_update_module` (`local_mcp\external\update_module`):** точечное обновление одного существующего модуля по `cmid` (`page`/`book`/`url`/`resource`/`label`) через `\local_mcp\local\module_updater::update()` → `module_processor::update_module(..., allowshrink=false)`. Поддерживает `name`/`intro`/`content`, главы книги (`chapters`), `externalurl`/`display`, `draftitemid` (resource), `idnumber` (≤100) и `visible` (0|1). Ошибки: несуществующий/неподдерживаемый модуль → `success=false` + `updatemodnotfound`/`updatemodunsupported`, `idnumber` >100 → `updatemodidnumbertoolong`; `required_capability_exception` пробрасывается. Функция зарегистрирована в `db/services.php` (сервис `mcp`).
+- **MCP-инструмент `update_module` (Python):** `MoodleClient.update_module()` (POST `local_mcp_update_module`), Pydantic-схема `UpdateModuleSchema` (`cmid` обязателен, `display` 0..6, `visible` 0|1, `idnumber` ≤100), Markdown → HTML для `intro`/`content`/глав, предварительная загрузка файла ресурса в draft (`upload_draft_file` → `draftitemid`), XOR-источники `file_path` / `filename` + `file_content_base64`. Docstring `build_or_update_course` явно отсылает точечную правку одного модуля к `update_module(cmid=...)`.
+- **PHPUnit-тесты `update_module_test` (9 тестов):** обновление всех 5 типов модулей, нетронутость соседних модулей/секций, установка `idnumber`, отказ по capability, несуществующий `cmid`.
+- **Pytest-тесты `tests/test_update_module.py`:** валидация `UpdateModuleSchema`, payload-маппинг 5 типов, draft-загрузка ресурса через `RESOURCE_ROOT`, обработка ошибок Moodle (`exception`/`errorcode`/`success=false`).
+
+### Изменено
+- **UI `setup.php` (#55):** форма `action=provision` перестроена на Bootstrap-сетку (`row g-3 align-items-end`, `col-12 col-md-6 col-lg-4`, `form-group`, `d-flex`): поля выровнены в одну линию на широком экране и переносятся в колонку на узких (360–375/768/1024 px) без горизонтального скролла; сохранены `name`/`id`/`value`/`sesskey`/`action=provision`, связь label↔input и клик по тексту чекбокса.
+- **Локализация (#54):** бейджи диагностики `OK`/`WARNING`/`ERROR` переведены на `setupstatusok`/`setupstatuswarning`/`setupstatuserror`; добавлен русский языковой пакет `lang/ru/local_mcp.php` (переводы всех ключей `en`, плейсхолдеры сохранены).
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121801`, `$plugin->release = '0.10.0'`.
+- Python MCP-сервер: версия `0.10.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`); образ `ghcr.io/ardincev-aa/moodle-mcp:v0.10.0`.
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: `OK (131 tests, 882 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2); 0 Notices; `phpcs --standard=moodle public/local/mcp` — 0/0.
+- Python: `ruff check` — All checks passed; `pytest` — 190 passed; `uv lock --check` — OK.
+
 ## [0.9.2] - 2026-12-18
 
 Патч-релиз по итогам аудита v0.9.1: усиление порядка проверки токена в WS API,

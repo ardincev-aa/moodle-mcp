@@ -63,7 +63,7 @@
   - **Зависимости:** шаги 1–2
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 4:** Python-клиент + схема + тул `update_module` (Python)
+- [x] **Шаг 4:** Python-клиент + схема + тул `update_module` (Python)
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (~870 строк), `mcp-server/src/moodle_mcp/course_tools.py` (541 строка), `mcp-server/src/moodle_mcp/server.py` (1001 строка)
   - **Точка правки:** `MoodleClient.update_module()` — moodle_client.py (рядом с `populate_course()` :604); `_update_module_impl()` + `UpdateModuleSchema` — course_tools.py (рядом с `_upload_course_resource_impl()` :237); `@mcp.tool() update_module` — server.py (рядом с `upload_course_resource` :694)
@@ -78,7 +78,7 @@
   - **Зависимости:** шаг 2
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** Pytest-тесты `update_module` (Python)
+- [x] **Шаг 5:** Pytest-тесты `update_module` (Python)
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_update_module.py` (новый, ~200 строк)
   - **Точка правки:** новый тестовый модуль (`httpx.MockTransport`, без реальной сети)
@@ -90,7 +90,7 @@
   - **Зависимости:** шаг 4
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 6:** UI (#55) + локализация (#54) формы `setup.php` (PHP)
+- [x] **Шаг 6:** UI (#55) + локализация (#54) формы `setup.php` (PHP)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/setup.php` (183 строки), `moodle-code/public/local/mcp/lang/en/local_mcp.php` (130 строк), `moodle-code/public/local/mcp/lang/ru/local_mcp.php` (новый, ~130 строк)
   - **Точка правки:** `setup.php` форма `action=provision` — строки 154–181; бейджи `'OK'/'WARNING'/'ERROR'` — строки 88–90
@@ -104,7 +104,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/setup.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle public/local/mcp/setup.php public/local/mcp/lang/en/local_mcp.php public/local/mcp/lang/ru/local_mcp.php` (0/0); визуально en/ru
 
-- [ ] **Шаг 7:** Финализация релиза v0.10.0 (Docs/bookkeeping)
+- [x] **Шаг 7:** Финализация релиза v0.10.0 (Docs/bookkeeping)
   - **Слой:** Docs
   - **Файлы:** `moodle-code/public/local/mcp/version.php` (31), `mcp-server/pyproject.toml` (42), `mcp-server/src/moodle_mcp/__init__.py` (3), `mcp-server/uv.lock`, `CHANGELOG.md` (221), `README.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docker-compose.mcp.yml`, `.clinerules/moodle-api-notes.md` (120 строк)
   - **Точка правки:** версии `0.9.2`/`2026121800` → `0.10.0`/`2026121801` по всем файлам; `.clinerules/moodle-api-notes.md` — секция «Точечное обновление модуля (`local_mcp_update_module`)»

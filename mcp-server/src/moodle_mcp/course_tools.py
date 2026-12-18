@@ -16,9 +16,11 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
 
 import httpx
+from pydantic import BaseModel, Field
 
 from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id
 from moodle_mcp.course_schema import (
+    BookChapterSchema,
     CourseModule,
     CourseSchema,
     QuizModule,
@@ -35,6 +37,7 @@ from moodle_mcp.moodle_client import (
     MoodleApiError,
     PopulateCourseResult,
     Settings,
+    UpdateModuleResult,
     UploadDraftFileResult,
     build_client,
 )
@@ -327,6 +330,107 @@ def _upload_course_resource_impl(
     # client.populate_course бросает исключение при success=false; data["success"] уже True.
     # Мержим предупреждения обоих WS (upload + populate), не теряя populate-warnings.
     data["warnings"] = list(uploaded.get("warnings", [])) + list(data.get("warnings", []))
+    return data
+
+
+class UpdateModuleSchema(BaseModel):
+    """Параметры точечного обновления одного существующего модуля курса.
+
+    Тип модуля определяется на стороне Moodle по ``cmid`` (поддерживаются
+    page/book/url/resource/label); поля, не относящиеся к типу модуля, PHP-сторона
+    игнорирует.
+    """
+
+    cmid: int
+    name: str = ""
+    intro: str = ""
+    content: str = ""
+    chapters: list[BookChapterSchema] = Field(default_factory=list)
+    externalurl: str = ""
+    file_path: str = ""
+    filename: str = ""
+    file_content_base64: str = ""
+    display: int = Field(default=0, ge=0, le=6)
+    idnumber: str | None = Field(default=None, max_length=100)
+    visible: int = Field(default=1, ge=0, le=1)
+
+
+def _update_module_impl(
+    settings: Settings,
+    cmid: int,
+    schema: UpdateModuleSchema,
+    *,
+    moodle_transport: httpx.BaseTransport | None = None,
+) -> UpdateModuleResult | ToolFailure:
+    """Точечно обновляет один существующий модуль курса по cmid (инструмент update_module).
+
+    Для resource-модуля файл (локальный ``file_path`` либо удалённый
+    ``filename`` + ``file_content_base64``) предварительно загружается в draft-зону
+    через WS ``local_mcp_upload_draft_file``; полученный ``draftitemid`` уходит в
+    ``local_mcp_update_module``. Остальные типы модулей обновляются без draft-загрузки.
+    Валидация источника файла и конфигурации выполняется до сетевых вызовов.
+
+    @param settings конфигурация приложения;
+    @param cmid id обновляемого модуля курса (course_modules.id);
+    @param schema валидированные параметры обновления (UpdateModuleSchema);
+    @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
+    @return UpdateModuleResult (cmid, action='updated', warnings) либо ToolFailure.
+    """
+    if cmid <= 0:
+        return _failure("cmid должен быть положительным целым числом", errorcode="invalidcmid")
+
+    has_source = any(
+        value.strip() for value in (schema.file_path, schema.filename, schema.file_content_base64)
+    )
+    resource_name = ""
+    content = b""
+    if has_source:
+        prepared = _prepare_resource_source(
+            schema.file_path, schema.filename, schema.file_content_base64, settings.resource_root
+        )
+        if isinstance(prepared, dict):
+            return prepared
+        resource_name, content = prepared
+
+    try:
+        settings.validate_config()  # MoodleConfigError при пустых MOODLE_URL/MOODLE_TOKEN
+    except MoodleApiError as exc:
+        return _failure(str(exc))
+
+    # REST кодирует вложенные главы индексным синтаксисом: chapters[k][title] и т.д.
+    payload: dict[str, object] = {
+        "name": schema.name,
+        "intro": markdown_to_html(schema.intro),
+        "content": markdown_to_html(schema.content),
+        "externalurl": schema.externalurl,
+        "draftitemid": 0,
+        "display": int(schema.display),
+        "idnumber": schema.idnumber or "",
+        "visible": int(schema.visible),
+    }
+    for idx, chapter in enumerate(schema.chapters):
+        base = f"chapters[{idx}]"
+        payload[f"{base}[title]"] = chapter.title
+        payload[f"{base}[content]"] = markdown_to_html(chapter.content)
+        payload[f"{base}[subchapter]"] = int(chapter.subchapter)
+
+    upload_warnings: list[object] = []
+    try:
+        # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
+        with build_client(settings, transport=moodle_transport, timeout=TIMEOUT_UPLOAD) as client:
+            if resource_name:
+                uploaded: UploadDraftFileResult = client.upload_draft_file(resource_name, content)
+                payload["draftitemid"] = int(uploaded["draftitemid"])
+                upload_warnings = list(uploaded.get("warnings") or [])
+            data = client.update_module(cmid, payload)
+    except MoodleApiError as exc:
+        result: ToolFailure = {"success": False, "error": str(exc)}
+        if exc.errorcode:
+            result["errorcode"] = exc.errorcode
+        return result
+
+    if upload_warnings:
+        data["warnings"] = upload_warnings + list(data.get("warnings") or [])
     return data
 
 

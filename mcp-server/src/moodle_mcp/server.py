@@ -36,8 +36,10 @@ from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id
 from moodle_mcp.course_schema import CourseSchema, sanitize_html_fragment
 from moodle_mcp.course_tools import (
     BuildCourseResult,
+    UpdateModuleSchema,
     _build_or_update_course_impl,
     _delete_empty_sections_impl,
+    _update_module_impl,
     _upload_course_resource_impl,
 )
 from moodle_mcp.moodle_client import (
@@ -50,6 +52,7 @@ from moodle_mcp.moodle_client import (
     MoodleApiError,
     PopulateCourseResult,
     Settings,
+    UpdateModuleResult,
     build_client,
 )
 from moodle_mcp.quiz_builder import QuizBuildError, QuizQuestionSpec, build_quiz_xml
@@ -735,6 +738,37 @@ def upload_course_resource(
 
 
 @mcp.tool()
+def update_module(schema: UpdateModuleSchema) -> UpdateModuleResult | ToolFailure:
+    """Точечно обновляет ОДИН существующий модуль курса по его cmid (page/book/url/resource/label).
+
+    Для правки ОДНОГО существующего модуля вызывайте этот инструмент (``update_module``
+    с ``cmid``), а НЕ ``build_or_update_course``: ``build_or_update_course`` пересобирает
+    секции курса целиком, тогда как ``update_module`` меняет только указанный модуль,
+    сохраняя его ``cmid``, ``instance`` и соседние модули. Тип модуля определяется по
+    ``cmid`` на стороне Moodle; поля, не относящиеся к типу модуля, игнорируются.
+    Для resource файл (``file_path`` либо ``filename`` + ``file_content_base64``)
+    предварительно загружается в draft-зону, затем передаётся ``draftitemid``.
+
+    @param schema параметры обновления UpdateModuleSchema: cmid (обязателен), name,
+        intro, content (Markdown → HTML), chapters (book: title/content/subchapter),
+        externalurl + display (url; display 0..6), file_path или filename +
+        file_content_base64 + display (resource), idnumber (≤100), visible (0|1);
+    @return UpdateModuleResult (cmid, action='updated', warnings) либо ToolFailure.
+    """
+    # Совместимость со словарём: прямой вызов (тесты/скрипты) может передать dict.
+    if isinstance(schema, dict):
+        try:
+            schema = UpdateModuleSchema.model_validate(schema)
+        except ValidationError as exc:
+            details = "; ".join(
+                f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}" for err in exc.errors()
+            )
+            return _failure(f"Схема UpdateModuleSchema некорректна. {details}")
+
+    return _update_module_impl(Settings(), schema.cmid, schema)
+
+
+@mcp.tool()
 def build_or_update_course(
     shortname: str,
     fullname: str,
@@ -748,6 +782,8 @@ def build_or_update_course(
 
     Полный цикл за один вызов: find_or_create_category → ensure_course → импорт
     inline-Moodle XML вопросов quiz-модулей в банк вопросов курса → populate_course.
+    Для точечной правки ОДНОГО существующего модуля по cmid (page/book/url/resource/
+    label) используйте инструмент ``update_module(cmid=...)``, а не этот инструмент.
 
     @param shortname уникальный короткий идентификатор курса;
     @param fullname полное название курса;

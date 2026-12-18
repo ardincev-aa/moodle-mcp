@@ -176,3 +176,14 @@
 ## 2026-12-18 → патч-релиз v0.9.2 (аудит v0.9.1)
 
 - Аудит-хардненинг: `validate_context(system)` до поиска курса/категории во всех WS; `try/catch` вокруг `get_fast_modinfo()` (`*_readfailed`); ретрайз `required_capability_exception` в `module_processor::create_module()`; локализация UI `setup.php` (строки `setup*` в `lang/en`); PHPUnit-страж схемы `book_chapters`; Python — `courseid > 0`, NUL-санитайзер XML, `ResourceModule.type` без дефолта, `anyio`/`uvicorn` в зависимостях. Версия `2026121800`/`0.9.2`.
+
+## 2026-12-18 → релиз v0.10.0 (update_module + #54/#55)
+
+- **Шаг 1 (PHP):** `classes/local/module_updater.php` — `update(int $cmid, array $params, array &$warnings)`; `apply_idnumber()`; делегирует в `module_processor::update_module(..., allowshrink=false)`.
+- **Шаг 2 (PHP):** WS `classes/external/update_module.php` (`local_mcp_update_module`) + регистрация в `db/services.php` (сервис `mcp`); lang-ключи `updatemoderror_unsupported`/`updatemodnotfound`.
+- **Шаг 3 (PHP):** PHPUnit `tests/update_module_test.php` (9 тестов).
+- **Шаг 4 (Python):** `MoodleClient.update_module()` (`WS_FUNCTION_UPDATE_MODULE`, `UpdateModuleResult`); `course_tools.py` — `UpdateModuleSchema` + `_update_module_impl()`; `server.py` — `@mcp.tool() update_module` + docstring-отсылка в `build_or_update_course`.
+- **Шаг 5 (Python):** pytest `tests/test_update_module.py` (15 функций / 18 кейсов); `test_server_registers_eleven_tools`.
+- **Шаг 6 (PHP):** `setup.php` — вёрстка формы `action=provision` на Bootstrap-сетке (#55) + бейджи `setupstatus*` (#54); `lang/ru/local_mcp.php` (все ключи en).
+- **Шаг 7 (Docs):** версии `2026121801`/`0.10.0` (version.php, pyproject.toml, `__init__.py`, uv.lock, docker-compose.mcp.yml); CHANGELOG `[0.10.0]`, README/ARCHITECTURE/DEPLOYMENT; `moodle-api-notes.md` (120 строк) — секция update_module.
+- **Гейты:** PHPUnit `local_mcp_testsuite` — `OK (131 tests, 882 assertions)` (dev PostgreSQL 17.12); `phpcs --standard=moodle public/local/mcp` — 0/0; Python — `ruff` All checks passed, `pytest` 190 passed, `uv lock --check` OK.

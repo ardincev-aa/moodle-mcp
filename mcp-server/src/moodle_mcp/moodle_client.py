@@ -29,6 +29,7 @@ WS_FUNCTION_POPULATE_COURSE = "local_mcp_populate_course"
 WS_FUNCTION_FIND_COURSES = "local_mcp_find_courses"
 WS_FUNCTION_DELETE_EMPTY_SECTIONS = "local_mcp_delete_empty_sections"
 WS_FUNCTION_UPLOAD_DRAFT_FILE = "local_mcp_upload_draft_file"
+WS_FUNCTION_UPDATE_MODULE = "local_mcp_update_module"
 
 # Предельный размер файла ресурса: совпадает с лимитом WS local_mcp_upload_draft_file
 # (payload REST-запроса кодируется base64, крупные файлы отклоняются до сети).
@@ -305,6 +306,15 @@ class DeleteEmptySectionsResult(TypedDict):
     courseid: int
     deletedcount: int
     sections: list[DeleteEmptySectionsSection]
+    warnings: NotRequired[list[object]]
+
+
+class UpdateModuleResult(TypedDict):
+    """Успешный ответ WS ``local_mcp_update_module`` (данные с success=true)."""
+
+    success: bool
+    cmid: int
+    action: str
     warnings: NotRequired[list[object]]
 
 
@@ -776,6 +786,35 @@ class MoodleClient:
                 WS_FUNCTION_DELETE_EMPTY_SECTIONS,
                 {"courseid": courseid, "dryrun": dry_run},
                 failure_detail="Удаление пустых секций не выполнено",
+            ),
+        )
+
+    def update_module(self, cmid: int, payload: dict[str, object]) -> UpdateModuleResult:
+        """Обновить один существующий модуль курса по cmid (WS ``local_mcp_update_module``).
+
+        Args:
+            cmid: id обновляемого модуля курса (course_modules.id).
+            payload: плоские параметры обновления (name/intro/content/
+                chapters[0][title]/externalurl/draftitemid/display/idnumber/visible);
+                вложенные списки заранее сериализуются индексным синтаксисом REST.
+
+        Returns:
+            Dict от WS: ``{success, cmid, action, warnings}``.
+
+        Raises:
+            MoodleConfigError: конфигурация неполная или URL без схемы/хоста.
+            MoodleConnectionError: не удалось соединиться с Moodle / таймаут.
+            MoodleHTTPError: HTTP-код вне 2xx (без разбора JSON).
+            MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
+                обновление вернуло ``success=false`` (например ``updatemodnotfound``).
+        """
+        request_payload: dict[str, object] = {"cmid": cmid, **payload}
+        return cast(
+            UpdateModuleResult,
+            self._post_ws(
+                WS_FUNCTION_UPDATE_MODULE,
+                request_payload,
+                failure_detail="Обновление модуля не выполнено",
             ),
         )
 

@@ -85,9 +85,9 @@ if ($token !== null) {
 // Diagnostics table.
 echo $OUTPUT->heading(get_string('setupdiagnostics', 'local_mcp'), 3);
 
-$ok = html_writer::span('OK', 'badge badge-success');
-$warn = html_writer::span('WARNING', 'badge badge-warning');
-$err = html_writer::span('ERROR', 'badge badge-danger');
+$ok = html_writer::span(get_string('setupstatusok', 'local_mcp'), 'badge badge-success');
+$warn = html_writer::span(get_string('setupstatuswarning', 'local_mcp'), 'badge badge-warning');
+$err = html_writer::span(get_string('setupstatuserror', 'local_mcp'), 'badge badge-danger');
 
 $rows = [
     [
@@ -158,26 +158,55 @@ echo html_writer::start_tag('form', [
 ]);
 echo $sesskeyfield;
 echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'provision']);
-echo html_writer::label(get_string('setupusernamelabel', 'local_mcp'), 'mcpusername');
+echo html_writer::start_div('row g-3 align-items-end');
+
+echo html_writer::start_div('col-12 col-md-6 col-lg-4');
+echo html_writer::start_div('form-group mb-0');
+echo html_writer::label(get_string('setupusernamelabel', 'local_mcp'), 'mcpusername', false, [
+    'class' => 'form-label',
+]);
 echo html_writer::empty_tag('input', [
     'type' => 'text',
     'name' => 'username',
     'id' => 'mcpusername',
     'value' => 'mcp_service',
+    'class' => 'form-control',
 ]);
-echo html_writer::label(get_string('setupiprestrictionlabel', 'local_mcp'), 'mcpiptestriction');
+echo html_writer::end_div();
+echo html_writer::end_div();
+
+echo html_writer::start_div('col-12 col-md-6 col-lg-4');
+echo html_writer::start_div('form-group mb-0');
+echo html_writer::label(get_string('setupiprestrictionlabel', 'local_mcp'), 'mcpiptestriction', false, [
+    'class' => 'form-label',
+]);
 echo html_writer::empty_tag('input', [
     'type' => 'text',
     'name' => 'iprestriction',
     'id' => 'mcpiptestriction',
     'value' => '',
+    'class' => 'form-control',
 ]);
-echo html_writer::checkbox('rotatetoken', 1, false, get_string('setuprotatetoken', 'local_mcp'));
+echo html_writer::end_div();
+echo html_writer::end_div();
+
+echo html_writer::start_div('col-12 col-lg-4');
+echo html_writer::start_div('form-group mb-0 d-flex flex-column flex-sm-row align-items-sm-center gap-3');
+echo html_writer::start_div('form-check mb-0');
+echo html_writer::checkbox('rotatetoken', 1, false, get_string('setuprotatetoken', 'local_mcp'), [
+    'class' => 'form-check-input',
+    'id' => 'mcpRotateToken',
+]);
+echo html_writer::end_div();
 echo html_writer::empty_tag('input', [
     'type' => 'submit',
     'class' => 'btn btn-primary',
     'value' => get_string('setupprovisionbutton', 'local_mcp'),
 ]);
+echo html_writer::end_div();
+echo html_writer::end_div();
+
+echo html_writer::end_div();
 echo html_writer::end_tag('form');
 
 echo $OUTPUT->footer();

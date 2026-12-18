@@ -3,7 +3,7 @@
 > Только подтверждённые тестами факты. Якоря ядра — `путь/файл.php:Class::method` / `:function_name()` (без номеров строк: дрейфуют между версиями).
 
 ## Каркас плагина
-- `version.php`: `component=local_mcp`, `version=2026121800`, `requires=2025100600` (Moodle 5.1+), `maturity=MATURITY_ALPHA`, `release='0.9.2'`.
+- `version.php`: `component=local_mcp`, `version=2026121801`, `requires=2025100600` (Moodle 5.1+), `maturity=MATURITY_ALPHA`, `release='0.10.0'`.
 - `db/services.php`: функция в `$functions` (+опц. сервис в `$services`); ключи `classname`/`methodname`/`description`/`type('write')`/`ajax(false)`; `capabilities` — список через запятую, `external_api::validate_context()` требует его **целиком** (И). Разные права у веток (`ensure_course`: create/update/changecategory) → `''`, `require_capability` в `execute()` под ветку.
 - External API: `namespace local_mcp\external;`, база `core_external\external_api`; три статики `execute_parameters()` / `execute(...)` / `execute_returns()`.
 
@@ -54,31 +54,25 @@
 - Матчинг по `idnumber` (v0.7.0): `cm_info::$idnumber` (`course/classes/cm_info.php`) — `@property-read string`. Перемещение/удаление модулей: `course_delete_module()`/`moveto_module()` deprecated 5.2 → `\core_courseformat\local\cmactions` (`course/format/classes/local/cmactions.php`, RAG-пробел): `new cmactions(\stdClass $course)`; `delete(int $cmid, bool $async=false): void`; `move_end_section(int $cmid, int $targetsectionid): bool`; `move_before(int $cmid, int $beforecmid): bool`. Гейт `class_exists(\core_courseformat\local\cmactions::class)`, fallback — legacy-функции (Moodle 5.1).
 
 ## Книга (`mod_book`) и кэш курса
-- `book_update_instance()` (mod/book/lib.php) сам инкрементит `book.revision` (из update_moduleinfo→update_module): ручной bump даёт двойной revision.
-- `rebuild_course_cache(int $courseid=0, bool $clearonly=false, bool $partialrebuild=false): void` (lib/modinfolib.php): app+static кэши; 2-й аргумент `true` — только очистка.
+- `book_update_instance()` (mod/book/lib.php) сам инкрементит `book.revision` (из update_moduleinfo→update_module): ручной bump даёт двойной revision. `rebuild_course_cache(int $courseid=0, bool $clearonly=false, bool $partialrebuild=false): void` (lib/modinfolib.php): app+static кэши; 2-й аргумент `true` — только очистка.
 - `book_preload_chapters()` (mod/book/locallib.php) читает БД напрямую (MUC-кэша глав нет) — нужна инвалидация `core/coursemodinfo`; `book_get_coursemodule_info()` в 5.1 отсутствует. Публичного API для добавления глав в 5.1 нет: `book_helper` пишет/чистит `book_chapters` напрямую (`$DB->insert_record`/`delete_records`) + ручные события `chapter_created`/`chapter_deleted` — риск при изменении схемы `mod_book`.
 
 ## Ресурс (`mod_resource`, `local_mcp_upload_draft_file`)
-- `add_moduleinfo()` передаёт `$moduleinfo` целиком в `resource_add_instance()`: display/files/printintro/popupwidth/popupheight — до вызова.
-- `resource_set_display_options()` (mod/resource/lib.php): при `RESOURCELIB_DISPLAY_POPUP` нужны popupwidth/height (иначе Warning). `resource_set_mainfile()` (mod/resource/locallib.php): `files=0` — файл не трогает; `file_save_draft_area_files()` только при `draftitemid!=0`.
-- `resource_update_instance()` сам `revision++`; `insert_record('resource',...)` отбрасывает лишние свойства (modulename/course) — полный `$moduleinfo` безопасен.
-- `set_moduleinfo_defaults()` НЕ задаёт display/files; ветка `default` в `build_module_info()` их не даёт — обязателен явный `case 'resource'` (иначе `display=null` → Warning).
+- `add_moduleinfo()` передаёт `$moduleinfo` целиком в `resource_add_instance()`: display/files/printintro/popupwidth/popupheight — до вызова; `set_moduleinfo_defaults()` НЕ задаёт display/files, ветка `default` в `build_module_info()` их не даёт — обязателен явный `case 'resource'` (иначе `display=null` → Warning).
+- `resource_set_display_options()` (mod/resource/lib.php): при `RESOURCELIB_DISPLAY_POPUP` нужны popupwidth/height (иначе Warning). `resource_set_mainfile()` (mod/resource/locallib.php): `files=0` — файл не трогает; `file_save_draft_area_files()` только при `draftitemid!=0`. `resource_update_instance()` сам `revision++`; `insert_record('resource',...)` отбрасывает лишние свойства (modulename/course) — полный `$moduleinfo` безопасен.
 - Draft: файл в filearea `user`/`draft` (приватные, lib/filelib.php); `populate_course` получает `draftitemid`+`display`. Лимит 15 МБ.
 - `moodle/user:manageownfiles` (contextlevel CONTEXT_USER): гейт `context_user::instance($USER->id)`, не `context_system`; `validate_context(context_system::instance())` — проверка токена (#32).
 
 ## Идемпотентный курс (`local_mcp_ensure_course`)
-- `'capabilities'=>''`; в `execute()` — `moodle/course:create` (создание), `:update` (обновление), `:changecategory` (фактический перенос).
-- Перенос — только `move_courses([$courseid],$categoryid)` (course/lib.php:move_courses): пишет category/sortorder, `context_course::instance()->update_moved()`, триггерит `course_updated`. `update_course()` (course/lib.php:update_course) переносит лишь `category` — путь контекста остаётся. После переноса перечитать запись перед `update_course()` (не затереть sortorder).
+- `'capabilities'=>''`; в `execute()` — `moodle/course:create` (создание), `:update` (обновление), `:changecategory` (фактический перенос). Перенос — только `move_courses([$courseid],$categoryid)` (course/lib.php:move_courses): пишет category/sortorder, `context_course::instance()->update_moved()`, триггерит `course_updated`. `update_course()` (course/lib.php:update_course) переносит лишь `category` — путь контекста остаётся. После переноса перечитать запись перед `update_course()` (не затереть sortorder).
 - `find_course_by_shortname()`: двухпроходный — точное `trim()`, затем `content_helper::collation_key()`; кандидаты по числовым id (SITEID вне), без `get_record(['shortname'=>...])` (PostgreSQL регистрозависим, MySQL нет).
 
 ## Пустые секции (`local_mcp_delete_empty_sections`)
-- `execute(int $courseid, bool $dryrun=false)`: `validate_context(context_system)` → `get_course()` → `require_capability('moodle/course:update', context_course)`. Возврат `{success, courseid, deletedcount, sections[{section,name}], warnings}`.
-- Кандидат: `get_fast_modinfo()`→`get_section_info_all()`, `visible!=0`, номер>0, без `cm_info`; сортировка по возрастанию; секция 0 и скрытые не трогать.
+- `execute(int $courseid, bool $dryrun=false)`: `validate_context(context_system)` → `get_course()` → `require_capability('moodle/course:update', context_course)`. Возврат `{success, courseid, deletedcount, sections[{section,name}], warnings}`. Кандидат: `get_fast_modinfo()`→`get_section_info_all()`, `visible!=0`, номер>0, без `cm_info`; сортировка по возрастанию; секция 0 и скрытые не трогать.
 - `course_delete_section($course,$sectionno,false)`: `false` (уже удалена/не найдена) — не ошибка. warning-коды: `deleteerrorcoursenotfound`/`deleteerrordb`/`deleteerroraccessdenied`.
 
 ## Секции в `populate_course` (Issue #13)
-- `course_create_sections_if_missing($course,$numbers)` НЕ создаёт точные номера: `formatactions::section::create_from_object()` (course/format/classes/local/sectionactions.php) вставляет в конец (`$lastsection+1`), затем `move_section_to()`. На 1 секции 0: `range(1,3)`→1,2,3; одиночный `3`→только 1.
-- Гарантия точного номера — `range(1, max(1,$sectionnum))`; после создания перечитать `course_sections` через `$DB->get_records()`.
+- `course_create_sections_if_missing($course,$numbers)` НЕ создаёт точные номера: `formatactions::section::create_from_object()` (course/format/classes/local/sectionactions.php) вставляет в конец (`$lastsection+1`), затем `move_section_to()`. На 1 секции 0: `range(1,3)`→1,2,3; одиночный `3`→только 1. Гарантия точного номера — `range(1, max(1,$sectionnum))`; после создания перечитать `course_sections` через `$DB->get_records()`.
 - Внешний `catch (\Throwable)` в `process_module()` перехватывает `required_capability_exception` из вложенных try — ретрайз ПЕРЕД ним (иначе `populatedb`-failure).
 - `course_update_section($courseorid, $section, $data)` → `formatactions::section($courseorid)->update($sectioninfo, $data)` (`course/format/classes/local/sectionactions.php`, в т.ч. `transfer_visibility_to_cms()`); `visible` из `$sectiondata` сохраняется и для вновь созданной секции.
 
@@ -118,3 +112,9 @@
 - `assign_add_instance()`/`assign_update_instance()` (`mod/assign/lib.php`) → `assign::add_instance()/update_instance()` (`mod/assign/locallib.php`); `update_instance()` сам зовёт `assign_grade_item_update()` через `update_gradebook()` — вручную не звать.
 - `assign::add_instance()` читает поля формы напрямую → `assign_helper::apply_module_fields()` задаёт дефолты (`sendnotifications`/`sendlatenotifications`/`sendstudentnotifications`, `cutoffdate`, `gradingduedate`, `teamsubmission*`, `blindmarking`, `hidegrader`, `attemptreopenmethod`, `maxattempts`, `marking*`, `activityformat`, `timelimit`, `submissionattachments`).
 - Колонка `assign.grade` — `bigint` (целая): дробный `grade` (75.5) даёт `invalid input syntax for type bigint` → `round()`; флаги сдачи — `assignsubmission_<type>_enabled` (через `save_plugin_settings()`), `assign_plugin_config.value` — TEXT → сравнение через `$DB->sql_compare_text('value')`.
+
+## Точечное обновление модуля (`local_mcp_update_module`)
+- WS `local_mcp\external\update_module`: `execute(int $cmid, string $name='', string $intro='', string $content='', array $chapters=[], string $externalurl='', int $draftitemid=0, int $display=0, string $idnumber='', int $visible=1): array`; `validate_context(context_system)` до поиска cmid; `required_capability_exception` пробрасывается, прочие `moodle_exception` → `success=false` + warning `updatemodnotfound`; неподдерживаемый тип → `updatemodunsupported`; `idnumber` >100 → `updatemodidnumbertoolong`.
+- `\local_mcp\local\module_updater::update()`: `get_coursemodule_from_id` + `context_module` + `require_capability('moodle/course:manageactivities')` → `module_processor::update_module(..., allowshrink=false)` (label: `content`→`intro`; page: `content`→`page`; book: `book_helper::sync_book_chapters()`; resource: `draftitemid`→`files`, 0 не трогает файл; url: `externalurl`+`display`).
+- Ядро: `set_coursemodule_visible($cmid,$visible,$visibleoncoursepage=1,bool $rebuildcache=true): bool` (`course/lib.php`, сам `rebuild_course_cache`); `set_coursemodule_idnumber($id,$idnumber): bool` (`course/lib.php`, purge + partial rebuild); после обновления — `rebuild_course_cache((int)$cm->course, true)`.
+- Python: `MoodleClient.update_module(cmid, payload)` → POST `local_mcp_update_module` (payload плоский, главы `chapters[k][title|content|subchapter]`); `UpdateModuleSchema` (cmid обязателен, display 0..6, visible 0|1, idnumber ≤100); resource-файл сначала `upload_draft_file` → `draftitemid`; `success=false` → `MoodleApiError` → `ToolFailure`.
