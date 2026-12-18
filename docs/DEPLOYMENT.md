@@ -1,8 +1,8 @@
 # Руководство по развёртыванию (Production и Staging)
 
-Руководство описывает выкладку **Moodle MCP v0.10.0** в продакшене и на staging: установку плагина `local_mcp`, настройку сервисного пользователя Moodle, запуск Python MCP-сервера в Docker или через `systemd`, критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`, а также регламент обновления релизов и smoke-проверку.
+Руководство описывает выкладку **Moodle MCP v0.10.1** в продакшене и на staging: установку плагина `local_mcp`, настройку сервисного пользователя Moodle, запуск Python MCP-сервера в Docker или через `systemd`, критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`, а также регламент обновления релизов и smoke-проверку.
 
-> **v0.10.0:** точечное обновление одного модуля по `cmid` — WS `local_mcp_update_module` + MCP-инструмент `update_module` (`page`/`book`/`url`/`resource`/`label`); UI/l10n-задачи #54 (русская локализация `lang/ru`, ключи `setupstatus*`) и #55 (адаптивная вёрстка формы `setup.php`). Сохранены изменения v0.9.2: проверка токена (`validate_context`) до поиска курса/категории, защита чтения `modinfo`, PHPUnit-страж `book_chapters`.
+> **v0.10.1:** патч-релиз по итогам аудита v0.10.0 — проверка токена (`validate_context`) до поиска курса в `create_quiz`/`populate_course`, выборка имён категорий только для текущей страницы в `find_courses`, минимальные колонки в оценке структуры `get_course_structure`, потолок страниц резолва `shortname` и усиленная валидация Python-схем. Функциональность v0.10.0 сохранена: точечное обновление одного модуля по `cmid` (WS `local_mcp_update_module` + MCP-инструмент `update_module`), UI/l10n-задачи #54 и #55.
 
 ## 1. Архитектура развёртывания
 
@@ -108,7 +108,7 @@ server {
 services:
   moodle-mcp:
     build: ./mcp-server
-    image: moodle-mcp:0.10.0
+    image: moodle-mcp:0.10.1
     ports:
       - "127.0.0.1:8000:8000"
     env_file:
@@ -194,7 +194,7 @@ services:
 
 ### 4.1 Docker (рекомендуется — без клонирования репозитория)
 
-Готовый образ публикуется в GitHub Container Registry: `ghcr.io/ardincev-aa/moodle-mcp:v0.10.0` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, запуск от непривилегированного пользователя `appuser`, транспорт `streamable-http` на порту `8000`). Для развёртывания в продакшене **не нужно** клонировать репозиторий или собирать образ на сервере.
+Готовый образ публикуется в GitHub Container Registry: `ghcr.io/ardincev-aa/moodle-mcp:v0.10.1` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, запуск от непривилегированного пользователя `appuser`, транспорт `streamable-http` на порту `8000`). Для развёртывания в продакшене **не нужно** клонировать репозиторий или собирать образ на сервере.
 
 1. Создайте рабочий каталог `/opt/moodle-mcp` и файл `.env` (по шаблону `mcp-server/.env.example`):
 
@@ -219,7 +219,7 @@ cat << 'EOF' > docker-compose.yml
 name: moodle-mcp-prod
 services:
   moodle-mcp:
-    image: ghcr.io/ardincev-aa/moodle-mcp:v0.10.0
+    image: ghcr.io/ardincev-aa/moodle-mcp:v0.10.1
     container_name: moodle-mcp
     ports:
       - "127.0.0.1:8000:8000"
@@ -237,7 +237,7 @@ docker compose logs -f --tail=100
 
 ```bash
 docker run -d --name moodle-mcp --restart unless-stopped \
-  --env-file ./.env -p 127.0.0.1:8000:8000 ghcr.io/ardincev-aa/moodle-mcp:v0.10.0
+  --env-file ./.env -p 127.0.0.1:8000:8000 ghcr.io/ardincev-aa/moodle-mcp:v0.10.1
 ```
 
 #### Переменные окружения (эталон — `mcp-server/.env.example`)

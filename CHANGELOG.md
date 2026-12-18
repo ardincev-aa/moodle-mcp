@@ -2,6 +2,27 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.10.1] - 2026-12-18
+
+Патч-релиз по итогам аудита v0.10.0: порядок проверки токена в WS, экономичные
+запросы/оценки структуры, усиление валидации Python-схем и устойчивость импорта SDK.
+
+### Исправлено
+- **Порядок проверки токена в WS (`local_mcp\external\create_quiz`, `populate_course`):** `self::validate_context(\context_system::instance())` вызывается **до** поиска курса — невалидный токен не узнаёт, существует ли `courseid`.
+- **`local_mcp\external\find_courses`:** имена категорий подгружаются только для категорий текущей страницы выдачи (`get_in_or_equal` + `get_records_sql`) вместо полного `get_records_menu('course_categories')`.
+- **`local_mcp\external\get_course_structure`:** оценка размера тела модуля читает только минимальные колонки (`id, content` / `id, intro`), docstring приведён в соответствие с фактическим поведением.
+
+### Python
+- `_resolve_course_id()`: потолок страниц обхода (`COURSE_ID_LOOKUP_MAX_PAGES = 20`) — защита от чрезмерного числа запросов при резолве `shortname`.
+- `course_schema.AssignModule.duedate`: ограничение `ge=0`.
+- `quiz_builder._render_answers()`: проверка, что каждый элемент `answers` — `QuizAnswerSpec`, иначе `QuizBuildError`.
+- `course_tools._build_or_update_course_impl()`: таймаут клиента — `TIMEOUT_UPLOAD` (согласован с загрузкой ресурсов).
+- `server.py`: безопасный импорт `MCPServer` с fallback на `FastMCP` для совместимости версий SDK `mcp` 2.x.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121802`, `$plugin->release = '0.10.1'`.
+- Python MCP-сервер: версия `0.10.1` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`); образ `ghcr.io/ardincev-aa/moodle-mcp:v0.10.1`.
+
 ## [0.10.0] - 2026-12-18
 
 Релиз точечного обновления одного модуля курса по `cmid` (WS `local_mcp_update_module`
