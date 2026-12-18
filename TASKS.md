@@ -51,7 +51,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `php -l` по обоим файлам → `phpcbf`/`phpcs --standard=moodle` (update_module.php 0/0) + `docker compose exec -T -w /var/www/moodle moodle php admin/cli/upgrade.php --non-interactive` → `purge_caches.php` → `php public/admin/tool/phpunit/cli/init.php`
 
-- [ ] **Шаг 3:** PHPUnit-тесты `update_module` (PHP)
+- [x] **Шаг 3:** PHPUnit-тесты `update_module` (PHP)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/update_module_test.php` (новый, ~250 строк)
   - **Точка правки:** новый `update_module_test extends advanced_testcase` (тестовые файлы не подпадают под `/split-file`)
