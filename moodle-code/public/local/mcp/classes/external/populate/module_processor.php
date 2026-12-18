@@ -137,6 +137,9 @@ class module_processor {
             }
             // The add_moduleinfo() helper takes the moduleinfo object and the course record.
             $cm = add_moduleinfo($moduleinfo, $course);
+        } catch (\required_capability_exception $e) {
+            // A capability rejection must abort the request, not be downgraded to a warning.
+            throw $e;
         } catch (\Throwable $e) {
             debugging('MCPPopulateCourse module creation failure (' . $modtype . '): ' . $e->getMessage(), DEBUG_DEVELOPER);
             $warnings[] = ['warningcode' => 'populatemodcreatefailed', 'item' => $name,

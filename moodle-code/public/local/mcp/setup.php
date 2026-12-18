@@ -43,10 +43,10 @@ if (data_submitted() && confirm_sesskey()) {
     $action = required_param('action', PARAM_ALPHA);
     if ($action === 'syncrole') {
         role_manager::ensure_role(true);
-        $notices[] = 'Role capabilities synchronised.';
+        $notices[] = get_string('setuprolesynced', 'local_mcp');
     } else if ($action === 'enablews') {
         role_manager::enable_webservices_and_rest();
-        $notices[] = 'Web services settings applied.';
+        $notices[] = get_string('setupwsenabled', 'local_mcp');
     } else if ($action === 'provision') {
         $username = optional_param('username', 'mcp_service', PARAM_USERNAME);
         $rotatetoken = optional_param('rotatetoken', 0, PARAM_BOOL);
@@ -54,11 +54,11 @@ if (data_submitted() && confirm_sesskey()) {
         role_manager::enable_webservices_and_rest();
         $result = role_manager::ensure_service_user($username, 'mcp', $rotatetoken, $iprestriction);
         $token = $result['token'];
-        $notices[] = 'Service user provisioned: ' . $result['username']
-            . ($result['created'] ? ' (created)' : '')
-            . ($result['token_rotated'] ? ', token rotated' : '');
+        $notices[] = get_string('setupprovisioned', 'local_mcp', $result['username'])
+            . ($result['created'] ? get_string('setupcreated', 'local_mcp') : '')
+            . ($result['token_rotated'] ? get_string('setuptokenrotated', 'local_mcp') : '');
     } else {
-        $notices[] = 'Unknown action.';
+        $notices[] = get_string('setupunknownaction', 'local_mcp');
     }
 }
 
@@ -115,16 +115,21 @@ $rows[] = [get_string('setupcheckrolecapabilities', 'local_mcp'), $capsstatus . 
 
 $ut = $diagnostics['user_and_token'];
 $utstatus = ($ut['authorised'] && $ut['has_valid_token']) ? $ok : $warn;
-$utdetail = ($ut['userid'] === null ? 'user: not found' : 'user id: ' . $ut['userid'])
-    . ', authorised: ' . ($ut['authorised'] ? 'yes' : 'no')
-    . ', valid token: ' . ($ut['has_valid_token'] ? 'yes' : 'no');
+$yesno = static function (bool $flag): string {
+    return get_string($flag ? 'yes' : 'no');
+};
+$utdetail = ($ut['userid'] === null
+        ? get_string('setupusernotfound', 'local_mcp')
+        : get_string('setupuseridlabel', 'local_mcp', $ut['userid']))
+    . ', ' . get_string('setupauthorisedlabel', 'local_mcp', $yesno((bool) $ut['authorised']))
+    . ', ' . get_string('setupvalidtokenlabel', 'local_mcp', $yesno((bool) $ut['has_valid_token']));
 $rows[] = [
     get_string('setupcheckuserandtoken', 'local_mcp'),
     $utstatus . ' ' . html_writer::tag('small', $utdetail),
 ];
 
 $table = new html_table();
-$table->head = ['Check', 'Status'];
+$table->head = [get_string('setupcolcheck', 'local_mcp'), get_string('setupcolstatus', 'local_mcp')];
 $table->data = $rows;
 echo html_writer::table($table);
 
@@ -153,25 +158,25 @@ echo html_writer::start_tag('form', [
 ]);
 echo $sesskeyfield;
 echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'provision']);
-echo html_writer::label('Service username', 'mcpusername');
+echo html_writer::label(get_string('setupusernamelabel', 'local_mcp'), 'mcpusername');
 echo html_writer::empty_tag('input', [
     'type' => 'text',
     'name' => 'username',
     'id' => 'mcpusername',
     'value' => 'mcp_service',
 ]);
-echo html_writer::label('IP restriction (optional)', 'mcpiptestriction');
+echo html_writer::label(get_string('setupiprestrictionlabel', 'local_mcp'), 'mcpiptestriction');
 echo html_writer::empty_tag('input', [
     'type' => 'text',
     'name' => 'iprestriction',
     'id' => 'mcpiptestriction',
     'value' => '',
 ]);
-echo html_writer::checkbox('rotatetoken', 1, false, 'Rotate existing token');
+echo html_writer::checkbox('rotatetoken', 1, false, get_string('setuprotatetoken', 'local_mcp'));
 echo html_writer::empty_tag('input', [
     'type' => 'submit',
     'class' => 'btn btn-primary',
-    'value' => 'Enable web services and provision service user',
+    'value' => get_string('setupprovisionbutton', 'local_mcp'),
 ]);
 echo html_writer::end_tag('form');
 

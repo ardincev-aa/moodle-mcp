@@ -157,6 +157,9 @@ class get_course_structure extends external_api {
             'courseid' => $courseid,
             'include_system' => $includesystem,
         ]);
+        // Verify the caller's token before the course lookup so an invalid token never learns
+        // whether a course id exists.
+        self::validate_context(\context_system::instance());
         try {
             $course = get_course($params['courseid']);
         } catch (moodle_exception | dml_exception $e) {
@@ -189,15 +192,22 @@ class get_course_structure extends external_api {
                 get_string('structureerroraccessdenied', 'local_mcp')
             );
         }
-        $modinfo = get_fast_modinfo($course);
-
-        // Map section numbers of this course to their module ids, as given by core modinfo.
-        $sectionmodules = $modinfo->get_sections();
-
-        // Only the sections up to and including the last used one are part of the course.
-        // The legacy course.numsections column is not maintained in Moodle 5.x, so the
-        // authoritative last section number is taken from the course format instead.
-        $lastsectionnumber = (int) course_get_format($course)->get_last_section_number();
+        try {
+            $modinfo = get_fast_modinfo($course);
+            // Map section numbers of this course to their module ids, as given by core modinfo.
+            $sectionmodules = $modinfo->get_sections();
+            // Only the sections up to and including the last used one are part of the course.
+            // The legacy course.numsections column is not maintained in Moodle 5.x, so the
+            // authoritative last section number is taken from the course format instead.
+            $lastsectionnumber = (int) course_get_format($course)->get_last_section_number();
+        } catch (\Throwable $e) {
+            debugging('local_mcp_get_course_structure modinfo failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            return self::failure(
+                'structureerrorreadfailed',
+                '',
+                get_string('structureerror_readfailed', 'local_mcp')
+            );
+        }
 
         $allsectioninfos = [];
         foreach ($modinfo->get_section_info_all() as $section) {

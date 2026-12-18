@@ -110,6 +110,10 @@ class delete_empty_sections extends external_api {
 
         require_once($CFG->dirroot . '/course/lib.php');
 
+        // Verify the caller's token before the course lookup so an invalid token never learns
+        // whether a course id exists.
+        self::validate_context(\context_system::instance());
+
         try {
             $course = get_course($courseid);
         } catch (dml_exception $e) {

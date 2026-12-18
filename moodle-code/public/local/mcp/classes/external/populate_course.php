@@ -134,7 +134,7 @@ class populate_course extends external_api {
             'courseid' => new external_value(PARAM_INT, 'ID of the course to populate'),
             'mode' => new external_value(
                 PARAM_ALPHA,
-                'Population mode: replace (delete existing modules) or append',
+                'Population mode: replace (update matched modules in place, delete leftovers) or append',
                 VALUE_DEFAULT,
                 'replace',
             ),

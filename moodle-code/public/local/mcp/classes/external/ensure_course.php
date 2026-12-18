@@ -154,6 +154,10 @@ class ensure_course extends external_api {
             );
         }
 
+        // Verify the caller's token before any category/course lookup so existence checks never
+        // run for an invalid token and the returned warning codes cannot be used to probe the site.
+        self::validate_context(\context_system::instance());
+
         try {
             // Resolve the target category first so we can gate creation with its context.
             $category = \core_course_category::get($categoryid, IGNORE_MISSING);

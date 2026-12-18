@@ -106,6 +106,10 @@ class import_xml extends external_api {
             return self::failure('emptyxml', 'xmlcontent', get_string('importerror_emptyxml', 'local_mcp'));
         }
 
+        // Verify the caller's token before any XML parsing or course lookup so an invalid token
+        // never learns whether a course id exists.
+        self::validate_context(\context_system::instance());
+
         // Well-formedness check so broken XML is reported as a warning, not an exception.
         $previous = libxml_use_internal_errors(true);
         $dom = new \DOMDocument();

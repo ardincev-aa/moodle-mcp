@@ -129,6 +129,9 @@ class get_module_content extends external_api {
             }
         }
 
+        // Verify the caller's token before the course lookup so an invalid token never learns
+        // whether a course id exists.
+        self::validate_context(\context_system::instance());
         try {
             $course = get_course($params['courseid']);
         } catch (moodle_exception | dml_exception $e) {
@@ -148,7 +151,12 @@ class get_module_content extends external_api {
             return self::failure('contenterror_accessdenied', '', get_string('contentwarning_accessdenied', 'local_mcp'));
         }
 
-        $modinfo = get_fast_modinfo($course);
+        try {
+            $modinfo = get_fast_modinfo($course);
+        } catch (moodle_exception | dml_exception $e) {
+            debugging('local_mcp_get_module_content modinfo failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            return self::failure('contenterror_readfailed', '', get_string('contenterror_readfailed', 'local_mcp'));
+        }
         $modules = [];
 
         foreach ($requestedcmids as $cmid) {

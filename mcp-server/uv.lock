@@ -446,11 +446,13 @@ name = "moodle-mcp"
 version = "0.9.1"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "httpx" },
     { name = "markdown" },
     { name = "mcp", extra = ["cli"] },
     { name = "nh3" },
     { name = "pydantic-settings" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -461,11 +463,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "markdown", specifier = ">=3.7" },
     { name = "mcp", extras = ["cli"], specifier = ">=2.3" },
     { name = "nh3", specifier = ">=0.2.18" },
     { name = "pydantic-settings", specifier = ">=2.4" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 
 [package.metadata.requires-dev]

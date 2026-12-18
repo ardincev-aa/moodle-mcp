@@ -2676,4 +2676,34 @@ XML;
             'Section 0 modules must survive the replace cleanup.'
         );
     }
+
+    /**
+     * Guard the direct book_chapters writes against schema drift on Moodle upgrades.
+     *
+     * book_helper inserts a fixed column set with $DB->insert_record(); this test fails if a
+     * Moodle upgrade removes an inserted column or adds a NOT NULL column without a default.
+     */
+    #[\PHPUnit\Framework\Attributes\CoversNothing()]
+    public function test_book_chapters_insert_columns_match_core_schema(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+
+        $columns = $DB->get_columns('book_chapters');
+        $inserted = [
+            'bookid', 'pagenum', 'subchapter', 'title', 'content', 'contentformat',
+            'hidden', 'timecreated', 'timemodified', 'importsrc',
+        ];
+        foreach ($inserted as $column) {
+            $this->assertArrayHasKey($column, $columns, "book_chapters must still have column '{$column}'.");
+        }
+        foreach ($columns as $name => $info) {
+            if ($name === 'id' || !empty($info->primary_key) || in_array($name, $inserted, true)) {
+                continue;
+            }
+            $this->assertTrue(
+                empty($info->not_null) || !empty($info->has_default),
+                "book_helper does not insert '{$name}' but book_chapters defines it as NOT NULL without a default."
+            );
+        }
+    }
 }

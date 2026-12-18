@@ -41,13 +41,18 @@ def _resolve_course_id(client: MoodleClient, course_id: int | str) -> int:
     @raises MoodleApiError если shortname пуст, не найден или неоднозначен.
     """
     if isinstance(course_id, int) and not isinstance(course_id, bool):
+        if course_id <= 0:
+            raise MoodleApiError(f"courseid должен быть положительным целым числом: {course_id}")
         return course_id
 
     raw = str(course_id).strip()
     if not raw:
         raise MoodleApiError("courseid не может быть пустым")
     if raw.isdigit():
-        return int(raw)
+        resolved = int(raw)
+        if resolved <= 0:
+            raise MoodleApiError(f"courseid должен быть положительным целым числом: {raw}")
+        return resolved
 
     # WS фильтрует по подстроке и отдаёт страницы через has_more; собираем все
     # страницы, а точное совпадение проверяем здесь — иначе 'math' совпадёт с

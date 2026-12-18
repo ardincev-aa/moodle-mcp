@@ -73,6 +73,8 @@ def sanitize_html(text: str) -> str:
     Returns:
         Текст, безопасный для вставки в CDATA Moodle XML.
     """
+    # NUL bytes would collide with the entity placeholder sentinel below and are invalid in XML.
+    text = text.replace("\x00", "")
     entities: list[str] = []
 
     def _protect(match: re.Match[str]) -> str:
@@ -158,6 +160,8 @@ class QuizQuestionSpec(BaseModel):
 
 def _cdata(text: str) -> str:
     """Оборачивает текст в CDATA, безопасно разрывая последовательность ``]]>``."""
+    # NUL is not allowed in XML 1.0; strip it before wrapping the text.
+    text = text.replace("\x00", "")
     return "<![CDATA[" + text.replace("]]>", "]]]]><![CDATA[>") + "]]>"
 
 

@@ -104,7 +104,7 @@ class ResourceModule(BaseModel):
     в payload на стороне сервера.
     """
 
-    type: Literal["resource"] = "resource"
+    type: Literal["resource"]
     name: str = Field(min_length=1)
     intro: str = ""
     file_path: str

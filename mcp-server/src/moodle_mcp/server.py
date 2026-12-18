@@ -751,7 +751,7 @@ def build_or_update_course(
 
     @param shortname уникальный короткий идентификатор курса;
     @param fullname полное название курса;
-    @param category_name имя категории (родительской категории в Moodle 4.x нет);
+    @param category_name имя категории верхнего уровня (без родителя);
     @param schema схема CourseSchema: shortname, fullname, summary, sections[] с
         modules (label/page/book/resource/url/quiz); quiz принимает question_ids из банка или
         inline xmlcontent (Moodle XML с корневым тегом <quiz>); resource принимает
