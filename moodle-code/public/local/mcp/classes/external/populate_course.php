@@ -240,6 +240,8 @@ class populate_course extends external_api {
         $modulesupdated = 0;
         $modulesdeleted = 0;
         $sectionsprocessed = 0;
+        // Ids of the sections carried by the request: replace mode cleans up every other section.
+        $processedsectionids = [];
         // Per-module action report for the response (action + final cmid of every module).
         $modulereport = [];
 
@@ -367,6 +369,27 @@ class populate_course extends external_api {
 
             // Reaching this point means the section carried by the request was resolved and processed.
             $sectionsprocessed++;
+            $processedsectionids[] = (int) $section->id;
+        }
+
+        // Replace mode describes the whole course: sections absent from the request are treated
+        // as empty, so their managed modules are deleted here (section 0 is never a target).
+        if ($mode === 'replace') {
+            try {
+                self::delete_modules_in_untouched_sections(
+                    $course,
+                    $allsections,
+                    $processedsectionids,
+                    $claimedidnumbers,
+                    $warnings,
+                    $modulesdeleted
+                );
+            } catch (\Throwable $e) {
+                debugging(
+                    'MCPPopulateCourse untouched-section cleanup failure: ' . $e->getMessage(),
+                    DEBUG_DEVELOPER
+                );
+            }
         }
 
         // One cache rebuild for the whole run keeps the course view consistent afterwards.
@@ -380,6 +403,50 @@ class populate_course extends external_api {
         return ['success' => true, 'courseid' => (int) $courseid, 'sectionsprocessed' => $sectionsprocessed,
             'modulescreated' => $modulescreated, 'modulesupdated' => $modulesupdated,
             'modulesdeleted' => $modulesdeleted, 'modules' => $modulereport, 'warnings' => $warnings];
+    }
+
+    /**
+     * Delete the managed modules of the sections the request did not carry (replace mode).
+     *
+     * Replace mode describes the whole course: every section outside the request is treated as
+     * empty, so its managed modules are deleted and the section sequence is rewritten. Section 0
+     * and the sections carried by the request are never touched here.
+     *
+     * @param object $course Course record.
+     * @param array $allsections All course_sections records of the course.
+     * @param array $processedids Ids of the sections carried by the request.
+     * @param array $claimedidnumbers "modname|idnumber" keys requested by the schema (any section).
+     * @param array &$warnings Warning list, appended by the called helpers.
+     * @param int &$modulesdeleted Deleted module counter, incremented on success.
+     */
+    protected static function delete_modules_in_untouched_sections(
+        object $course,
+        array $allsections,
+        array $processedids,
+        array $claimedidnumbers,
+        array &$warnings,
+        int &$modulesdeleted
+    ): void {
+        $modinfo = get_fast_modinfo($course);
+        foreach ((array) $allsections as $section) {
+            $sectionnum = (int) $section->section;
+            if ($sectionnum <= 0 || in_array((int) $section->id, $processedids, true)) {
+                continue;
+            }
+            $sectioncminfo = $modinfo->get_sections()[$sectionnum] ?? [];
+            $existingcmlist = self::index_existing_modules($modinfo, (array) $sectioncminfo);
+            $orderedcmids = self::preserved_module_cmids($modinfo, (array) $sectioncminfo);
+            self::delete_leftover_modules(
+                $existingcmlist,
+                $orderedcmids,
+                $warnings,
+                $modulesdeleted,
+                $claimedidnumbers
+            );
+            if (!empty($orderedcmids)) {
+                self::reorder_section_modules((int) $section->id, $orderedcmids);
+            }
+        }
     }
 
     /**

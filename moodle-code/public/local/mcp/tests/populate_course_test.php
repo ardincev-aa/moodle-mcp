@@ -2620,4 +2620,60 @@ XML;
         $this->assertSame('updated', $updated['modules'][0]['action']);
         $this->assertSame($cmid, (int) $updated['modules'][0]['cmid'], 'The name-matched cmid must be preserved.');
     }
+
+    /**
+     * Test populate_course replace deletes managed modules of sections absent from the request.
+     */
+    public function test_populate_course_replace_deletes_modules_in_untouched_sections(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        // Seed the course: section 0 keeps a label, sections 1 and 2 carry managed modules.
+        $seeded = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [
+                ['sectionnum' => 0, 'modules' => [[
+                    'modname' => 'label', 'name' => 'General', 'intro' => '<p>General</p>', 'visible' => 1,
+                ]]],
+                ['sectionnum' => 1, 'modules' => [[
+                    'modname' => 'label', 'name' => 'A', 'intro' => '<p>Alpha</p>', 'visible' => 1,
+                ]]],
+                ['sectionnum' => 2, 'modules' => [[
+                    'modname' => 'page', 'name' => 'B', 'content' => '<p>Beta</p>', 'visible' => 1,
+                ]]],
+            ])
+        );
+        $this->assertTrue($seeded['success']);
+        $this->assertSame(3, (int) $seeded['sectionsprocessed']);
+
+        $section0cmid = (int) $seeded['modules'][0]['cmid'];
+        $section2cmid = (int) $seeded['modules'][2]['cmid'];
+
+        // Second run carries only section 1: sections 0 and 2 are untouched by the request.
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [
+                ['sectionnum' => 1, 'modules' => [[
+                    'modname' => 'label', 'name' => 'A', 'intro' => '<p>Alpha</p>', 'visible' => 1,
+                ]]],
+            ])
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, (int) $result['sectionsprocessed'], 'Only the requested section is processed.');
+
+        // The page of the untouched section 2 was deleted by the replace cleanup.
+        $this->assertFalse(
+            $DB->record_exists('course_modules', ['id' => $section2cmid]),
+            'The module of an untouched section must be deleted in replace mode.'
+        );
+        // The label of section 0 survives: section 0 is never a cleanup target.
+        $this->assertTrue(
+            $DB->record_exists('course_modules', ['id' => $section0cmid]),
+            'Section 0 modules must survive the replace cleanup.'
+        );
+    }
 }

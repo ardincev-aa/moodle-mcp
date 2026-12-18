@@ -31,7 +31,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check .`
 
-- [ ] **Шаг 3:** Семантика `mode="replace"` для непереданных секций + PHPUnit
+- [x] **Шаг 3:** Семантика `mode="replace"` для непереданных секций + PHPUnit
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1142 строки), `moodle-code/public/local/mcp/tests/populate_course_test.php` (2623 строки)
   - **Точка правки:** `populate_course::execute()` — строки 183–383 (вставка после цикла ~стр. 370); новый `populate_course::delete_modules_in_untouched_sections()`
