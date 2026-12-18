@@ -234,7 +234,11 @@ class role_manager {
             $newuser->confirmed = 1;
             $newuser->mnethostid = $CFG->mnet_localhost_id;
             $newuser->auth = 'manual';
-            $userid = (int) user_create_user($newuser, false, false);
+            if (method_exists(\core\user::class, 'create_user')) {
+                $userid = \core\user::create_user($newuser, false, false);
+            } else {
+                $userid = (int) user_create_user($newuser, false, false);
+            }
             $user = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
             $created = true;
         }

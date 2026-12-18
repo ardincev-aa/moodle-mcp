@@ -43,7 +43,7 @@
   - **Зависимости:** нет (шаг 4 переиспользует `delete_leftover_modules`)
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php` → `phpcbf --standard=moodle` → `phpcs --standard=moodle` (0/0) + `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 4:** Замена `course_delete_module()` / `moveto_module()` на `\core_courseformat\local\cmactions`
+- [x] **Шаг 4:** Замена `course_delete_module()` / `moveto_module()` на `\core_courseformat\local\cmactions`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1142 строки)
   - **Точка правки:** `populate_course::delete_leftover_modules()` (стр. 632) + `populate_course::move_matched_module()` (стр. 555)
@@ -55,7 +55,7 @@
   - **Зависимости:** шаг 3 (разные методы того же файла)
   - **Проверка:** `php -l` + `phpcbf`/`phpcs --standard=moodle` по populate_course.php; `vendor/bin/phpunit --testsuite local_mcp_testsuite` (депрекации delete/move → 0 Notices)
 
-- [ ] **Шаг 5:** Замена `user_create_user()` на `\core\user::create_user()`
+- [x] **Шаг 5:** Замена `user_create_user()` на `\core\user::create_user()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/setup/role_manager.php` (397 строк)
   - **Точка правки:** `role_manager::ensure_service_user()` — строка 237
