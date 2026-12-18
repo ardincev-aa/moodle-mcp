@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_mcp';
-$plugin->version   = 2026121701;        // YYYYMMDDXX: v0.9.1 (mcp_service role auto-setup, CLI and setup UI #50).
+$plugin->version   = 2026121800;        // YYYYMMDDXX: v0.9.2 (audit hardening: WS auth order, localized setup UI, schema guard).
 $plugin->requires  = 2025100600;        // Moodle 5.1+ (branch point of MOODLE_501_STABLE).
 $plugin->maturity  = MATURITY_ALPHA;    // Alpha stage plugin.
-$plugin->release   = '0.9.1';           // Human friendly version name.
+$plugin->release   = '0.9.2';           // Human friendly version name.

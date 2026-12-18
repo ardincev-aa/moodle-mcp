@@ -2,6 +2,34 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.9.2] - 2026-12-18
+
+Патч-релиз по итогам аудита v0.9.1: усиление порядка проверки токена в WS API,
+локализация UI-мастера `setup.php`, устойчивость чтения структуры/контента к ошибкам
+`modinfo` и защита прямых записей в `book_chapters` от дрейфа схемы.
+
+### Исправлено
+- **Порядок проверки токена в WS (`local_mcp\\external\\*`):** `self::validate_context(\\context_system::instance())` вызывается **до** поиска курса/категории в `delete_empty_sections`, `ensure_course`, `get_course_structure`, `get_module_content`, `import_xml` — невалидный токен больше не узнаёт, существует ли `courseid` (warning-коды не используются для разведки сайта).
+- **Устойчивость чтения (`get_course_structure`, `get_module_content`):** `get_fast_modinfo()` обёрнут в `try/catch` (`moodle_exception | dml_exception`) → warning-код `contenterror_readfailed` / `structureerror_readfailed` вместо фатальной ошибки.
+- **`module_processor::create_module()`:** `required_capability_exception` ретраизится до общего `catch (\\Throwable)` — отказ по capability прерывает запрос, а не превращается в warning `populatemodcreatefailed`.
+- **Локализация UI `setup.php`:** все захардкоженные английские строки (заголовки таблицы диагностики, подписи полей, кнопка провижининга, уведомления POST-действий) переведены на lang-строки `setup*` в `lang/en/local_mcp.php`.
+- **Защита от дрейфа схемы `book_chapters`:** новый PHPUnit-тест `test_book_chapters_insert_columns_match_core_schema()` сверяет набор колонок, которые пишет `book_helper::add_book_chapters()`, с фактической схемой `book_chapters` после апгрейда Moodle.
+
+### Python
+- `_resolve_course_id()` отвергает неположительный `courseid` (`<= 0`) как для `int`, так и для числовой строки.
+- `quiz_builder`: санитайзер `sanitize_html()` и `_cdata()` удаляют NUL-байты (недопустимы в XML 1.0 и ломали плейсхолдер сущностей).
+- `course_schema.ResourceModule.type` — без дефолта (`Literal["resource"]`), исключает расхождение типа при валидации.
+- В `pyproject.toml` закреплены прямые зависимости `anyio>=4` и `uvicorn>=0.30`.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121800`, `$plugin->release = '0.9.2'`.
+- Python MCP-сервер: версия `0.9.2` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: `OK (122 tests, 846 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4.13 (staging, Moodle 5.3.2); 0 Notices.
+- Python: `ruff check` — All checks passed; `pytest` — 172 passed.
+- PHP: `php -l` (весь плагин), `phpcs --standard=moodle public/local/mcp/version.php` — 0 errors / 0 warnings.
+
 ## [0.9.1] - 2026-12-17
 
 Патч-релиз, закрывающий Issues #51, #52, #53 по итогам боевого E2E-прогона v0.9.0
