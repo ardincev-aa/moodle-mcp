@@ -67,7 +67,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` + `phpcbf`/`phpcs --standard=moodle` по role_manager.php; `vendor/bin/phpunit --testsuite local_mcp_testsuite` (setup_test → 0 Notices)
 
-- [ ] **Шаг 6:** Выравнивание баннера токена в `setup.php` (единый контейнер уведомления)
+- [x] **Шаг 6:** Выравнивание баннера токена в `setup.php` (единый контейнер уведомления)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/setup.php` (177 строк)
   - **Точка правки:** блок `if ($token !== null) { ... }` — setup.php:73–82

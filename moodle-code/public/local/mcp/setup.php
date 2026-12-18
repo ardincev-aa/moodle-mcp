@@ -74,11 +74,12 @@ if ($token !== null) {
     $envblock = 'MOODLE_URL=' . $CFG->wwwroot . "\n"
         . 'MOODLE_TOKEN=' . $token . "\n"
         . 'MOODLE_SERVICE=mcp';
-    echo \core\notification::warning(
-        get_string('setupservicetokenintro', 'local_mcp')
-        . html_writer::tag('pre', s($envblock))
-        . html_writer::tag('p', get_string('setupenvblock', 'local_mcp'))
-    );
+    $banner = html_writer::start_div('local-mcp-token-banner')
+        . html_writer::tag('p', get_string('setupservicetokenintro', 'local_mcp'))
+        . html_writer::tag('pre', s($envblock), ['class' => 'bg-light p-2 border rounded'])
+        . html_writer::tag('p', get_string('setupenvblock', 'local_mcp'), ['class' => 'mb-0'])
+        . html_writer::end_div();
+    echo \core\notification::warning($banner);
 }
 
 // Diagnostics table.
