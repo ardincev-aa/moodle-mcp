@@ -2,22 +2,14 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
-## [0.10.3] - 2026-12-19
+## [0.10.4] - 2026-12-19
 
-Security-патч по итогам внешнего аудита (6 находок) и устранение замечаний аудита
-уровня WARNING/NIT (`maturity` поднят до `MATURITY_BETA`). Находки #4
-(CLI-маскировка токена) и #5 (`MCP_AUTH_TOKEN`) уже были реализованы в v0.10.2 —
-в этом релизе они верифицированы регрессией и зафиксированы в документации.
+Патч-релиз поверх v0.10.3 (`version=2026121901`): продакшн уже на `2026121901`,
+поэтому коммиту с устранением замечаний аудита WARNING/NIT присвоен
+`version=2026121902` — Moodle выполнит upgrade плагина. Документация разведена:
+v0.10.3 — security-патч (6 находок), v0.10.4 — аудит WARNING/NIT и `MATURITY_BETA`.
 
-### Безопасность
-- **#1 — валидация и экранирование `iprestriction` в `setup.php`:** `role_manager::validate_iprestriction()` стал `public static`, разбор входа через `preg_split('/[\s,;]+/', ...)` (пробел / запятая / `;` / перенос строки), каждый элемент проверяется `is_valid_subnet_spec()` (`cleanremoteaddr()` для single/prefix/обоих концов range, маска 0..32 / 0..128 для CIDR); некорректный элемент → `\invalid_parameter_exception`. Поле формы читается как `PARAM_RAW`, ошибка валидации показывает error-notice и не запускает `ensure_service_user()`; отправленное значение выводится в поле через `s()`. Все write-действия остаются под `confirm_sesskey()`. Lang-строка `setupiprestrictioninvalid`.
-- **#2 — PDF-конвертация в `make_request_directory()`:** `content_helper::extract_pdf_text()` пишет `.txt` в изолированную директорию запроса (`pdftotext-<uniqid>.txt`) и удаляет его в `finally` при любом исходе; источник `$filepath` по-прежнему из `stored_file::copy_content_to_temp()`. `.clinerules/security.md` §2.
-- **#3 — аудит выпуска/ротации токена:** `role_manager::ensure_service_user()` в ветке создания нового токена (первичное создание и ротация) триггерит `\core\event\webservice_token_created` (`objectid` = id токена, `relateduserid` = id сервисного пользователя, `other['auto'] = false`), `add_record_snapshot('external_tokens', ...)` не добавляется — секрет токена не попадает в лог. Чекбокс `rotatetoken` в `setup.php` получил `data-confirm` (строка `setupconfirmrotate`).
-- **#4 (уже в v0.10.2, подтверждено):** `cli/setup_service_user.php` не печатает постоянный токен в `stdout` по умолчанию (маскирует); флаги `--token-file` (файл с правами `0600`) и `--show-token`.
-- **#5 (уже в v0.10.2, подтверждено):** `mcp-server` требует `MCP_AUTH_TOKEN` для `streamable-http` вне loopback (`resolve_auth_token()`, `LOCAL_HOSTS`), проверка `Authorization: Bearer` выполняется тайм-безопасно (`hmac.compare_digest()` в `_bearer_token_ok()`, `BearerAuthMiddleware`).
-- **#6 — тесты и документация:** PHPUnit-тесты находок #1–#3 (`setup_test` / `content_test`), версия `v0.10.3`, `docs/SECURITY.md` и раздел ротации токена в `docs/OPERATIONS.md` §4.
-
-### Аудит (WARNING/NIT)
+### Исправлено
 - **`import_xml` — буферизация вывода всего пайплайна (`classes/external/import_xml.php`):** `importpreprocess()`/`importprocess()`/`importpostprocess()` выполняются внутри единого `ob_start()/ob_get_clean()` (`try/finally`), чтобы уведомления `qformat_xml` не попадали в JSON-ответ WS; результат `importpostprocess()` сохранён и проверяется после буфера.
 - **`content_helper::is_pdftotext_available()`:** при отключённой `disable_functions` функции `exec()` проба возвращает `false` (PDF-конвертация недоступна) вместо фатальной ошибки.
 - **`find_courses`:** capability `moodle/category:viewhiddencategories` проверяется один раз на системном контексте — глобальные admin/manager пропускают per-category `has_capability()`.
@@ -31,12 +23,34 @@ Security-патч по итогам внешнего аудита (6 наход�
 - `quiz_test::test_import_sql_schema_contract()` — контракт колонок `question_bank_entries`/`question_versions`/`question`, которые читает `import_xml::load_existing_question_names()`.
 
 ### Изменено (версии)
-- PHP-плагин `local_mcp`: `$plugin->version = 2026121901`, `$plugin->release = '0.10.3'`, `$plugin->maturity = MATURITY_BETA`.
-- Python MCP-сервер: версия `0.10.3` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121902`, `$plugin->release = '0.10.4'`, `$plugin->maturity = MATURITY_BETA` (в v0.10.3 было `MATURITY_ALPHA`).
+- Python MCP-сервер: версия `0.10.4` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
 
 ### Гейты
 - PHPUnit `local_mcp_testsuite`: `OK (144 tests, 948 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4.13 (staging, Moodle 5.3.2); `php -l` по всему плагину — без ошибок; `phpcs --standard=moodle` по изменённым файлам — 0 нарушений.
 - Python: `ruff check` — All checks passed; `uv lock --check` — OK; `pytest` — 202 passed.
+
+## [0.10.3] - 2026-12-19
+
+Security-патч по итогам внешнего аудита (6 находок). Находки #4 (CLI-маскировка
+токена) и #5 (`MCP_AUTH_TOKEN`) уже были реализованы в v0.10.2 — в этом релизе они
+верифицированы регрессией и зафиксированы в документации.
+
+### Безопасность
+- **#1 — валидация и экранирование `iprestriction` в `setup.php`:** `role_manager::validate_iprestriction()` стал `public static`, разбор входа через `preg_split('/[\s,;]+/', ...)` (пробел / запятая / `;` / перенос строки), каждый элемент проверяется `is_valid_subnet_spec()` (`cleanremoteaddr()` для single/prefix/обоих концов range, маска 0..32 / 0..128 для CIDR); некорректный элемент → `\invalid_parameter_exception`. Поле формы читается как `PARAM_RAW`, ошибка валидации показывает error-notice и не запускает `ensure_service_user()`; отправленное значение выводится в поле через `s()`. Все write-действия остаются под `confirm_sesskey()`. Lang-строка `setupiprestrictioninvalid`.
+- **#2 — PDF-конвертация в `make_request_directory()`:** `content_helper::extract_pdf_text()` пишет `.txt` в изолированную директорию запроса (`pdftotext-<uniqid>.txt`) и удаляет его в `finally` при любом исходе; источник `$filepath` по-прежнему из `stored_file::copy_content_to_temp()`. `.clinerules/security.md` §2.
+- **#3 — аудит выпуска/ротации токена:** `role_manager::ensure_service_user()` в ветке создания нового токена (первичное создание и ротация) триггерит `\core\event\webservice_token_created` (`objectid` = id токена, `relateduserid` = id сервисного пользователя, `other['auto'] = false`), `add_record_snapshot('external_tokens', ...)` не добавляется — секрет токена не попадает в лог. Чекбокс `rotatetoken` в `setup.php` получил `data-confirm` (строка `setupconfirmrotate`).
+- **#4 (уже в v0.10.2, подтверждено):** `cli/setup_service_user.php` не печатает постоянный токен в `stdout` по умолчанию (маскирует); флаги `--token-file` (файл с правами `0600`) и `--show-token`.
+- **#5 (уже в v0.10.2, подтверждено):** `mcp-server` требует `MCP_AUTH_TOKEN` для `streamable-http` вне loopback (`resolve_auth_token()`, `LOCAL_HOSTS`), проверка `Authorization: Bearer` выполняется тайм-безопасно (`hmac.compare_digest()` в `_bearer_token_ok()`, `BearerAuthMiddleware`).
+- **#6 — тесты и документация:** PHPUnit-тесты находок #1–#3 (`setup_test` / `content_test`), версия `v0.10.3`, `docs/SECURITY.md` и раздел ротации токена в `docs/OPERATIONS.md` §4.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121901`, `$plugin->release = '0.10.3'`.
+- Python MCP-сервер: версия `0.10.3` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: `OK (142 tests, 926 assertions)`, 0 Notices — PostgreSQL 17.12 (dev, Moodle 5.3.2); `phpcs --standard=moodle` по изменённым файлам — 0 нарушений.
+- Python: `ruff check` — All checks passed; `pytest` — зелёные (регрессия `MCP_AUTH_TOKEN`).
 
 ## [0.10.2] - 2026-12-19
 
