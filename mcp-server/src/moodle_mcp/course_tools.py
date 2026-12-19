@@ -342,17 +342,17 @@ class UpdateModuleSchema(BaseModel):
     """
 
     cmid: int
-    name: str = ""
-    intro: str = ""
-    content: str = ""
+    name: str | None = Field(default=None, min_length=1)
+    intro: str | None = None
+    content: str | None = None
     chapters: list[BookChapterSchema] = Field(default_factory=list)
-    externalurl: str = ""
+    externalurl: str | None = None
     file_path: str = ""
     filename: str = ""
     file_content_base64: str = ""
-    display: int = Field(default=0, ge=0, le=6)
+    display: int | None = Field(default=None, ge=0, le=6)
     idnumber: str | None = Field(default=None, max_length=100)
-    visible: int = Field(default=1, ge=0, le=1)
+    visible: int | None = Field(default=None, ge=0, le=1)
 
 
 def _update_module_impl(
@@ -398,21 +398,27 @@ def _update_module_impl(
         return _failure(str(exc))
 
     # REST кодирует вложенные главы индексным синтаксисом: chapters[k][title] и т.д.
-    payload: dict[str, object] = {
-        "name": schema.name,
-        "intro": markdown_to_html(schema.intro),
-        "content": markdown_to_html(schema.content),
-        "externalurl": schema.externalurl,
-        "draftitemid": 0,
-        "display": int(schema.display),
-        "idnumber": schema.idnumber or "",
-        "visible": int(schema.visible),
-    }
-    for idx, chapter in enumerate(schema.chapters):
-        base = f"chapters[{idx}]"
-        payload[f"{base}[title]"] = chapter.title
-        payload[f"{base}[content]"] = markdown_to_html(chapter.content)
-        payload[f"{base}[subchapter]"] = int(chapter.subchapter)
+    # В payload попадают только явно заданные поля (#57/#61/#62): незаданное/None → PHP берёт из БД.
+    payload: dict[str, object] = {"draftitemid": 0}
+    if "name" in schema.model_fields_set and schema.name is not None:
+        payload["name"] = schema.name
+    if "intro" in schema.model_fields_set and schema.intro is not None:
+        payload["intro"] = markdown_to_html(schema.intro)
+    if "content" in schema.model_fields_set and schema.content is not None:
+        payload["content"] = markdown_to_html(schema.content)
+    if "externalurl" in schema.model_fields_set and schema.externalurl is not None:
+        payload["externalurl"] = schema.externalurl
+    if "display" in schema.model_fields_set and schema.display is not None:
+        payload["display"] = int(schema.display)
+    if "visible" in schema.model_fields_set and schema.visible is not None:
+        payload["visible"] = int(schema.visible)
+    payload["idnumber"] = schema.idnumber or ""
+    if "chapters" in schema.model_fields_set:
+        for idx, chapter in enumerate(schema.chapters):
+            base = f"chapters[{idx}]"
+            payload[f"{base}[title]"] = chapter.title
+            payload[f"{base}[content]"] = markdown_to_html(chapter.content)
+            payload[f"{base}[subchapter]"] = int(chapter.subchapter)
 
     upload_warnings: list[object] = []
     try:

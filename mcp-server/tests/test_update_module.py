@@ -77,6 +77,40 @@ def test_schema_idnumber_too_long() -> None:
         UpdateModuleSchema.model_validate({"cmid": 1, "idnumber": "x" * 101})
 
 
+def test_schema_rejects_empty_name() -> None:
+    """name="" → ValidationError (#57): пустое имя не должно уходить в PHP no-op."""
+    with pytest.raises(ValidationError):
+        UpdateModuleSchema.model_validate({"cmid": 1, "name": ""})
+
+
+def test_update_module_sends_only_explicit_fields() -> None:
+    """Только cmid → payload содержит лишь cmid/draftitemid/idnumber (#57/#61/#62)."""
+    captured: dict[str, str] = {}
+    schema = UpdateModuleSchema(cmid=109)
+    result = _update_module_impl(
+        make_settings(), 109, schema, moodle_transport=capture_handler(captured)
+    )
+    assert result["success"] is True
+    assert captured["wsfunction"] == "local_mcp_update_module"
+    assert captured["cmid"] == "109"
+    assert captured["draftitemid"] == "0"
+    assert captured["idnumber"] == ""
+    for absent in ("name", "intro", "content", "externalurl", "display", "visible"):
+        assert absent not in captured
+
+
+def test_update_module_empty_intro_clears_field() -> None:
+    """Явный intro="" отправляется (очистка поля, #61), а не пропускается."""
+    captured: dict[str, str] = {}
+    schema = UpdateModuleSchema.model_validate({"cmid": 110, "intro": ""})
+    result = _update_module_impl(
+        make_settings(), 110, schema, moodle_transport=capture_handler(captured)
+    )
+    assert result["success"] is True
+    assert captured["intro"] == ""
+    assert "name" not in captured
+
+
 def test_update_module_tool_registered() -> None:
     """Инструмент update_module зарегистрирован и экспонирует поля схемы."""
     result = asyncio.run(mcp.list_tools())
@@ -150,7 +184,7 @@ def test_update_url_payload() -> None:
 
 
 def test_update_label_payload_content() -> None:
-    """label: содержимое уходит в content (Markdown → HTML), intro пустой."""
+    """label: содержимое уходит в content (Markdown → HTML); незаданные поля не шлются."""
     captured: dict[str, str] = {}
     schema = UpdateModuleSchema(cmid=104, name="Метка", content="Привет")
     result = _update_module_impl(
@@ -158,7 +192,7 @@ def test_update_label_payload_content() -> None:
     )
     assert result["success"] is True
     assert "<p>Привет</p>" in captured["content"]
-    assert captured["intro"] == ""
+    assert "intro" not in captured
 
 
 def test_update_resource_uploads_file_with_draftitemid(tmp_path: Path) -> None:
