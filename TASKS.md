@@ -4,7 +4,7 @@
 
 ## Этап 0 — Общий рефакторинг (точки-хабы, каждая закрывает свою группу)
 
-- [ ] **Шаг 0:** Compatibility pin `mcp[cli]` + версионно-независимый тест схемы тула
+- [x] **Шаг 0:** Compatibility pin `mcp[cli]` + версионно-независимый тест схемы тула
   - **Слой:** Python
   - **Файлы:** `mcp-server/pyproject.toml` (42 строки), `mcp-server/tests/test_moodle_mcp.py` (4821)
   - **Точка правки:** `pyproject.toml` — строка 7 (`"mcp[cli]>=2.3"`); `test_generate_tool_schema_uses_structured_questions()` — строки 491–502

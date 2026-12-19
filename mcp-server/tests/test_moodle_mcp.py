@@ -495,11 +495,10 @@ def test_generate_tool_schema_uses_structured_questions() -> None:
     tool = next(t for t in tools if t.name == "generate_quiz_xml")
     properties = _input_schema(tool)["properties"]
     assert isinstance(properties, dict)
-    assert properties["questions"] == {
-        "items": {"$ref": "#/$defs/QuizQuestionSpec"},
-        "type": "array",
-        "title": "Questions",
-    }
+    # Версионно-независимая проверка: mcp 2.4.x изменил схему (убрал "title"),
+    # поэтому сверяем только структуру — type/items/$ref.
+    assert properties["questions"]["type"] == "array"
+    assert properties["questions"]["items"]["$ref"] == "#/$defs/QuizQuestionSpec"
 
 
 # === import_quiz_xml ==========================================================
