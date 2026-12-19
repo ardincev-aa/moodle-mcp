@@ -390,3 +390,37 @@ def test_update_module_rejects_non_positive_cmid() -> None:
     assert result["success"] is False
     assert result.get("errorcode") == "invalidcmid"
     assert calls == []
+
+
+def test_update_module_name_and_visible_only_omits_optional_fields() -> None:
+    """name+visible без опциональных полей → content/intro/externalurl не уходят в WS (#61)."""
+    captured: dict[str, str] = {}
+    schema = UpdateModuleSchema(cmid=111, name="Страница", visible=1)
+    result = _update_module_impl(
+        make_settings(), 111, schema, moodle_transport=capture_handler(captured)
+    )
+    assert result["success"] is True
+    assert captured["name"] == "Страница"
+    assert captured["visible"] == "1"
+    for absent in ("content", "intro", "externalurl"):
+        assert absent not in captured
+
+
+def test_update_module_explicit_content_intro_externalurl_sent() -> None:
+    """Явно переданные content/intro/externalurl уходят в WS как раньше (#61)."""
+    captured: dict[str, str] = {}
+    schema = UpdateModuleSchema.model_validate(
+        {
+            "cmid": 112,
+            "intro": "Вступление",
+            "content": "Основной текст",
+            "externalurl": "https://example.org/page",
+        }
+    )
+    result = _update_module_impl(
+        make_settings(), 112, schema, moodle_transport=capture_handler(captured)
+    )
+    assert result["success"] is True
+    assert "<p>Вступление</p>" in captured["intro"]
+    assert "<p>Основной текст</p>" in captured["content"]
+    assert captured["externalurl"] == "https://example.org/page"

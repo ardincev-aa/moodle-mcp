@@ -33,7 +33,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 3:** #61 — pytest тест payload `update_module` + верификация юнит-тестов #56/#59/#60
+- [x] **Шаг 3:** #61 — pytest тест payload `update_module` + верификация юнит-тестов #56/#59/#60
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_update_module.py` (392 строки, append)
   - **Точка правки:** новые тест-методы (по якорю модуля)
