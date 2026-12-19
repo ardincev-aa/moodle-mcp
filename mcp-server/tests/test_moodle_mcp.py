@@ -4411,8 +4411,45 @@ def test_populate_course_isolated() -> None:
     assert captured["sections[0][modules][0][modname]"] == "page"
 
 
-def test_idnumber_duplicates_passed_through_to_payload() -> None:
-    """Дубликаты idnumber не блокируются на Python-слое (предупреждение даёт PHP)."""
+def test_idnumber_duplicates_rejected_by_schema() -> None:
+    """Дубль непустого idnumber в одной секции → ValidationError (#58, путь A)."""
+    with pytest.raises(ValidationError) as exc_info:
+        CourseSchema.model_validate(
+            {
+                "shortname": "c-1",
+                "fullname": "Курс",
+                "sections": [
+                    {
+                        "sectionnum": 1,
+                        "modules": [
+                            {"type": "page", "name": "P1", "idnumber": "DUP"},
+                            {"type": "page", "name": "P2", "idnumber": "DUP"},
+                        ],
+                    }
+                ],
+            }
+        )
+    assert "duplicate idnumber 'DUP'" in str(exc_info.value)
+
+
+def test_idnumber_duplicates_across_sections_rejected() -> None:
+    """Дубль idnumber в разных секциях тоже отклоняется (#58)."""
+    with pytest.raises(ValidationError) as exc_info:
+        CourseSchema.model_validate(
+            {
+                "shortname": "c-1",
+                "fullname": "Курс",
+                "sections": [
+                    {"sectionnum": 1, "modules": [{"type": "page", "name": "P1", "idnumber": "X"}]},
+                    {"sectionnum": 2, "modules": [{"type": "quiz", "name": "Q", "idnumber": "X"}]},
+                ],
+            }
+        )
+    assert "duplicate idnumber 'X'" in str(exc_info.value)
+
+
+def test_idnumber_empty_values_not_duplicates() -> None:
+    """None/пустая/пробельная строка idnumber дублями не считаются (#58)."""
     schema = CourseSchema.model_validate(
         {
             "shortname": "c-1",
@@ -4421,15 +4458,15 @@ def test_idnumber_duplicates_passed_through_to_payload() -> None:
                 {
                     "sectionnum": 1,
                     "modules": [
-                        {"type": "page", "name": "P1", "idnumber": "DUP"},
-                        {"type": "page", "name": "P2", "idnumber": "DUP"},
+                        {"type": "page", "name": "P1"},
+                        {"type": "page", "name": "P2", "idnumber": ""},
+                        {"type": "page", "name": "P3", "idnumber": "   "},
                     ],
                 }
             ],
         }
     )
-    payload = section_to_payload(schema.sections[0])
-    assert [module["idnumber"] for module in payload["modules"]] == ["DUP", "DUP"]
+    assert len(schema.sections[0].modules) == 3
 
 
 # === RESOURCE_ROOT: локальный file_path ограничен каталогом ====

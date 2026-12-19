@@ -242,6 +242,25 @@ class CourseSchema(BaseModel):
             raise ValueError("must not be empty")
         return stripped
 
+    @model_validator(mode="after")
+    def check_unique_idnumbers(self) -> CourseSchema:
+        """Отклоняет дубли непустых idnumber между модулями курса (#58).
+
+        Путь A защиты от дублей ``idnumber`` для MCP ``build_or_update_course``:
+        валидатор срабатывает до сетевых вызовов (ValidationError → ToolFailure).
+        ``None`` и пустые/пробельные значения дублями не считаются.
+        """
+        seen: set[str] = set()
+        for section in self.sections:
+            for module in section.modules:
+                idnumber = (module.idnumber or "").strip()
+                if not idnumber:
+                    continue
+                if idnumber in seen:
+                    raise ValueError(f"duplicate idnumber '{idnumber}'")
+                seen.add(idnumber)
+        return self
+
 
 def course_summary_html(schema: CourseSchema) -> str:
     """Markdown summary курса -> очищенный HTML."""

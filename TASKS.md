@@ -66,7 +66,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest tests/test_moodle_mcp.py`
 
-- [ ] **Шаг 5:** #58 (путь A) — валидатор дублей непустых `idnumber` в `CourseSchema` → `ToolFailure`
+- [x] **Шаг 5:** #58 (путь A) — валидатор дублей непустых `idnumber` в `CourseSchema` → `ToolFailure`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (373), `mcp-server/tests/test_moodle_mcp.py` (4821)
   - **Точка правки:** `CourseSchema` — строки 227–234 (+ `@model_validator`)
