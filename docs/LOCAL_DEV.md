@@ -70,9 +70,11 @@ MOODLE_TOKEN=<постоянный токен сервиса mcp>
 MOODLE_SERVICE=mcp
 ```
 
-- `stdio` (по умолчанию): `uv run moodle-mcp` запускается MCP-клиентом (пример конфигурации — в README).
+- `stdio` (по умолчанию): `uv run moodle-mcp` запускается MCP-клиентом.
 - `streamable-http`: `MCP_TRANSPORT=streamable-http MCP_HOST=127.0.0.1 MCP_PORT=8000 uv run moodle-mcp`. Вне loopback (`127.0.0.1`/`localhost`/`::1`) обязателен `MCP_AUTH_TOKEN`, иначе сервер не стартует.
 - Транспорт настраивается env или CLI-флагами: `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `MCP_PATH`, `MCP_MAX_REQUEST_BODY_SIZE`.
+
+Конфигурации для MCP-клиентов (`stdio`/`streamable-http`, заголовок `Authorization`, проверка подключения) — в `docs/MCP_CLIENTS.md`.
 
 ## 5. Локальный Docker-тест MCP-сервера (Linux vs WSL2 / Docker Desktop)
 

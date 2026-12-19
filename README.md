@@ -26,9 +26,12 @@ MCP-сервер и плагин для **Moodle 5.3+**: сборка и вал�
 
 ## Документация
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — компоненты, MCP-инструменты, контракты веб-сервисов, схема `CourseSchema`.
+- [docs/API.md](docs/API.md) — справочник API: MCP-инструменты (параметры, схемы, ответы) и контракты веб-сервисов Moodle.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — компоненты, поток данных, правила доступа и ключевые особенности реализации.
 - [docs/LOCAL_DEV.md](docs/LOCAL_DEV.md) — локальное окружение: Docker dev/staging, PHPUnit, pytest, локальный запуск MCP-сервера, RAG ядра.
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — развёртывание в **production** (боевые серверы): плагин, сервисный аккаунт, Docker/`systemd`, TLS, обновление и smoke-проверка.
+- [docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md) — подключение MCP-клиентов (stdio / streamable-http, токены, проверка).
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — развёртывание в **production** (боевые серверы): плагин, сервисный аккаунт, Docker/`systemd`, TLS.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md) — эксплуатация в production: обновления, smoke-проверка, диагностика.
 - [CHANGELOG.md](CHANGELOG.md) — история релизов.
 
 ## Требования
@@ -49,30 +52,7 @@ MOODLE_TOKEN=ваш_rest_токен_moodle
 MOODLE_SERVICE=mcp
 ```
 
-4. Подключите сервер к MCP-клиенту (пример для `stdio`):
-
-```json
-{
-  "mcpServers": {
-    "moodle-mcp": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "/abs/path/to/moodle-mcp/mcp-server",
-        "run",
-        "moodle-mcp"
-      ],
-      "env": {
-        "MOODLE_URL": "http://localhost:8080",
-        "MOODLE_TOKEN": "ваш_rest_токен_moodle",
-        "MOODLE_SERVICE": "mcp"
-      }
-    }
-  }
-}
-```
-
-Транспорт `streamable-http` (удалённый доступ/Docker) настраивается переменными `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `MCP_PATH`, `MCP_MAX_REQUEST_BODY_SIZE` (или CLI-флагами) — подробности в `docs/LOCAL_DEV.md` и `docs/DEPLOYMENT.md`.
+4. Подключите сервер к MCP-клиенту — готовые конфигурации для `stdio` и `streamable-http` (Cline, Claude Desktop, Harness) в [docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md).
 
 ## Примеры использования
 
@@ -90,5 +70,5 @@ MOODLE_SERVICE=mcp
 
 ## Лицензия
 
-MIT
+MIT — см. [LICENSE](LICENSE).
 

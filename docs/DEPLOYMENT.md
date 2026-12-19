@@ -1,8 +1,8 @@
 # Развёртывание в production (боевые серверы)
 
-Руководство описывает выкладку **Moodle MCP** на боевые серверы: установку плагина `local_mcp`, настройку сервисного пользователя Moodle, запуск Python MCP-сервера (Docker или `systemd`), критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`, обновление релизов и smoke-проверку.
+Руководство описывает выкладку **Moodle MCP** на боевые серверы: установку плагина `local_mcp`, настройку сервисного пользователя Moodle, запуск Python MCP-сервера (Docker или `systemd`) и критическое правило совпадения `MOODLE_URL` с `$CFG->wwwroot`.
 
-> Локальное окружение разработки (Docker dev/staging, PHPUnit, RAG, локальный запуск MCP-сервера) — `docs/LOCAL_DEV.md`. Этот документ касается только production.
+> Другие документы: обновления/smoke/диагностика — `docs/OPERATIONS.md`; подключение MCP-клиентов — `docs/MCP_CLIENTS.md`; контракты API — `docs/API.md`; локальное окружение разработки (Docker dev/staging, PHPUnit, RAG) — `docs/LOCAL_DEV.md`. Этот документ касается только production.
 
 ## 1. Требования и размещение
 
@@ -255,39 +255,5 @@ sudo systemctl status moodle-mcp
 
 ## 5. Обновление релизов, smoke-проверка и диагностика
 
-Чеклист после выхода нового релиза:
-
-1. **Обновить плагин Moodle** (если изменился `local_mcp`): загрузить новый `local_mcp_vX.Y.Z.zip` через веб-интерфейс или распаковать в `public/local/mcp`, затем:
-
-   ```bash
-   php public/admin/cli/upgrade.php --non-interactive
-   php public/admin/cli/purge_caches.php
-   ```
-
-2. **Обновить тег образа и перезапустить MCP-сервер** в `/opt/moodle-mcp/docker-compose.yml` (заменить `vX.Y.Z`) и выполнить:
-
-   ```bash
-   cd /opt/moodle-mcp
-   docker compose pull
-   docker compose up -d
-   docker compose ps
-   ```
-
-3. **Smoke HTTP-endpoint:** голый `GET /mcp` у MCPServer/Uvicorn не является валидным MCP-запросом и должен вернуть `400`/`405`/`406` — процесс поднялся и слушает порт:
-
-   ```bash
-   curl -sS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8000/mcp
-   ```
-
-   `000`/ошибка соединения — контейнер не слушает порт; `502`/`504` — не работает reverse-proxy.
-4. **Функциональная smoke-проверка через MCP-клиент:** подключитесь к `http://127.0.0.1:8000/mcp` (или внешнему URL через reverse-proxy) и вызовите `list_course_materials` для тестового курса. Ожидается JSON `sections[] -> modules[]`, отсутствие `303 See Other`/`ConnectError`, скрытый по умолчанию `qbank`, поля `idnumber`/`is_system` у модулей.
-5. **Проверка записи (на тестовом курсе):** `find_courses` -> `list_course_materials` -> `build_or_update_course` с модулем, у которого задан `idnumber` (повторный запуск обновляет тот же `cmid`, перенос в другую секцию сохраняет `cmid`).
-
-| Симптом | Вероятная причина | Решение |
-|---|---|---|
-| `303 See Other` на `$CFG->wwwroot`, `ConnectError`, ошибка разбора JSON | `MOODLE_URL` не совпадает с `$CFG->wwwroot` | Привести `MOODLE_URL` в точное соответствие `wwwroot`; проверить заголовок `Host` на прокси |
-| `invalidparameter` в ответе Moodle | Булевы параметры или неверный формат запроса | Обновите `mcp-server` (сериализация `PARAM_BOOL` через `normalize_ws_bool()`) |
-| Токен отклонён / `accessdenied` | Пользователь не авторизован в сервисе `mcp`, не хватает capability или IP вне списка | Проверить Authorised users, роль, Allowed IP addresses токена |
-| `pdf`-материалы пусты | Не установлен `pdftotext` или файл > 15 МБ | Установить `poppler-utils` на сервере Moodle; проверить размер файла |
-| MCP-сервер не стартует с `streamable-http` вне loopback | Не задан `MCP_AUTH_TOKEN` | Задать `MCP_AUTH_TOKEN` в `.env` |
+Регламент обновления (плагин + образ MCP-сервера), smoke-проверка HTTP-endpoint и через MCP-клиент, таблица типовой диагностики и плановая эксплуатация — в **`docs/OPERATIONS.md`**.
 

@@ -1,6 +1,6 @@
 # Архитектура Moodle MCP
 
-Документ описывает внутреннее устройство системы, поток данных и контракты. Целевая платформа — **Moodle 5.3+** (проверено на 5.3.2). Локальное окружение — `docs/LOCAL_DEV.md`, production — `docs/DEPLOYMENT.md`.
+Документ описывает внутреннее устройство системы и поток данных. Целевая платформа — **Moodle 5.3+** (проверено на 5.3.2). Полные контракты API — `docs/API.md`; локальное окружение — `docs/LOCAL_DEV.md`; production — `docs/DEPLOYMENT.md`.
 
 ## 1. Общая схема
 
@@ -81,32 +81,13 @@ SDK `mcp` (`MCPServer`), асинхронный HTTP-клиент `httpx`, ко�
 - Только Moodle DML API (`get_fast_modinfo()`, `$DB->get_records()`); сортировка секций/модулей в PHP по числовым ID (совместимо с PostgreSQL и MySQL 8.4).
 
 
-## 3. Контракты веб-сервисов
+## 3. Контракты веб-сервисов и MCP-инструментов
 
-### 3.1 Запись
+Полные контракты — параметры запросов, поля ответов, ошибки, схемы `QuizQuestionSpec`/`UpdateModuleSchema`/`CourseSchema`, таблицы всех 11 WS-функций — вынесены в `docs/API.md`. Ключевые положения:
 
-| Сервис | Capabilities (`db/services.php`) | Запрос | Ответ |
-|---|---|---|---|
-| `local_mcp_import_xml` | `moodle/question:add` | `courseid`, `xmlcontent`, `categoryname` (опц.) | `success`, `imported`, `skipped`, `categoryid`, `questionids[]`, `warnings[]` |
-| `local_mcp_create_quiz` | пусто (`''`); права в `execute()`/`create_module()` | `courseid`, `name`, `intro`, `section`, `questionids[]`, `maxgrade` | `quizid`, `cmid`, `addedcount`, `url` (`/mod/quiz/view.php?id=<cmid>`) |
-| `local_mcp_find_or_create_category` | `moodle/category:manage` | `name`, `parentname` (опц.; родитель ищется сравнением имён в PHP — кросс-БД) | `success`, `categoryid`, `created`, `warnings[]` |
-| `local_mcp_ensure_course` | пусто (`''`); `moodle/course:create`/`:update`/`:changecategory` в `execute()` | `shortname`, `fullname`, `categoryid`, `summary` (HTML), `visible` (только при создании) | `success`, `courseid`, `created`, `visible`, `warnings[]` |
-| `local_mcp_populate_course` | пусто (`''`); `moodle/course:manageactivities`, `mod/<modtype>:addinstance`, `moodle/question:useall` | `courseid`, `mode` (`replace`/`append`), `sections[]` -> `modules[]`: `modname` (`label`/`page`/`book`/`resource`/`url`/`quiz`/`assign`), `name`, `intro`, `content`, `visible`, `idnumber`, `chapters[]` (book), `draftitemid`+`display` (resource), `externalurl`+`display` (url), `questionids[]`+`maxgrade` (quiz), `duedate`+`allowsubmissionsfromdate`+`grade`+`submissiontypes` (assign); верхний уровень `allow_shrink` (bool, default `false`) | `success`, `courseid`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]`, `warnings[]` |
-| `local_mcp_delete_empty_sections` | пусто (`''`); `moodle/course:update` в `execute()` | `courseid`, `dryrun` | `success`, `courseid`, `deletedcount`, `sections[]` (`{section, name}`), `warnings[]` |
-| `local_mcp_upload_draft_file` | пусто (`''`); `moodle/user:manageownfiles` в `context_user` | `filename`, `contentbase64` (≤ 15 МБ), `draftitemid` (0 — новая зона) | `success`, `draftitemid`, `filename`, `filesize`, `warnings[]` |
-| `local_mcp_update_module` | пусто (`''`); `moodle/course:manageactivities` в `module_updater` | `cmid`, `name`, `intro`, `content`, `chapters[]`, `externalurl`, `draftitemid`, `display`, `idnumber`, `visible` | `success`, `cmid`, `action` (`updated`), `warnings[]`; ошибки: `updatemodnotfound`, `updatemodunsupported`, `updatemodidnumbertoolong` |
-
-### 3.2 Чтение
-
-Capability на уровне функции не декларируется (см. §2.2). Ответы — JSON-структуры (`TypedDict` на стороне Python: `FindCoursesResult`, `CourseStructureResult`, `ModuleContentResult`).
-
-| Сервис | Запрос | Ответ (ключевые поля) |
-|---|---|---|
-| `local_mcp_find_courses` | `query: string`, `categoryid: int` (0 = все), `offset: int` (>= 0), `limit: int` (1..200, по умолчанию 50) | `success`, `courses[]`: `{id, shortname (raw), fullname (formatted), categoryid, categoryname, visible}`, `total`, `has_more`, `warnings[]`; `SITEID` исключён |
-| `local_mcp_get_course_structure` | `courseid: int`, `include_system: bool` (default `false`) | `fullname/shortname/idnumber`, `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, idnumber, visible, uservisible, is_system, url, supported, char_count_estimate}` + `warnings[]` |
-| `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content, format, truncated, warnings[]}` + `warnings[]`; PHP отдаёт полный текст (`truncated=false`), обрезка батча по `max_chars` — на MCP-сервере |
-
-Особенности `find_courses`: SQL-фильтрация через DML API (`sql_like` + `sql_compare_text`, `count_records_sql`), `ORDER BY c.fullname ASC, c.id ASC`, без `moodle/course:viewhiddencourses` — `c.visible = 1`. `total`/`has_more` считаются до помодульной фильтрации course-level overrides, поэтому при них могут переоценивать фактический список.
+- 8 write-сервисов и 3 read-сервиса (§2.2); capability декларативно заданы только у `local_mcp_import_xml` и `local_mcp_find_or_create_category`, остальные проверяются в `execute()`/`create_module()`.
+- Все ответы WS — JSON (`moodlewsrestformat=json`); при `moodle_exception` ответ содержит `exception`, `errorcode`, `message` (клиент предпочитает `message`).
+- Булевы параметры payload клиент сериализует как `1`/`0` (`normalize_ws_bool()`); warning-коды — `PARAM_ALPHANUM`.
 
 
 ## 4. Идемпотентный курс (`build_or_update_course`)
@@ -122,16 +103,13 @@ Capability на уровне функции не декларируется (с�
 7. `populate_course(courseid, sections[], mode, allow_shrink)` → `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]` (`modname`, `name`, `action` = `created`/`updated`, `cmid`).
 8. При `remove_empty_sections=true`: `delete_empty_sections(courseid, dry_run=false)` → `sectionsdeleted`.
 
-**Схема `CourseSchema`:**
-- `CourseSchema` (`shortname`, `fullname`, `summary`, `sections[]`, `remove_empty_sections`), `CourseSectionSchema` (`sectionnum`, `name`, `summary`, `visible` 0/1, `modules[]`), модули `LabelModule` / `PageModule` / `BookModule` / `ResourceModule` (`file_path`, `display` 0..6) / `UrlModule` (`externalurl` http/https, `display` 0..6) / `QuizModule` / `AssignModule` (`duedate`, `allowsubmissionsfromdate`, `grade` > 0, `submissiontypes` `onlinetext`/`file`/`onlinetext,file`). `visible` — у каждой секции и каждого модуля (0/1, дефолт 1); у всех 7 моделей — опциональный `idnumber` (≤ 100 символов).
-- Тексты (`summary`, `intro`, `content`, главы) задаются в Markdown и конвертируются `markdown_to_html()`: `markdown` (`extra`/`sane_lists`) + `nh3.clean()` по whitelist тегов (`p`, `br`, `strong`, `em`, `b`, `i`, `ul/ol/li`, `h1`–`h6`, `a`, `code`, `pre`, `blockquote`, `table`, `thead`, `tbody`, `tr`, `th`, `td`, `hr`) и атрибутов (`a[href,title]`).
+**Схема `CourseSchema`** (поля всех 7 моделей модулей и валидаторы — в `docs/API.md` §1.11.1):
+- Тексты (`summary`, `intro`, `content`, главы) задаются в Markdown и конвертируются `markdown_to_html()`: `markdown` (`extra`/`sane_lists`) + `nh3.clean()` по whitelist тегов/атрибутов.
 - `section_to_payload()` — единственная точка сериализации в payload WS; `label` name выводится из текста без тегов (`_label_name()`).
 - Матчинг модулей в `replace`: двухступенчатый — по `course_modules.idnumber`, затем по ключу `modname|name`; совпавший модуль переносится в нужную секцию (`\core_courseformat\local\cmactions::move_end_section()`, fallback `moveto_module()`) с сохранением `cmid`; дубликаты `idnumber` → `populateidnumberdup`.
-- `QuizModule` принимает ровно один источник вопросов: `question_ids` **или** `xmlcontent` (оба → ошибка валидации); `maxgrade` (float > 0, default 10.0).
-- `sectionnum = -1` — секция ищется по точному имени `name` и создаётся в конце курса.
+- `QuizModule` принимает ровно один источник вопросов: `question_ids` **или** `xmlcontent`; `sectionnum = -1` — секция ищется по точному имени `name` и создаётся в конце курса.
 - Идемпотентность: курс ищется по `shortname`, категория — по имени; `mode="replace"` обновляет модули целевых секций на месте и удаляет отсутствующие в схеме (включая непереданные секции кроме секции 0), `mode="append"` только добавляет.
 - Гейт усечения (#43): в `replace` уменьшение числа вопросов quiz без `allow_shrink=true` → `\moodle_exception` `errorcode='quizshrinkblocked'`; `populate_course::process_module()` пробрасывает его наружу, не маскируя под `populatedb`.
-- Ошибки WS: при `moodle_exception` ответ содержит `exception`, `errorcode`, `message`; клиент предпочитает `message`, `exception` — fallback. Булевы параметры payload → `1`/`0` (`normalize_ws_bool()`), т.к. `PARAM_BOOL` не принимает `true`/`false`.
 
 ## 5. Кросс-БД правила (PostgreSQL dev → MySQL 8.4 prod)
 

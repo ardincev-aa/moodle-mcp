@@ -1,0 +1,165 @@
+# Справочник API Moodle MCP
+
+Документ описывает два уровня контрактов:
+1. **MCP-инструменты** (`mcp-server/src/moodle_mcp/server.py`, `course_tools.py`) — их вызывает AI-клиент (MCP-клиент).
+2. **Веб-сервисы Moodle** (`local_mcp_*` в сервисе `mcp`, PHP-плагин `local_mcp`) — вызываются по REST (`/webservice/rest/server.php`), в том числе напрямую.
+
+Общие соглашения:
+- Ошибка MCP-инструмента — `ToolFailure`: `{"success": false, "error": "<сообщение>", "errorcode": "<опционально>"}`.
+- `courseid` / `course_id` у инструментов чтения, очистки и загрузки принимает числовой id или `shortname` (резолв через `local_mcp_find_courses`: точное регистронезависимое совпадение; не найдено/неоднозначно → ошибка).
+- Булевы параметры payload WS клиент сериализует как `1`/`0` (`normalize_ws_bool()`), т.к. `PARAM_BOOL` не принимает `true`/`false`.
+- `warningcode` в ответах WS — `PARAM_ALPHANUM` (без `_`).
+- Архитектурный контекст и правила доступа — `docs/ARCHITECTURE.md`. Подключение клиентов — `docs/MCP_CLIENTS.md`.
+
+## 1. MCP-инструменты (11)
+
+### 1.1. `generate_quiz_xml(questions)`
+
+Детерминированная сборка Moodle XML из структурированных вопросов; внешняя LLM не вызывается. `fraction` и подписи выставляются по признаку `correct`/`truefalse_answer` (инверсия feedback структурно невозможна). Лимит — 30 вопросов за вызов.
+
+**`QuizQuestionSpec`** (`extra="forbid"`):
+| Поле | Тип / дефолт | Назначение |
+|---|---|---|
+| `type` | `"multichoice" \| "truefalse" \| "shortanswer"`, default `multichoice` | Тип вопроса |
+| `usecase` | `bool`, default `false` | Для `shortanswer`: `false` — регистронезависимый ответ, `true` — регистрозависимый |
+| `name` | `str`, default `""` | Заголовок; пусто — первые 80 символов текста без тегов |
+| `questiontext` | `str` (≥ 1) | Текст вопроса/утверждения |
+| `answers` | `list[QuizAnswerSpec \| ShortAnswerSpec \| str]` | `multichoice`: ≥ 2 варианта, ровно один `correct=true`; `shortanswer`: ≥ 1 ответ с `fraction=100`; для `truefalse` не используется |
+| `truefalse_answer` | `bool \| None` | Для `truefalse`: `true` — утверждение верно |
+| `correct_feedback` / `incorrect_feedback` | `str`, default `""` | Для `truefalse` (пусто — «Верно.»/«Неверно.») |
+
+**`QuizAnswerSpec`** (`multichoice`): `text` (≥ 1), `correct` (`bool`, default `false`), `feedback` (`str`, default `""`).
+**`ShortAnswerSpec`** (`shortanswer`): `text` (≥ 1), `fraction` (`int|float`, default `100`), `feedback` (`str`, default `""`).
+
+Санитайзер (`sanitize_html()`): экранирует «голый» `&` (валидные сущности сохраняются), теги вне `ALLOWED_HTML_TAGS` (`b`, `strong`, `i`, `em`, `u`, `code`, `pre`, `br`, `p`, `ul`, `ol`, `li`, `sub`, `sup`) и любые теги с атрибутами; поля `<name>` не трогаются.
+
+**Ответ:** `{"success": true, "xmlcontent": str, "question_count": int, "types": {type: count}, "warnings"?: [str]}` либо `ToolFailure`.
+
+### 1.2. `validate_quiz_xml(xmlcontent)`
+
+Локальная проверка Moodle XML: синтаксис (`xml.etree.ElementTree`), корень `<quiz>`, наличие `<question type="...">`; семантика `truefalse` (пара `fraction=100/0`, отсутствие инверсии feedback, тексты ответов строго `true`/`false` — иначе warning), `shortanswer` (`<usecase>` 0|1, ответ с `fraction="100"`), CJK рядом с кириллицей/латиницей; warnings: пустой feedback, смешение алфавитов в слове, неэкранированные `<...>` вне whitelist.
+
+**Ответ:** `{"valid": true, "question_count": int, "types": {...}, "warnings"?: [str]}` либо `{"valid": false, "error": str}`.
+
+### 1.3. `import_quiz_xml(courseid, xmlcontent, categoryname="")`
+
+Импорт вопросов в банк вопросов курса через WS `local_mcp_import_xml`. `courseid` — только числовой id. Перед отправкой XML валидируется локально (`errorcode='quizvalidationfailed'`).
+
+**Ответ:** `{"success": true, "imported"?: int, "skipped"?: int, "categoryid"?: int, "questionids"?: [int], "warnings"?: [...]}` либо `ToolFailure`.
+
+### 1.4. `create_quiz(courseid, name, intro="", section=1, questionids=None, maxgrade=10.0)`
+
+Создание `mod_quiz` и привязка вопросов банка. `intro` санитизируется `sanitize_html_fragment()` (`nh3.clean()` по whitelist) до отправки. `section` — номер секции курса.
+
+**Ответ:** `{"success": true, "quizid": int, "cmid": int, "url": str, "addedcount": int, "warnings"?: [...]}` либо `ToolFailure`.
+
+### 1.5. `list_course_materials(courseid, include_system=false)`
+
+Структура курса без контента (WS `local_mcp_get_course_structure`). `include_system=true` возвращает системные модули (`qbank`), по умолчанию они скрыты.
+
+**Ответ:** `{"success": true, "courseid": int, "fullname": str, "shortname": str, "idnumber": str, "sections": [{sectionid, section, name, summary, visible (int 0|1), available, modules: [{cmid, modname, name, visible, url, uservisible, supported, char_count_estimate, idnumber, is_system}]}], "warnings"?: [...]}` либо `ToolFailure`.
+
+### 1.6. `get_course_materials(courseid, cmids, max_chars=60000)`
+
+Пакетное чтение очищенного текста/Markdown модулей (WS `local_mcp_get_module_content`). Поддерживаются `page`, `book`, `label`, `resource`, `quiz`, `assign`, `url`. При превышении `max_chars` текст обрезается маркером `[TRUNCATED: ...]`, пропущенные `cmid` — в `omitted_cmids`.
+
+**Ответ:** `{"success": true, "courseid": int, "materials": str, "total_chars": int, "returned_chars": int, "truncated": bool, "omitted_cmids": [int], "modules": [{cmid, modname, name, content, format, truncated, warnings?}], "warnings"?: [...]}` либо `ToolFailure`.
+
+### 1.7. `find_courses(query="", category_id=0, offset=0, limit=50)`
+
+Поиск курсов по подстроке `shortname`/`fullname` (без учёта регистра) на стороне БД; `category_id=0` — все категории; `limit` 1..200; `SITEID` исключён; скрытые курсы — только при `moodle/course:viewhiddencourses`.
+
+**Ответ:** `{"success": true, "courses": [{id, shortname, fullname, categoryid, categoryname, visible}], "total": int, "has_more": bool, "warnings"?: [...]}` либо `ToolFailure`.
+
+### 1.8. `cleanup_empty_sections(course_id, dry_run=false)`
+
+Удаляет видимые пустые секции (без модулей и без текстового summary), кроме секции 0 (`local_mcp_delete_empty_sections`). `dry_run=true` — только отчёт.
+
+**Ответ:** `{"success": true, "courseid": int, "deletedcount": int, "sections": [{section, name}], "warnings"?: [...]}` либо `ToolFailure`.
+
+### 1.9. `upload_course_resource(course_id, section, name, file_path="", intro="", display=0, filename="", file_content_base64="")`
+
+Два WS: `local_mcp_upload_draft_file` (файл → draft-зона) и `local_mcp_populate_course(mode=append)` (`resource`). Источник — строго один: `file_path` **или** `filename` + `file_content_base64` (≤ 15 МБ, base64 декодируется в память). `section=-1` — новая секция в конце. `display`: 0=auto, 1=embed, 2=frame, 3=new, 4=download, 5=open, 6=popup. `intro` — Markdown → HTML.
+
+**Ответ:** `PopulateCourseResult` (поля — ответ WS `local_mcp_populate_course`, §2.1) либо `ToolFailure`.
+
+
+### 1.10. `update_module(schema: UpdateModuleSchema)`
+
+Точечное обновление **одного** существующего модуля по `cmid` (`page`/`book`/`url`/`resource`/`label`) через WS `local_mcp_update_module`; тип определяется на стороне Moodle, не относящиеся к типу поля игнорируются. Для одного модуля предпочтительнее `build_or_update_course`.
+
+**`UpdateModuleSchema`:**
+| Поле | Тип / дефолт | Назначение |
+|---|---|---|
+| `cmid` | `int` (обязателен) | ID модуля курса |
+| `name`, `intro`, `content` | `str`, default `""` | Название/описание/контент (Markdown → HTML) |
+| `chapters` | `list[{title, content="", subchapter=0}]` | Главы книги |
+| `externalurl` | `str`, default `""` | URL для `mod_url` |
+| `file_path` / `filename` + `file_content_base64` | `str` | Источник файла `resource` (XOR; `file_path` резолвится от `RESOURCE_ROOT`) |
+| `display` | `int` 0..6, default `0` | Режим отображения `resource`/`url` |
+| `idnumber` | `str \| None` (≤ 100) | Идентификатор модуля (пустое значение не затирает) |
+| `visible` | `int` 0\|1, default `1` | Видимость модуля |
+
+**Ответ:** `{"success": bool, "cmid": int, "action": "updated", "warnings"?: [...]}` либо `ToolFailure`. Коды ошибок/предупреждений: `updatemodnotfound`, `updatemodunsupported`, `updatemodidnumbertoolong`, `resourcerootdenied`.
+
+### 1.11. `build_or_update_course(shortname, fullname, category_name, schema, mode="replace", allow_shrink=False, visible_on_create=0)`
+
+Идемпотентный цикл: `find_or_create_category` → `ensure_course` → импорт inline-XML quiz → `populate_course` (+ `delete_empty_sections` при `remove_empty_sections=true`). Детали схемы — §1.11.1.
+
+- `mode="replace"` — обновляет модули целевых секций на месте (сохранение `cmid`/`instance`), удаляет отсутствующие в схеме модули (включая непереданные секции с `section > 0`); `mode="append"` — только добавляет.
+- `allow_shrink=true` — разрешить `replace` quiz меньшим числом вопросов (иначе `quizshrinkblocked`).
+- `visible_on_create` — видимость курса только при создании (0 скрыт / 1 виден).
+
+**Ответ:** `{"courseid", "categoryid", "created", "sectionsprocessed", "modulescreated", "modulesupdated", "modulesdeleted", "modules": [{modname, name, action ("created"|"updated"), cmid}], "warnings"?: [...]}` либо `ToolFailure`.
+
+#### 1.11.1. Модели `CourseSchema` (`course_schema.py`)
+
+| Модель | Поля |
+|---|---|
+| `CourseSchema` | `shortname` (≥1), `fullname` (≥1), `summary`, `sections[]`, `remove_empty_sections=false` |
+| `CourseSectionSchema` | `sectionnum` (`-1`..`200`, default `-1`), `name`, `summary`, `visible` 0\|1, `modules[]` |
+| `LabelModule` | `type="label"`, `content`, `visible`, `idnumber` |
+| `PageModule` | `type="page"`, `name`, `intro`, `content`, `visible`, `idnumber` |
+| `BookModule` | `type="book"`, `name`, `intro`, `chapters[]` (`title`, `content`, `subchapter` 0\|1), `visible`, `idnumber` |
+| `ResourceModule` | `type="resource"`, `name`, `intro`, `file_path`, `display` 0..6, `visible`, `idnumber` |
+| `UrlModule` | `type="url"`, `name`, `intro`, `externalurl` (http/https, валидируется), `display` 0..6, `visible`, `idnumber` |
+| `QuizModule` | `type="quiz"`, `name`, `intro`, `question_ids[]` **XOR** `xmlcontent`, `maxgrade` (> 0, default 10.0), `visible`, `idnumber` |
+| `AssignModule` | `type="assign"`, `name`, `intro`, `duedate` (≥ 0), `allowsubmissionsfromdate` (≥ 0), `grade` (> 0, default 100.0, округляется до int), `submissiontypes` (`onlinetext`/`file`/`onlinetext,file`), `visible`, `idnumber` |
+
+- `idnumber` во всех 7 моделях модулей — `str | None`, ≤ 100 символов.
+- Тексты (`summary`, `intro`, `content`, главы) — Markdown → HTML (`markdown` + `nh3.clean()` по whitelist).
+- `visible` — у каждой секции и каждого модуля независимо (0/1, дефолт 1).
+- `sectionnum=-1` — секция ищется по точному имени `name` и создаётся в конце курса.
+
+
+## 2. Веб-сервисы Moodle (`local_mcp_*`, сервис `mcp`)
+
+### 2.1. Запись
+
+| Сервис | Capabilities (`db/services.php`) | Запрос | Ответ |
+|---|---|---|---|
+| `local_mcp_import_xml` | `moodle/question:add` | `courseid`, `xmlcontent`, `categoryname` (опц.) | `success`, `imported`, `skipped`, `categoryid`, `questionids[]`, `warnings[]` |
+| `local_mcp_create_quiz` | пусто (`''`); права в `execute()`/`create_module()` | `courseid`, `name`, `intro`, `section`, `questionids[]`, `maxgrade` | `quizid`, `cmid`, `addedcount`, `url` (`/mod/quiz/view.php?id=<cmid>`) |
+| `local_mcp_find_or_create_category` | `moodle/category:manage` | `name`, `parentname` (опц.; родитель ищется сравнением имён в PHP — кросс-БД) | `success`, `categoryid`, `created`, `warnings[]` |
+| `local_mcp_ensure_course` | пусто (`''`); `moodle/course:create`/`:update`/`:changecategory` в `execute()` | `shortname`, `fullname`, `categoryid`, `summary` (HTML), `visible` (только при создании) | `success`, `courseid`, `created`, `visible`, `warnings[]` |
+| `local_mcp_populate_course` | пусто (`''`); `moodle/course:manageactivities`, `mod/<modtype>:addinstance`, `moodle/question:useall` | `courseid`, `mode` (`replace`/`append`), `sections[]` -> `modules[]`: `modname` (`label`/`page`/`book`/`resource`/`url`/`quiz`/`assign`), `name`, `intro`, `content`, `visible`, `idnumber`, `chapters[]` (book), `draftitemid`+`display` (resource), `externalurl`+`display` (url), `questionids[]`+`maxgrade` (quiz), `duedate`+`allowsubmissionsfromdate`+`grade`+`submissiontypes` (assign); верхний уровень `allow_shrink` (bool, default `false`) | `success`, `courseid`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]`, `warnings[]` |
+| `local_mcp_delete_empty_sections` | пусто (`''`); `moodle/course:update` в `execute()` | `courseid`, `dryrun` | `success`, `courseid`, `deletedcount`, `sections[]` (`{section, name}`), `warnings[]` |
+| `local_mcp_upload_draft_file` | пусто (`''`); `moodle/user:manageownfiles` в `context_user` | `filename`, `contentbase64` (≤ 15 МБ), `draftitemid` (0 — новая зона) | `success`, `draftitemid`, `filename`, `filesize`, `warnings[]` |
+| `local_mcp_update_module` | пусто (`''`); `moodle/course:manageactivities` в `module_updater` | `cmid`, `name`, `intro`, `content`, `chapters[]`, `externalurl`, `draftitemid`, `display`, `idnumber`, `visible` | `success`, `cmid`, `action` (`updated`), `warnings[]`; ошибки: `updatemodnotfound`, `updatemodunsupported`, `updatemodidnumbertoolong` |
+
+### 2.2. Чтение
+
+Capability на уровне функции не декларируется: `execute()` допускает `moodle/course:view` либо активную запись (`is_enrolled()`); `find_courses` валидирует системный контекст и скрывает курсы без `moodle/course:viewhiddencourses`. Ответы — JSON-структуры (`TypedDict` на стороне Python: `FindCoursesResult`, `CourseStructureResult`, `ModuleContentResult`).
+
+| Сервис | Запрос | Ответ (ключевые поля) |
+|---|---|---|
+| `local_mcp_find_courses` | `query: string`, `categoryid: int` (0 = все), `offset: int` (>= 0), `limit: int` (1..200, по умолчанию 50) | `success`, `courses[]`: `{id, shortname (raw), fullname (formatted), categoryid, categoryname, visible}`, `total`, `has_more`, `warnings[]`; `SITEID` исключён |
+| `local_mcp_get_course_structure` | `courseid: int`, `include_system: bool` (default `false`) | `fullname/shortname/idnumber`, `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, idnumber, visible, uservisible, is_system, url, supported, char_count_estimate}` + `warnings[]` |
+| `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content, format, truncated, warnings[]}` + `warnings[]`; PHP отдаёт полный текст (`truncated=false`), обрезка батча по `max_chars` — на MCP-сервере |
+
+Особенности `find_courses`: SQL-фильтрация через DML API (`sql_like` + `sql_compare_text`, `count_records_sql`), `ORDER BY c.fullname ASC, c.id ASC`, без `moodle/course:viewhiddencourses` — `c.visible = 1`. `total`/`has_more` считаются до помодульной фильтрации course-level overrides, поэтому при них могут переоценивать фактический список.
+
+### 2.3. Ошибки `moodle_exception` в ответе WS
+
+Ответ содержит `exception` (имя PHP-класса, напр. `core\exception\moodle_exception`), `errorcode` и `message` (человекочитаемый текст lang-строки). Клиент предпочитает `message`; `exception` — только fallback при его отсутствии.
+
