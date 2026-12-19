@@ -466,7 +466,7 @@ requires-dist = [
     { name = "anyio", specifier = ">=4" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "markdown", specifier = ">=3.7" },
-    { name = "mcp", extras = ["cli"], specifier = ">=2.3" },
+    { name = "mcp", extras = ["cli"], specifier = ">=2.3,<2.5" },
     { name = "nh3", specifier = ">=0.2.18" },
     { name = "pydantic-settings", specifier = ">=2.4" },
     { name = "uvicorn", specifier = ">=0.30" },
