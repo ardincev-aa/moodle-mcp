@@ -287,8 +287,9 @@ class role_manager {
             $token = $DB->get_record('external_tokens', $conditions);
             if ($token) {
                 // Audit token creation/rotation without logging the secret token value.
+                // The event class sets its own context (context_system) in init(),
+                // so passing 'context' here would trigger a debugging notice.
                 \core\event\webservice_token_created::create([
-                    'context' => context_system::instance(),
                     'objectid' => (int) $token->id,
                     'relateduserid' => $userid,
                     'other' => ['auto' => false],

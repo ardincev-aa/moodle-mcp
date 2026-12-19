@@ -52,7 +52,7 @@
 
 ## Этап 3 — Тесты, Python/Docker-верификация, документация
 
-- [ ] **Шаг 4:** #6a — PHPUnit-тесты для находок #1–#3
+- [x] **Шаг 4:** #6a — PHPUnit-тесты для находок #1–#3
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/setup_test.php` (append), `moodle-code/public/local/mcp/tests/content_test.php` (append)
   - **Точка правки:** `setup_test` — новые методы после строки 166; `content_test` — новые методы (по якорю класса)

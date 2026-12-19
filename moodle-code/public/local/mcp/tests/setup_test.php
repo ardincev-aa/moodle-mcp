@@ -222,4 +222,36 @@ final class setup_test extends \advanced_testcase {
             $DB->record_exists('user', ['username' => 'mcp_service_badip'])
         );
     }
+
+    /**
+     * validate_iprestriction() rejects an XSS payload (audit finding #1).
+     */
+    public function test_validate_iprestriction_rejects_xss_payloads(): void {
+        $this->expectException(\invalid_parameter_exception::class);
+        role_manager::validate_iprestriction('<script>alert(1)</script>');
+    }
+
+    /**
+     * ensure_service_user() triggers webservice_token_created on creation and rotation.
+     */
+    public function test_ensure_service_user_triggers_token_created_event(): void {
+        role_manager::enable_webservices_and_rest();
+
+        $sink = $this->redirectEvents();
+        $first = role_manager::ensure_service_user('mcp_service_evt', 'mcp');
+        $second = role_manager::ensure_service_user('mcp_service_evt', 'mcp', true);
+        $events = $sink->get_events();
+        $sink->close();
+
+        $tokenevents = array_values(array_filter($events, static function ($event): bool {
+            return $event instanceof \core\event\webservice_token_created;
+        }));
+
+        $this->assertCount(2, $tokenevents);
+        $this->assertSame((int) $first['tokenid'], (int) $tokenevents[0]->objectid);
+        $this->assertSame((int) $first['userid'], (int) $tokenevents[0]->relateduserid);
+        $this->assertFalse($tokenevents[0]->other['auto']);
+        $this->assertSame((int) $second['tokenid'], (int) $tokenevents[1]->objectid);
+        $this->assertSame((int) $second['userid'], (int) $tokenevents[1]->relateduserid);
+    }
 }

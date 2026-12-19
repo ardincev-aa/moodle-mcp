@@ -1054,4 +1054,22 @@ Body text", (string) $mdmod['content']);
         $this->assertTrue(property_exists($data, 'grademax'));
         $this->assertTrue(property_exists($data, 'name'));
     }
+
+    /**
+     * extract_pdf_text() writes its output into the request directory and removes it (audit finding #2).
+     */
+    public function test_extract_pdf_text_uses_request_directory_and_cleans_up(): void {
+        $dir = make_request_directory();
+        $stub = $dir . '/stub-not-a-real.pdf';
+        file_put_contents($stub, 'this is not a pdf');
+
+        try {
+            $result = content_helper::extract_pdf_text($stub);
+        } finally {
+            @unlink($stub);
+        }
+
+        $this->assertSame('pdftotextfailed', $result['warning']);
+        $this->assertSame([], glob($dir . '/pdftotext-*.txt'));
+    }
 }
