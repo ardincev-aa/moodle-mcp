@@ -214,6 +214,7 @@ echo html_writer::start_div('form-check mb-0');
 echo html_writer::checkbox('rotatetoken', 1, false, get_string('setuprotatetoken', 'local_mcp'), [
     'class' => 'form-check-input',
     'id' => 'mcpRotateToken',
+    'data-confirm' => get_string('setupconfirmrotate', 'local_mcp'),
 ]);
 echo html_writer::end_div();
 echo html_writer::empty_tag('input', [

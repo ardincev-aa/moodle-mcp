@@ -229,40 +229,44 @@ class content_helper {
      * Extract plain text from a PDF file using poppler's pdftotext.
      *
      * Both paths are quoted with escapeshellarg() so user-controlled filenames can never
-     * inject shell commands. The generated .txt is read back and deleted immediately, so
-     * no stray files remain on disk; the caller still removes its own temp source copy.
+     * inject shell commands. The generated .txt is written into the per-request directory
+     * under an unpredictable name and removed in a finally block, so no stray files remain
+     * on disk; the caller still removes its own temp source copy.
      *
      * @param string $filepath Path to a readable PDF file on disk.
      * @return array {text: string, warning: ?string} Alphanumeric warning code or null
      *               when extraction succeeded; 'pdftotextfailed' otherwise.
      */
     public static function extract_pdf_text(string $filepath): array {
-        // Pdftotext needs an explicit output path; keep the suffix out of the way of tempnames.
-        $outputpath = $filepath . '.txt';
+        // Pdftotext needs an explicit output path; write it into the per-request directory
+        // under an unpredictable name so a predictable sibling of the source file is never used.
+        $outputpath = make_request_directory() . '/pdftotext-' . uniqid('', true) . '.txt';
 
-        $cmd = 'pdftotext -enc UTF-8 ' . escapeshellarg($filepath) . ' '
-            . escapeshellarg($outputpath) . ' 2>&1';
+        try {
+            $cmd = 'pdftotext -enc UTF-8 ' . escapeshellarg($filepath) . ' '
+                . escapeshellarg($outputpath) . ' 2>&1';
 
-        $stdout = [];
-        $exitcode = 0;
-        exec($cmd, $stdout, $exitcode);
+            $stdout = [];
+            $exitcode = 0;
+            exec($cmd, $stdout, $exitcode);
 
-        // Pdftotext always writes the extracted text into $outputpath; $stdout only ever
-        // carries diagnostics (stderr is redirected into it), so an empty $stdout is NOT a
-        // failure signal. The exit code and the existence of the output file are.
-        if ($exitcode !== 0 || !is_file($outputpath)) {
+            // Pdftotext always writes the extracted text into $outputpath; $stdout only ever
+            // carries diagnostics (stderr is redirected into it), so an empty $stdout is NOT a
+            // failure signal. The exit code and the existence of the output file are.
+            if ($exitcode !== 0 || !is_file($outputpath)) {
+                return ['text' => '', 'warning' => 'pdftotextfailed'];
+            }
+
+            // Read the generated text; the finally block below removes it in every case.
+            $text = @file_get_contents($outputpath);
+            if ($text === false) {
+                return ['text' => '', 'warning' => 'pdftotextfailed'];
+            }
+
+            return ['text' => (string) $text, 'warning' => null];
+        } finally {
             @unlink($outputpath);
-            return ['text' => '', 'warning' => 'pdftotextfailed'];
         }
-
-        // Read the generated text and drop it; never leave stray files on disk.
-        $text = @file_get_contents($outputpath);
-        @unlink($outputpath);
-        if ($text === false) {
-            return ['text' => '', 'warning' => 'pdftotextfailed'];
-        }
-
-        return ['text' => (string) $text, 'warning' => null];
     }
 
     /**

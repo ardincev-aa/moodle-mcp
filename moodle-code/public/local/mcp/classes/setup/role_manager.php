@@ -285,6 +285,15 @@ class role_manager {
                 $iprestriction
             );
             $token = $DB->get_record('external_tokens', $conditions);
+            if ($token) {
+                // Audit token creation/rotation without logging the secret token value.
+                \core\event\webservice_token_created::create([
+                    'context' => context_system::instance(),
+                    'objectid' => (int) $token->id,
+                    'relateduserid' => $userid,
+                    'other' => ['auto' => false],
+                ])->trigger();
+            }
         } else {
             $tokenstr = $token->token;
         }

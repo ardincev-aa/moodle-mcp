@@ -1,154 +1,90 @@
-# Текущий план: Патч-релиз — исправление issues #56–#63
+# Текущий план: Security-патч v0.10.3 — устранение 6 находок внешнего аудита
 
-> Один патч-релиз закрывает 8 багов/UX-дефектов. Целевые issues: #56, #57, #58, #59, #60, #61, #62, #63.
+> Находки #4 (CLI-маскировка токена) и #5 (MCP_AUTH_TOKEN) уже реализованы в коде
+> v0.10.2 и только верифицируются регрессией (шаг 6) и фиксируются в документации (шаг 5).
 
-## Этап 0 — Общий рефакторинг (точки-хабы, каждая закрывает свою группу)
+## Этап 1 — Критические исправления PHP-плагина
 
-- [x] **Шаг 0:** Compatibility pin `mcp[cli]` + версионно-независимый тест схемы тула
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/pyproject.toml` (42 строки), `mcp-server/tests/test_moodle_mcp.py` (4821)
-  - **Точка правки:** `pyproject.toml` — строка 7 (`"mcp[cli]>=2.3"`); `test_generate_tool_schema_uses_structured_questions()` — строки 491–502
-  - **Строк изменяется:** ~10
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:** зафиксировать `mcp[cli]>=2.3,<2.5` (убрать открытую верхнюю границу — на `mcp 2.4.0` падает `test_generate_tool_schema_uses_structured_questions` из-за `"title": "Questions"`). Тест сделать версионно-независимым: вместо точного `properties["questions"] == {...}` проверять `properties["questions"]["type"] == "array"` и `properties["questions"]["items"]["$ref"] == "#/$defs/QuizQuestionSpec"` (убрать жёсткую проверку `"title": "Questions"`).
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** нет
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (базовый прогон 100% зелёный до старта правок #56–#63)
-
-- [x] **Шаг 1:** #59 — единый helper извлечения `message`/`warningcode` из `warnings` в клиенте WS
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (935 строк), `mcp-server/tests/test_update_module.py` (313)
-  - **Точка правки:** `MoodleClient._post_ws()` — якорь; строки 930–933 — подсказка
-  - **Строк изменяется:** ~20
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:** helper `_failure_from_warnings(warnings, failure_detail) -> MoodleApiError`: при `warnings[0]`-словаре `error = f"{failure_detail}: {warnings[0]['message']}"`, `errorcode = warnings[0]['warningcode']`; иначе fallback `str(w)`. Ветка `if not data.get("success")` (930) вызывает helper вместо `"; ".join(str(w) for w in warnings[:5])`.
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** нет
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest tests/test_update_module.py tests/test_moodle_mcp.py`
-
-- [x] **Шаг 2:** #60 — warning о пустом `feedback` у `shortanswer`
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/quiz_xml.py` (351), `mcp-server/tests/test_moodle_mcp.py` (4821)
-  - **Точка правки:** `quiz_xml._check_shortanswer()` — якорь; строки 241–269 — подсказка
-  - **Строк изменяется:** ~15
-  - **Модель:** local
-  - **Риск:** low
-  - **Контракт:** после проверки `usecase`/fraction пройти по `question.findall("answer")`: если `_plain_text(answer.find("feedback")).strip()==""` → `warnings.append(f"вопрос shortanswer '{label}': у варианта ответа '...' пустой feedback")`. `generate_quiz_xml` уже вызывает `validate_quiz_xml` → правило едино для обоих инструментов.
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** нет
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest tests/test_moodle_mcp.py`
-
-- [x] **Шаг 3:** #57/#61/#62 (Python) — `UpdateModuleSchema` optional + отправка только явно заданных полей
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/course_tools.py` (645), `mcp-server/tests/test_update_module.py` (313)
-  - **Точка правки:** `UpdateModuleSchema` — строки 336–355; `_update_module_impl()` — строки 400–410
-  - **Строк изменяется:** ~45
+- [x] **Шаг 1:** #1 — валидация `iprestriction` + экранирование в `setup.php`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/setup.php` (212 строк), `moodle-code/public/local/mcp/classes/setup/role_manager.php` (471)
+  - **Точка правки:** `role_manager::validate_iprestriction()` — якорь; строки 404–420 — подсказка; `role_manager::is_valid_subnet_spec()` — строки 432–458; `setup.php` ветка `provision` — строки 50–59; поле формы — строки 183–189
+  - **Строк изменяется:** ~55 (≤150)
   - **Модель:** local
   - **Риск:** medium
-  - **Контракт:** `name: str | None = Field(default=None, min_length=1)` (пустая `name=""` отклоняется Pydantic-валидатором → `ToolFailure`, а не уходит в PHP no-op); `intro/content/externalurl: str | None = None`; `display: int | None = Field(default=None, ge=0, le=6)`; `visible: int | None = Field(default=None, ge=0, le=1)`. `_update_module_impl()` добавляет ключ в `payload` только если `field in schema.model_fields_set and getattr(schema, field) is not None` — явная пустая строка `""` ОТПРАВЛЯЕТСЯ (это «очистить» для `intro`/`content`); `cmid` и `draftitemid=0` — всегда; главы `chapters[k][*]` — только при `"chapters" in model_fields_set`.
-  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Контракт:**
+    - `validate_iprestriction()` сделать `public static`; разбор входа заменить на `preg_split('/[\s,;]+/', $iprestriction)` (запятая / перенос строки / пробел / `;`); каждый entry через `is_valid_subnet_spec()` (остаётся `private`); результат `implode(',', $clean)`, пустой вход → `''`; некорректный entry → `throw new \invalid_parameter_exception('Invalid IP restriction entry: ...')`.
+    - `is_valid_subnet_spec()`: оставить проверки через `cleanremoteaddr()` (single/prefix/оба конца range; для CIDR — маска в 0..32 / 0..128). `address_in_subnet()` применяется ядром при проверке токена, для валидации spec не требуется.
+    - `setup.php`: `optional_param('iprestriction', '', PARAM_RAW)` вместо `PARAM_RAW_TRIMMED`; обернуть вызов `role_manager::validate_iprestriction()` в `try/catch (\invalid_parameter_exception)` — при ошибке вывести error-notice и **не** вызывать `ensure_service_user()`; в поле формы (стр. 187) выводить отправленное значение через `s($iprestriction)`. `confirm_sesskey()` (стр. 42) уже покрывает все write-действия — проверить, что `syncrole`/`enablews`/`provision` идут после него.
+  - **Ядро к проверке (`search_moodle_core`):** `cleanremoteaddr($addr,$compress=false): ?string` (lib/moodlelib.php:8789); `address_in_subnet($addr,$subnetstr,$checkallzeros=false): bool` (lib/moodlelib.php:8412); `confirm_sesskey()`/`require_sesskey()` (lib/sessionlib.php:65/83)
   - **Зависимости:** нет
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest tests/test_update_module.py`
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/setup.php`; `php -l public/local/mcp/classes/setup/role_manager.php`; `phpcbf`/`phpcs --standard=moodle` (точечно); `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-## Этап 1 — Python MCP-сервер (server.py + course_schema.py)
-
-- [x] **Шаг 4:** #56 — обрезка первого/единственного модуля по остатку `max_chars`
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1041), `mcp-server/tests/test_moodle_mcp.py` (4821)
-  - **Точка правки:** `_build_materials_text()` — строки 247–285; `_get_course_materials_impl()` — строки 438–457
-  - **Строк изменяется:** ~55
-  - **Модель:** local
-  - **Риск:** medium
-  - **Контракт:** `_build_materials_text` дополнительно возвращает мап «частично обрезанных» модулей (cmid → скорректированный `content` + `truncated=True`); первый блок обрезается по остатку `max(0, max_chars - included_len)` с маркером `[TRUNCATED: ...]`; `omitted_cmids` — только полностью пропущенные. `_get_course_materials_impl()` после сборки обновляет `modules[i].content`/`modules[i].truncated` и корневой `truncated`; `returned_chars == len(materials)`, `total_chars` — полный объём.
-  - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** нет
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest tests/test_moodle_mcp.py`
-
-- [x] **Шаг 5:** #58 (путь A) — валидатор дублей непустых `idnumber` в `CourseSchema` → `ToolFailure`
-  - **Слой:** Python
-  - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (373), `mcp-server/tests/test_moodle_mcp.py` (4821)
-  - **Точка правки:** `CourseSchema` — строки 227–234 (+ `@model_validator`)
-  - **Строк изменяется:** ~30
+- [x] **Шаг 2:** #2 — извлечение PDF через `make_request_directory()`
+  - **Слой:** PHP
+  - **Файлы:** `moodle-code/public/local/mcp/classes/content_helper.php` (362 строки)
+  - **Точка правки:** `content_helper::extract_pdf_text()` — якорь; строки 239–266 — подсказка
+  - **Строк изменяется:** ~25 (≤150)
   - **Модель:** local
   - **Риск:** low
-  - **Контракт:** `@model_validator(mode="after")` на `CourseSchema`: собрать все непустые (после `strip`) `idnumber` из `modules` всех `sections`; дубль → `ValueError("duplicate idnumber '...'")`. В `_build_or_update_course_impl()` это уже ловится как `ValidationError` → `ToolFailure` (до сетевых вызовов). `None`/`""` дублями не считаются. Это **единственная** защита для MCP `build_or_update_course`; PHP-предпроверка (шаг 9) покрывает только прямой REST `local_mcp_populate_course`.
-  - **Ядро к проверке (`search_moodle_core`):** нет
+  - **Контракт:** заменить `$outputpath = $filepath . '.txt'` (стр. 241) на `$outputpath = make_request_directory() . '/pdftotext-' . uniqid('', true) . '.txt'`; тело метода обернуть в `try { ... } finally { @unlink($outputpath); }` (гарантированная очистка `.txt` при любом исходе). Источник `$filepath` уже приходит из `stored_file::copy_content_to_temp()` — не трогать.
+  - **Ядро к проверке (`search_moodle_core`):** `make_request_directory(bool $exceptiononerror=true, bool $forcecreate=false): string` (lib/setuplib.php:1470)
   - **Зависимости:** нет
-  - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest tests/test_moodle_mcp.py`
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/content_helper.php`; `phpcs --standard=moodle`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-## Этап 2 — PHP-плагин local_mcp
+## Этап 2 — Hardening токенов и аудит
 
-- [x] **Шаг 6:** #57/#61/#62 (транспорт) — `null`-дефолты в WS и проброс `null` без кастов
+- [x] **Шаг 3:** #3 — событие аудита выпуска/ротации токена + подтверждение ротации в UI
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/update_module.php` (211), `moodle-code/public/local/mcp/classes/local/module_updater.php` (126)
-  - **Точка правки:** `update_module::execute_parameters()` — строки 56–88; `update_module::execute()` — строки 121–144; `module_updater::update()` — строки 81–92
-  - **Строк изменяется:** ~40
+  - **Файлы:** `moodle-code/public/local/mcp/classes/setup/role_manager.php` (471), `moodle-code/public/local/mcp/setup.php` (212)
+  - **Точка правки:** `role_manager::ensure_service_user()` — якорь; строки 272–290 — подсказка; `setup.php` чекбокс `rotatetoken` — строка 196
+  - **Строк изменяется:** ~45 (≤150)
   - **Модель:** local
   - **Риск:** medium
-  - **Контракт:** `name/intro/content/externalurl/visible/display` → `new external_value(..., VALUE_DEFAULT, null)`; `chapters` остаётся `VALUE_DEFAULT, []`; `idnumber` остаётся `VALUE_DEFAULT, ''` (пустое уже игнорируется). `execute(..., ?string $name = null, ?string $intro = null, ?string $content = null, ?string $externalurl = null, ?int $display = null, ?int $visible = null)`. `module_updater::update()` пробрасывает `null` **без** кастов: `'name' => $params['name']`, `'intro' => $params['intro']`, `'visible' => $params['visible']` (убрать `(string)`/`(int)`).
-  - **Ядро к проверке (`search_moodle_core`):** паттерн опционального параметра `external_value(PARAM_*, ..., VALUE_DEFAULT, null)`; **round-trip `""` vs `null`** через `external_api::validate_parameters()` для `PARAM_TEXT`/`PARAM_RAW` — гарантировать, что явно переданный `intro=""` (очистка поля по #61) **не схлопывается в `null`**, а отсутствующий ключ даёт именно `null`; `get_coursemodule_from_id()` (уже используется)
-  - **Зависимости:** шаг 3
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/update_module.php && php -l public/local/mcp/classes/local/module_updater.php`; затем `phpcbf`/`phpcs --standard=moodle` (точечно); `vendor/bin/phpunit --testsuite local_mcp_testsuite`
+  - **Контракт:**
+    - В ветке `if (!$token)` (новый токен: первичное создание и ротация после удаления старого), сразу после `$token = $DB->get_record('external_tokens', $conditions);` (стр. 287) вызвать:
+      `\core\event\webservice_token_created::create(['context' => \context_system::instance(), 'objectid' => (int) $token->id, 'relateduserid' => $userid, 'other' => ['auto' => false]])->trigger();`
+      **Без** `add_record_snapshot('external_tokens', ...)` (секрет токена не должен попадать в лог). При необходимости задать `userid` = инициатор (в UI — `$USER->id`; в CLI — fallback на `get_admin()->id`, т.к. `$USER` может быть guest).
+    - `setup.php`: на чекбоксе `rotatetoken` добавить подтверждение через атрибут `'data-confirm' => get_string('setupconfirmrotate', 'local_mcp')`; добавить lang-строку `setupconfirmrotate` в `lang/en/local_mcp.php`.
+  - **Ядро к проверке (`search_moodle_core`):** `\core\event\webservice_token_created` (lib/classes/event/webservice_token_created.php): `objecttable=external_tokens`, `crud='c'`, `edulevel=LEVEL_OTHER`, `context=context_system`; `validate_data()` требует `relateduserid` и `other['auto']`
+  - **Зависимости:** шаг 1 (общий файл `role_manager.php` — сериализация правок)
+  - **Проверка:** `php -l public/local/mcp/classes/setup/role_manager.php`; `php -l public/local/mcp/setup.php`; `phpcs --standard=moodle`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [x] **Шаг 7:** #57/#61/#62 (ядро) — merge «null → БД, "" → очистить» + `set_coursemodule_visible()`
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate/module_processor.php` (432)
-  - **Точка правки:** `module_processor::update_module()` — якорь; строки 288–400 — подсказка
-  - **Строк изменяется:** ~65
-  - **Модель:** local
-  - **Риск:** high
-  - **Контракт:** чтение текущих `$data->name`, `$data->intro`, `$data->page`, `$data->externalurl` выполняется **строго сразу после `get_moduleinfo_data()` (строка 334), до любых перезаписей полей `$data` входящими параметрами**. Семантика: `name` — `null`/`''` → текущее из `$data->name` (имя не бывает пустым); `intro` — `null` → текущее, `''` → очистить; `content` — `null` → текущее из `$data->page`, `''` → очистить (НЕ подставлять `$name`); `externalurl` — `null`/`''` → текущее из `$data->externalurl`; `chapters=[]` → не синкать; `display` — `null` → текущий, `0..6` → задать. `populatenamerequired`/`populateurlrequired` — только если и входящее, и текущее значения пусты. После `update_moduleinfo()` (386): при `$visible !== null && (int)$visible !== (int)$cm->visible` → `set_coursemodule_visible((int)$cm->id, (int)$visible, 1, false)`.
-  - **Ядро к проверке (`search_moodle_core`):** `set_coursemodule_visible($cmid,$visible,$visibleoncoursepage=1,bool $rebuildcache=true): bool` (course/lib.php:697, `rebuildcache=false` — кэш чистит вызывающий); `get_moduleinfo_data($cm,$course)` → `[$cm,$context,$module,$data,$cw]`; `update_moduleinfo($cm,$data,$course)` → `[$cm,$moduleinfo]`
-  - **Зависимости:** шаг 6
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate/module_processor.php`; `phpcbf`/`phpcs --standard=moodle`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
-  - **⚠️ Порядок кэша:** `rebuild_course_cache()` вызывается ПОСЛЕ `module_processor::update_module()` на обоих call-сайтах — `module_updater.php:102` и `populate_course.php:401` (сверить номера строк при правке; `set_coursemodule_visible` с `rebuildcache=false` оставляет кэш «грязным» до этого внешнего сброса).
+## Этап 3 — Тесты, Python/Docker-верификация, документация
 
-- [x] **Шаг 8:** #63 — учитывать изменение `summary` секции
+- [ ] **Шаг 4:** #6a — PHPUnit-тесты для находок #1–#3
   - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1223)
-  - **Точка правки:** `populate_course::resolve_and_prepare_section()` — якорь; строки 1096–1124 — подсказка
-  - **Строк изменяется:** ~15
-  - **Модель:** local (точечный багфикс одного метода)
+  - **Файлы:** `moodle-code/public/local/mcp/tests/setup_test.php` (append), `moodle-code/public/local/mcp/tests/content_test.php` (append)
+  - **Точка правки:** `setup_test` — новые методы после строки 166; `content_test` — новые методы (по якорю класса)
+  - **Строк изменяется:** ~60 (≤150)
+  - **Модель:** local (тестовые файлы не подпадают под `/split-file`)
   - **Риск:** low
-  - **Контракт:** условие обновления дополнить `|| content_helper::collation_key((string)$section->summary) !== content_helper::collation_key($summary)`; снять guard `if ($summary !== '')` (строка 1110) — всегда `$sectiondata->summary = $summary`, чтобы пустой summary очищал поле; `course_update_section()` вызывается при любом отличии.
-  - **Ядро к проверке (`search_moodle_core`):** `course_update_section($courseorid,$section,$data): void` (course/lib.php:1050 → `formatactions::section()->update()`)
-  - **Зависимости:** нет
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php`; `phpcs`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
+  - **Контракт:**
+    - `setup_test::test_validate_iprestriction_rejects_xss_payloads()`: `$this->expectException(\invalid_parameter_exception::class); role_manager::validate_iprestriction('<script>alert(1)</script>');`; плюс позитивные кейсы: `'192.168.0.0/24, 10.0.0.1'` → норм.; `"10.0.0.1\n10.0.0.2"` → `'10.0.0.1,10.0.0.2'`.
+    - `setup_test::test_ensure_service_user_triggers_token_created_event()`: `$sink = $this->redirectEvents();` → `ensure_service_user('mcp_service_evt', 'mcp')` (создание) и повторный вызов с `true` (ротация) → в `$sink` есть `\core\event\webservice_token_created` с `objectid == tokenid`, `relateduserid == userid`.
+    - `content_test::test_extract_pdf_text_uses_request_directory_and_cleans_up()`: вызвать `extract_pdf_text()` на stub-пути из `make_request_directory()`, проверить отсутствие оставшихся `*.txt` после вызова (очистка в `finally`).
+  - **Ядро к проверке (`search_moodle_core`):** `\core\event\webservice_token_created` (как в шаге 3); `make_request_directory()` (как в шаге 2)
+  - **Зависимости:** шаги 1–3
+  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [x] **Шаг 9:** #58 (путь B) — предпроверка дублей `idnumber` внутри payload (прямой REST WS)
-  - **Слой:** PHP
-  - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1223)
-  - **Точка правки:** `populate_course::collect_claimed_idnumbers()` — якорь; строки 557–575 (+ предпроверка в `execute()` ~254)
-  - **Строк изменяется:** ~40
-  - **Модель:** local (точечный багфикс одного метода + предпроверка)
-  - **Риск:** medium
-  - **Контракт:** предпроверка **только внутри входящего payload (`intra-payload`)**, детерминированный обход `sections` → `modules` **в порядке следования**: первый модуль с непустым `idnumber` остаётся, второй и последующие с тем же `modname|mb_strtolower(trim(idnumber))` пропускаются и добавляют `$warnings[] = ['warningcode'=>'populateidnumberdup', 'item'=>..., 'message'=>get_string('populateerror_idnumberdup','local_mcp')]`. Матчинг по существующим модулям (`populateidnumberdup` на 798) не менять. Пустые/`None` не дубли.
-  - **Ядро к проверке (`search_moodle_core`):** нет (DML поверх существующего)
-  - **Зависимости:** шаг 5 (Python-путь A — первая линия для MCP `build_or_update_course`)
-  - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php`; `phpcs`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
-
-## Этап 3 — Документация и верификация
-
-- [x] **Шаг 10:** Синхронизация `docs/API.md` + `CHANGELOG.md`
+- [ ] **Шаг 5:** #6b — версия v0.10.3, CHANGELOG, docs (OPERATIONS/SECURITY)
   - **Слой:** Docs
-  - **Файлы:** `docs/API.md`, `CHANGELOG.md`
+  - **Файлы:** `moodle-code/public/local/mcp/version.php`, `CHANGELOG.md`, `docs/OPERATIONS.md`, `docs/SECURITY.md` (новый)
   - **Строк изменяется:** ~60
   - **Модель:** [CLOUD]
   - **Риск:** low
-  - **Контракт:** зафиксировать: (а) `#58` дубль `idnumber` → MCP `build_or_update_course` = `ToolFailure` (`ValidationError`), прямой REST `local_mcp_populate_course` = warning `populateidnumberdup` + пропуск дубля; (б) `#57/#61/#62` — `UpdateModuleSchema` optional, `visible: int | None = None`, семантика `null` (не передано → из БД) vs `""` (явно пусто → очистить для `intro`/`content`); (в) `#56` — `max_chars` обрезает первый модуль; (г) `#60` — warning о пустом `feedback` у `shortanswer`; (д) **compatibility pin `mcp[cli]>=2.3,<2.5`** (примечание о версии MCP SDK). `CHANGELOG.md` — запись патч-релиза (v0.10.2, issues #56–#63) + фиксация pin `mcp>=2.3,<2.5`.
+  - **Контракт:** `version.php` → `version = 2026121901`, `release = '0.10.3'`; `CHANGELOG.md` — запись `v0.10.3` (6 находок, с пометкой, что #4/#5 уже были закрыты ранее); `docs/OPERATIONS.md` §4 — безопасный выпуск/ротация токена (`--token-file`/`--show-token`/`--rotate-token`) + аудит события `webservice_token_created`; новый `docs/SECURITY.md` — сводка security-инвариантов и закрытых находок. Зафиксировать, что #4 (CLI-маскировка) и #5 (`hmac.compare_digest` + `resolve_auth_token` + `BearerAuthMiddleware`) уже реализованы.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаги 0–9
-  - **Проверка:** ревью diff (markdown)
+  - **Зависимости:** шаги 1–4
+  - **Проверка:** ревью diff; после bump — `php admin/cli/upgrade.php --non-interactive` + `purge_caches.php` + `admin/tool/phpunit/cli/init.php`
 
-- [x] **Шаг 11:** Регрессионный чек-лист #56–#63 на обеих СУБД + архив
+- [ ] **Шаг 6:** #6c — архив v0.10.2, сброс NOTES.md, промоушен API-фактов, кросс-БД регресс
   - **Слой:** Docs
-  - **Файлы:** `docs/tasks-archive.md`
+  - **Файлы:** `docs/tasks-archive.md`, `NOTES.md`, `.clinerules/moodle-api-notes.md`
   - **Строк изменяется:** ~25
   - **Модель:** [CLOUD]
   - **Риск:** low
-  - **Контракт:** перенос выполненных `[x]` шагов в `docs/tasks-archive.md`; чек-лист: PHPUnit `local_mcp_testsuite` на PostgreSQL 17 (dev) и MySQL 8.4 (staging). Ручная сверка на `localhost:8081` (`update_module`): (1) вызов `update_module(..., visible=0)` → проверить `list_course_materials`, что модуль скрыт (`visible: 0`); (2) последующий вызов `update_module` только с `idnumber` без `visible` → проверить, что модуль остался скрытым (дефолт `None` не меняет видимость). Плюс `list_course_materials`/`build_or_update_course` по #56/#58/#63.
+  - **Контракт:** перенести все `[x]`-шаги `TASKS.md` (v0.10.2) в `docs/tasks-archive.md` (уже выполнено заранее — проверить отсутствие дублей); сбросить `NOTES.md` к шаблону; промоушен подтверждённых фактов в `.clinerules/moodle-api-notes.md`: `\core\event\webservice_token_created` (lib/classes/event/webservice_token_created.php), `make_request_directory()` (lib/setuplib.php:1470), `cleanremoteaddr()`/`address_in_subnet()` (lib/moodlelib.php). Регрессия: PHPUnit на PostgreSQL 17 + MySQL 8.4 (staging) + `uv run pytest`.
   - **Ядро к проверке (`search_moodle_core`):** нет
-  - **Зависимости:** шаг 10
-  - **Проверка:** `docker compose -f docker-compose.staging.yml exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
+  - **Зависимости:** шаг 5
+  - **Проверка:** `docker compose -f docker-compose.staging.yml exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`; `cd mcp-server && uv run ruff check . && uv run pytest`

@@ -103,6 +103,7 @@ $string['setupcheckuserandtoken'] = 'Service user and token';
 $string['setupcheckwebservices'] = 'Web services enabled';
 $string['setupcolcheck'] = 'Check';
 $string['setupcolstatus'] = 'Status';
+$string['setupconfirmrotate'] = 'Rotate the existing token? The old token will stop working immediately.';
 $string['setupcreated'] = ' (created)';
 $string['setupdiagnostics'] = 'Setup diagnostics';
 $string['setupenvblock'] = 'Copy these values into the MCP server .env file (the token is shown only once):';
