@@ -371,25 +371,35 @@ class import_xml extends external_api {
             $qformat->setContextfromfile(0);  // Context is fixed to the course bank.
             $qformat->setStoponerror(false);  // Import as many questions as possible, report errors as warnings.
 
-            if (!$qformat->importpreprocess()) {
-                return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcp'));
-            }
-
             // The format echoes notifications on errors; keep them out of the response body
-            // but capture their text for the warnings list. Use try/finally so the output
-            // buffer is always released, even when the import throws an exception.
+            // but capture their text for the warnings list. The whole pipeline (preprocess,
+            // process, postprocess) runs inside the buffer so no stray output leaks into the
+            // JSON response; try/finally always releases the buffer.
             ob_start();
             try {
-                $result = $qformat->importprocess();
+                $preprocessed = $qformat->importpreprocess();
+                if (!$preprocessed) {
+                    $result = false;
+                    $postprocessed = false;
+                } else {
+                    $result = $qformat->importprocess();
+                    $postprocessed = ($result !== false && count($qformat->questionids) > 0)
+                        ? $qformat->importpostprocess()
+                        : false;
+                }
             } finally {
                 $output = strip_tags((string) ob_get_clean());
+            }
+
+            if (!$preprocessed) {
+                return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcp'));
             }
 
             if ($result === false || count($qformat->questionids) === 0) {
                 return self::failure('importfailed', 'xmlcontent', trim($output));
             }
 
-            if (!$qformat->importpostprocess()) {
+            if (!$postprocessed) {
                 return self::failure('importfailed', 'xmlcontent', get_string('importerror_invalidfile', 'local_mcp'));
             }
 

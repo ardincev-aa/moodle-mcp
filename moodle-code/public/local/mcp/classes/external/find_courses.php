@@ -293,11 +293,20 @@ class find_courses extends external_api {
         global $DB;
 
         $categories = $DB->get_records('course_categories', null, 'path ASC', 'id, parent, visible');
+        // Check the capability once on the system context: admins/managers who hold it
+        // globally skip every per-category has_capability() call (the common case).
+        $canviewallhidden = has_capability(
+            'moodle/category:viewhiddencategories',
+            context_system::instance()
+        );
         $allowed = [];
         foreach ($categories as $category) {
             $categoryid = (int) $category->id;
             $parentid = (int) $category->parent;
+            // Visible categories need no capability lookup (short-circuit); hidden ones are
+            // checked per category only when the global capability is not granted.
             $selfvisible = ((int) $category->visible === 1)
+                || $canviewallhidden
                 || has_capability('moodle/category:viewhiddencategories', context_coursecat::instance($categoryid));
             $parentvisible = ($parentid === 0) || !isset($categories[$parentid]) || !empty($allowed[$parentid]);
             if ($selfvisible && $parentvisible) {

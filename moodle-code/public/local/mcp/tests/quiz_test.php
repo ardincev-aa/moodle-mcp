@@ -479,4 +479,31 @@ XML;
         $this->assertSame(0, (int) $result['imported']);
         $this->assertSame('noquestions', $result['warnings'][0]['warningcode']);
     }
+
+    /**
+     * Guards the raw dedup query in import_xml against core question bank schema drift.
+     *
+     * import_xml::load_existing_question_names() reads these tables directly (documented
+     * exception: core has no API mapping names to question ids including hidden ones).
+     * This test fails loudly if the relied-upon columns are renamed or removed.
+     */
+    public function test_import_sql_schema_contract(): void {
+        global $DB;
+
+        $manager = $DB->get_manager();
+        $expected = [
+            'question_bank_entries' => ['id', 'questioncategoryid'],
+            'question_versions' => ['id', 'questionbankentryid', 'status', 'questionid'],
+            'question' => ['id', 'name'],
+        ];
+        foreach ($expected as $table => $columns) {
+            $this->assertTrue($manager->table_exists($table), "{$table} table missing");
+            foreach ($columns as $column) {
+                $this->assertTrue(
+                    $manager->field_exists($table, $column),
+                    "{$table}.{$column} is missing: update import_xml::load_existing_question_names."
+                );
+            }
+        }
+    }
 }

@@ -202,7 +202,7 @@ echo html_writer::empty_tag('input', [
     'type' => 'text',
     'name' => 'iprestriction',
     'id' => 'mcpiptestriction',
-    'value' => $iprestriction,
+    'value' => s($iprestriction),
     'class' => 'form-control',
 ]);
 echo html_writer::end_div();

@@ -217,6 +217,12 @@ class content_helper {
      */
     public static function is_pdftotext_available(): bool {
         if (self::$pdftotextavailable === null) {
+            // The exec() function may be disabled via php.ini disable_functions; in that case
+            // PDF text cannot be extracted and the probe must report "unavailable" instead of failing.
+            if (!function_exists('exec')) {
+                self::$pdftotextavailable = false;
+                return false;
+            }
             $output = [];
             $exitcode = 0;
             exec('command -v pdftotext 2>/dev/null', $output, $exitcode);

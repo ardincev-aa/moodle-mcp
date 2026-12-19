@@ -133,7 +133,9 @@ if ($tokenfile !== '') {
     if (file_put_contents($tokenfile, $result['token'] . "\n") === false) {
         cli_error('Could not write the token file: ' . $tokenfile);
     }
-    chmod($tokenfile, 0600);
+    if (!chmod($tokenfile, 0600)) {
+        cli_error('Could not set permissions 0600 on the token file: ' . $tokenfile);
+    }
     cli_writeln('MOODLE_TOKEN written to ' . $tokenfile . ' (permissions 0600)');
 } else if ($showtoken) {
     cli_writeln('MOODLE_TOKEN=' . $result['token']);

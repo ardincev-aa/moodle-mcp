@@ -332,7 +332,7 @@ class DeleteEmptySectionsResult(TypedDict):
 class UpdateModuleResult(TypedDict):
     """Успешный ответ WS ``local_mcp_update_module`` (данные с success=true)."""
 
-    success: bool
+    success: Literal[True]
     cmid: int
     action: str
     warnings: NotRequired[list[object]]

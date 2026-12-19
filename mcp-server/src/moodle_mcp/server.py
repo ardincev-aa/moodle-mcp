@@ -534,6 +534,12 @@ def _create_quiz_impl(
         return _failure("courseid должен быть целым числом")
     if not name.strip():
         return _failure("name не может быть пустой строкой")
+    try:
+        maxgrade = float(maxgrade)
+    except (TypeError, ValueError):
+        return _failure("maxgrade должен быть числом")
+    if maxgrade <= 0:
+        return _failure("maxgrade должен быть больше нуля")
     # Нормализуем questionids до списка целых чисел: LLM/клиент могли прислать строки.
     normalized_ids: list[int] = []
     for qid in questionids or []:

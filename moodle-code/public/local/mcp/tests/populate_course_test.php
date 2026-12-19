@@ -2830,4 +2830,27 @@ XML;
         $idnumbers = $DB->get_fieldset_select('course_modules', 'idnumber', 'course = ?', [$courseid]);
         $this->assertSame(2, count($idnumbers));
     }
+
+    /**
+     * Guards the raw book_chapters writes in book_helper against core schema drift.
+     *
+     * Moodle 5.3 has no public API to add chapters, so book_helper writes book_chapters
+     * directly. This test fails loudly if any column it relies on is renamed or removed.
+     */
+    public function test_book_chapters_schema_contract(): void {
+        global $DB;
+
+        $manager = $DB->get_manager();
+        $this->assertTrue($manager->table_exists('book_chapters'), 'book_chapters table missing');
+        $required = [
+            'bookid', 'pagenum', 'subchapter', 'title', 'content',
+            'contentformat', 'hidden', 'timecreated', 'timemodified', 'importsrc',
+        ];
+        foreach ($required as $column) {
+            $this->assertTrue(
+                $manager->field_exists('book_chapters', $column),
+                "book_chapters.$column is missing: update populate\\book_helper."
+            );
+        }
+    }
 }
