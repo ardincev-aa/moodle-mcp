@@ -78,17 +78,18 @@ class module_updater {
             return false;
         }
 
-        // Keys are always present: the web service declares a default for every optional field.
+        // Null means "keep the current value"; an empty string means "clear the field".
+        // Values are passed through without casting so module_processor can tell them apart.
         $module = [
             'modname' => $modtype,
-            'name' => (string) ($params['name'] ?? ''),
-            'intro' => (string) ($params['intro'] ?? ''),
-            'content' => (string) ($params['content'] ?? ''),
+            'name' => $params['name'],
+            'intro' => $params['intro'],
+            'content' => $params['content'],
             'chapters' => (array) ($params['chapters'] ?? []),
-            'externalurl' => (string) ($params['externalurl'] ?? ''),
+            'externalurl' => $params['externalurl'],
             'draftitemid' => (int) ($params['draftitemid'] ?? 0),
-            'display' => (int) ($params['display'] ?? 0),
-            'visible' => (int) ($params['visible'] ?? 1),
+            'display' => $params['display'],
+            'visible' => $params['visible'],
         ];
 
         // Quiz modules are not supported by this web service, so shrinking is never allowed here.

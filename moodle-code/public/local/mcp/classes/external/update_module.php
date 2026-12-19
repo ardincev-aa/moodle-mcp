@@ -53,13 +53,15 @@ class update_module extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'cmid' => new external_value(PARAM_INT, 'The id of the course module to update'),
-            'name' => new external_value(PARAM_TEXT, 'New activity name', VALUE_DEFAULT, ''),
-            'intro' => new external_value(PARAM_RAW, 'New activity description (HTML)', VALUE_DEFAULT, ''),
+            // Optional fields default to null: an absent key means "keep the current value",
+            // while an explicit empty string means "clear the field" (see #57/#61/#62).
+            'name' => new external_value(PARAM_TEXT, 'New activity name', VALUE_DEFAULT, null),
+            'intro' => new external_value(PARAM_RAW, 'New activity description (HTML)', VALUE_DEFAULT, null),
             'content' => new external_value(
                 PARAM_RAW,
                 'New content body (page/label content, book chapter text)',
                 VALUE_DEFAULT,
-                ''
+                null
             ),
             'chapters' => new external_multiple_structure(
                 new external_single_structure([
@@ -76,16 +78,16 @@ class update_module extends external_api {
                 VALUE_DEFAULT,
                 []
             ),
-            'externalurl' => new external_value(PARAM_URL, 'External URL (url modules only)', VALUE_DEFAULT, ''),
+            'externalurl' => new external_value(PARAM_URL, 'External URL (url modules only)', VALUE_DEFAULT, null),
             'draftitemid' => new external_value(
                 PARAM_INT,
                 'Draft file id to attach (resource modules only)',
                 VALUE_DEFAULT,
                 0
             ),
-            'display' => new external_value(PARAM_INT, 'Resource display options', VALUE_DEFAULT, 0),
+            'display' => new external_value(PARAM_INT, 'Resource display options', VALUE_DEFAULT, null),
             'idnumber' => new external_value(PARAM_RAW_TRIMMED, 'New course module idnumber', VALUE_DEFAULT, ''),
-            'visible' => new external_value(PARAM_INT, 'Visibility (1 = visible, 0 = hidden)', VALUE_DEFAULT, 1),
+            'visible' => new external_value(PARAM_INT, 'Visibility (1 = visible, 0 = hidden)', VALUE_DEFAULT, null),
         ]);
     }
 
@@ -106,29 +108,32 @@ class update_module extends external_api {
     /**
      * Update a single course module in place.
      *
+     * Optional fields default to null: an absent value means "keep the current
+     * value from the database", while an explicit empty string clears the field.
+     *
      * @param int $cmid The id of the course module to update.
-     * @param string $name New activity name.
-     * @param string $intro New activity description (HTML).
-     * @param string $content New content body.
+     * @param string|null $name New activity name.
+     * @param string|null $intro New activity description (HTML).
+     * @param string|null $content New content body.
      * @param array $chapters Book chapters to sync.
-     * @param string $externalurl External URL for url modules.
+     * @param string|null $externalurl External URL for url modules.
      * @param int $draftitemid Draft file id to attach for resource modules.
-     * @param int $display Resource display options.
+     * @param int|null $display Resource display options.
      * @param string $idnumber New course module idnumber.
-     * @param int $visible Visibility (1 = visible, 0 = hidden).
+     * @param int|null $visible Visibility (1 = visible, 0 = hidden).
      * @return array The result structure as defined by execute_returns().
      */
     public static function execute(
         int $cmid,
-        string $name = '',
-        string $intro = '',
-        string $content = '',
+        ?string $name = null,
+        ?string $intro = null,
+        ?string $content = null,
         array $chapters = [],
-        string $externalurl = '',
+        ?string $externalurl = null,
         int $draftitemid = 0,
-        int $display = 0,
+        ?int $display = null,
         string $idnumber = '',
-        int $visible = 1
+        ?int $visible = null
     ): array {
         $params = self::validate_parameters(self::execute_parameters(), [
             'cmid' => $cmid,

@@ -285,27 +285,31 @@ class module_processor {
             return false;
         }
 
-        $name = trim((string) ($module['name'] ?? ''));
-        if ($name === '') {
-            $warnings[] = ['warningcode' => 'populatenamerequired', 'item' => '',
-                'message' => get_string('populateerror_namerequired', 'local_mcp')];
-            return false;
-        }
-        if ($modtype === 'url' && trim((string) ($module['externalurl'] ?? '')) === '') {
-            // The url_update_instance() function stores externalurl as-is; an empty URL breaks the link.
-            $warnings[] = ['warningcode' => 'populateurlrequired', 'item' => $name,
-                'message' => get_string('populateerror_urlrequired', 'local_mcp')];
-            return false;
-        }
+        // Raw incoming values: null means "keep the current value from the database",
+        // an explicit empty string means "clear the field" (see #57/#61/#62).
+        $nameraw = $module['name'] ?? null;
+        $introraw = $module['intro'] ?? null;
+        $contentraw = $module['content'] ?? null;
+        $externalurlraw = $module['externalurl'] ?? null;
+        $displayraw = $module['display'] ?? null;
+        $visibleraw = $module['visible'] ?? null;
 
-        // Per-module metadata is read from the validated payload: execute_parameters() declares
-        // defaults for every optional field, so the array keys are always present here.
-        $intro = (string) ($module['intro'] ?? '');
-        $content = (string) ($module['content'] ?? '');
-        $visible = max(0, min(1, (int) ($module['visible'] ?? 1)));
+        // Per-module metadata defaults: execute_parameters() declares defaults for every
+        // optional field, so the array keys are always present here. The actual merge with
+        // the stored values happens right after get_moduleinfo_data().
 
         if ($modtype === 'quiz') {
             // Quiz update is delegated to create_quiz so the quiz logic lives in one place.
+            // Raw values are used as-is (null → default, '' → explicit value); no DB merge needed.
+            $name = trim((string) ($nameraw ?? ''));
+            if ($name === '') {
+                $warnings[] = ['warningcode' => 'populatenamerequired', 'item' => '',
+                    'message' => get_string('populateerror_namerequired', 'local_mcp')];
+                return false;
+            }
+            $intro = (string) ($introraw ?? '');
+            $visible = max(0, min(1, (int) ($visibleraw ?? 1)));
+
             $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
             $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
 
@@ -332,6 +336,51 @@ class module_processor {
             // tuple so $data is the moduleinfo object (not the list itself). The third element is
             // the module DB record, so it must not shadow the schema $module array.
             [$cm, $context, $modulerecord, $data, $cw] = get_moduleinfo_data($cm, $course);
+
+            // Current stored values, read strictly before any overwrite (see #57/#61/#62).
+            $currentname = (string) $data->name;
+            $currentintro = (string) $data->intro;
+            $currentpage = isset($data->page) && is_array($data->page) ? (string) ($data->page['text'] ?? '') : '';
+            $currentexternalurl = (string) ($data->externalurl ?? '');
+            $currentdisplay = (int) ($data->display ?? 0);
+
+            // Merge semantics: null keeps the current value; '' clears the field.
+            // Name: null/'' keeps the current name (name is never empty).
+            if ($nameraw === null || $nameraw === '') {
+                $name = $currentname;
+            } else {
+                $name = trim((string) $nameraw);
+            }
+            if ($name === '') {
+                $warnings[] = ['warningcode' => 'populatenamerequired', 'item' => '',
+                    'message' => get_string('populateerror_namerequired', 'local_mcp')];
+                return false;
+            }
+            // Intro: null keeps current; '' clears.
+            $intro = $introraw === null ? $currentintro : (string) $introraw;
+            // Content: null keeps current page text (label: current intro); '' clears (no $name fallback).
+            if ($contentraw === null) {
+                $content = ($modtype === 'label') ? $currentintro : $currentpage;
+            } else {
+                $content = (string) $contentraw;
+            }
+            // Externalurl: null/'' keeps current; populateurlrequired only if both are empty.
+            if ($externalurlraw === null || $externalurlraw === '') {
+                $externalurl = $currentexternalurl;
+            } else {
+                $externalurl = trim((string) $externalurlraw);
+            }
+            if ($modtype === 'url' && $externalurl === '') {
+                // The url_update_instance() function stores externalurl as-is; an empty URL breaks the link.
+                $warnings[] = ['warningcode' => 'populateurlrequired', 'item' => $name,
+                    'message' => get_string('populateerror_urlrequired', 'local_mcp')];
+                return false;
+            }
+            // Visible: null keeps current visibility; otherwise clamp to 0/1.
+            $visible = $visibleraw === null ? (int) $cm->visible : max(0, min(1, (int) $visibleraw));
+            // Display: null keeps current; otherwise clamp to 0..6.
+            $display = $displayraw === null ? $currentdisplay : max(0, min(6, (int) $displayraw));
+
             $data->name = $name;
             $data->intro = $intro;
             $data->introformat = FORMAT_HTML;
@@ -340,7 +389,8 @@ class module_processor {
 
             if ($modtype === 'label') {
                 // A label has no content column: its whole text is stored in the intro field.
-                $data->intro = $content !== '' ? $content : ($intro !== '' ? $intro : $name);
+                // Label stores all text in intro: content already resolved (null→current, ''→clear).
+                $data->intro = $content;
                 $data->introeditor = ['text' => $data->intro, 'format' => FORMAT_HTML, 'itemid' => 0];
             } else if ($modtype === 'page') {
                 // The page_update_instance() function rebuilds the serialised display options from these form
@@ -358,19 +408,19 @@ class module_processor {
                 $data->popupwidth = (int) ($displayoptions['popupwidth'] ?? 620);
                 $data->popupheight = (int) ($displayoptions['popupheight'] ?? 450);
                 // The page_update_instance() function reads the content from this field.
-                $data->page = ['text' => ($content !== '' ? $content : $name), 'format' => FORMAT_HTML, 'itemid' => 0];
+                $data->page = ['text' => $content, 'format' => FORMAT_HTML, 'itemid' => 0];
             } else if ($modtype === 'resource') {
                 // A draftitemid of 0 makes resource_set_mainfile() skip the file move, so the
                 // existing content survives; the cmid is preserved and the core increments revision.
                 $data->files = (int) ($module['draftitemid'] ?? 0);
-                $data->display = max(0, min(6, (int) ($module['display'] ?? 0)));
+                $data->display = $display;
                 $data->popupwidth = 620;
                 $data->popupheight = 450;
             } else if ($modtype === 'url') {
                 // The url_update_instance() function reads externalurl and display; url_fix_submitted_url()
                 // normalises the value, so the raw URL is safe to pass through.
-                $data->externalurl = (string) ($module['externalurl'] ?? '');
-                $data->display = max(0, min(6, (int) ($module['display'] ?? 0)));
+                $data->externalurl = $externalurl;
+                $data->display = $display;
                 $data->printintro = 0;
                 $data->popupwidth = 620;
                 $data->popupheight = 450;
@@ -384,6 +434,11 @@ class module_processor {
             // format_float(); a comma decimal separator would break the numeric column.
             content_helper::strip_localised_grade_fields($data);
             [$cm2, $moduleinfo] = update_moduleinfo($cm, $data, $course);
+
+            // Apply visibility change only when explicitly requested (null = keep current).
+            if ($visibleraw !== null && (int) $visibleraw !== (int) $cm->visible) {
+                set_coursemodule_visible((int) $cm->id, (int) $visibleraw, 1, false);
+            }
         } catch (\Throwable $e) {
             debugging('MCPPopulateCourse module update failure (' . $modtype . ', cmid ' . (int) $cm->id .
                 '): ' . $e->getMessage(), DEBUG_DEVELOPER);

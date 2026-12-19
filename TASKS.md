@@ -80,7 +80,7 @@
 
 ## Этап 2 — PHP-плагин local_mcp
 
-- [ ] **Шаг 6:** #57/#61/#62 (транспорт) — `null`-дефолты в WS и проброс `null` без кастов
+- [x] **Шаг 6:** #57/#61/#62 (транспорт) — `null`-дефолты в WS и проброс `null` без кастов
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/update_module.php` (211), `moodle-code/public/local/mcp/classes/local/module_updater.php` (126)
   - **Точка правки:** `update_module::execute_parameters()` — строки 56–88; `update_module::execute()` — строки 121–144; `module_updater::update()` — строки 81–92
@@ -92,7 +92,7 @@
   - **Зависимости:** шаг 3
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/update_module.php && php -l public/local/mcp/classes/local/module_updater.php`; затем `phpcbf`/`phpcs --standard=moodle` (точечно); `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 7:** #57/#61/#62 (ядро) — merge «null → БД, "" → очистить» + `set_coursemodule_visible()`
+- [x] **Шаг 7:** #57/#61/#62 (ядро) — merge «null → БД, "" → очистить» + `set_coursemodule_visible()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate/module_processor.php` (432)
   - **Точка правки:** `module_processor::update_module()` — якорь; строки 288–400 — подсказка
