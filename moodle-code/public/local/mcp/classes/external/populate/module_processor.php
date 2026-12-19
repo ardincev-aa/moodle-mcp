@@ -340,7 +340,7 @@ class module_processor {
             // Current stored values, read strictly before any overwrite (see #57/#61/#62).
             $currentname = (string) $data->name;
             $currentintro = (string) $data->intro;
-            $currentpage = isset($data->page) && is_array($data->page) ? (string) ($data->page['text'] ?? '') : '';
+            $currentpage = (string) ($data->content ?? '');
             $currentexternalurl = (string) ($data->externalurl ?? '');
             $currentdisplay = (int) ($data->display ?? 0);
 

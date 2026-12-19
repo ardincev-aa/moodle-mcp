@@ -2,7 +2,7 @@
 
 ## Этап 0 — Закрытие оставшихся багов регресса [блокирует остальной план]
 
-- [ ] **Шаг 1:** #61 — читать контент `page` из `$data->content` (строка), а не `$data->page['text']`
+- [x] **Шаг 1:** #61 — читать контент `page` из `$data->content` (строка), а не `$data->page['text']`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate/module_processor.php` (487 строк)
   - **Точка правки:** `module_processor::update_module()` — якорь; строка 343 — подсказка
