@@ -150,18 +150,6 @@
 - **Релиз v0.4.3 (Docs):** версии `2026121301`/`0.4.3` (`version.php`, `pyproject.toml`, `__init__.py`, `uv.lock`), CHANGELOG/README/ARCHITECTURE; гейты dev (PostgreSQL 17) и staging (MySQL 8.4) — `OK (67 tests, 508 assertions)` оба; Python — `ruff` ок, `pytest` 108 passed.
 - **W1 (Docs, коммит 3e59741):** команды запуска PHPUnit в `AGENTS.md`, `.clinerules/db-and-workflow.md` §4 и воркфлоу приведены к `--testsuite local_mcp_testsuite` (dev и staging).
 
-## 2026-12-17 → релиз v0.9.0 (Issue #50: автонастройка сервисного аккаунта MCP)
-
-- **Шаг 1 (PHP):** `classes/setup/role_manager.php` — константы роли, `get_required_capabilities()` (34 capability), `ensure_role()`, `enable_webservices_and_rest()`; кэш сбрасывается `accesslib_clear_all_caches(true)`.
-- **Шаг 2 (PHP):** `role_manager::ensure_service_user()` (создание пользователя, назначение роли, авторизация в сервисе `mcp`, выпуск постоянного токена) + `run_diagnostics()` (5 проверок).
-- **Шаг 3 (PHP):** `db/install.php` + `db/upgrade.php` (создание/синхронизация роли) + `version.php` → `2026121700`/`0.9.0`.
-- **Шаг 4 (PHP):** CLI `cli/setup_service_user.php` + тонкая обёртка `staging/setup_service_user.php`.
-- **Шаг 5 (PHP):** `settings.php` + lang-строки `setup*` в `lang/en/local_mcp.php`.
-- **Шаг 6 (PHP):** UI-мастер `setup.php` (диагностика, кнопки syncrole/provision, однократный показ токена).
-- **Шаг 7 (PHP):** PHPUnit `tests/setup_test.php` (роль/34 cap, webservices, пользователь/токен, ротация, диагностика).
-- **Шаг 8 (Docs):** DEPLOYMENT §3.2 (3 способа настройки), README/ARCHITECTURE v0.9.0, `moodle-api-notes.md` ≤120.
-- **Гейты:** `phpcs --standard=moodle` 0/0; `vendor/bin/phpunit --testsuite local_mcp_testsuite` (dev PostgreSQL 17 + staging MySQL 8.4); `ruff`/`pytest`.
-
 ## 2026-12-17 → патч-релиз v0.9.1 (#51, #52, #53)
 
 - **Шаг 1 (Python):** `_read_resource_file()` — относительный `file_path` резолвится от `RESOURCE_ROOT`; обход каталога (`..`) → `resourcerootdenied`.

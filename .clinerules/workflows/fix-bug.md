@@ -18,5 +18,5 @@
 4. Запусти проверку воспроизведения и **вставь её реальный вывод в ответ**:
    - Для PHP: `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite` (весь сьют плагина)
    - Для Python: `cd mcp-server && uv run ruff check . && uv run pytest`
-5. Если баг связан с неочевидным поведением Moodle 5.1 или MCP, зафиксируй выводы: в `.clinerules/moodle-api-notes.md` — только факты, подтверждённые прошедшим тестом; остальное — в `NOTES.md`.
+5. Если баг связан с неочевидным поведением Moodle 5.3 или MCP, зафиксируй выводы: в `.clinerules/moodle-api-notes.md` — только факты, подтверждённые прошедшим тестом; остальное — в `NOTES.md`.
 6. Выведи финальный отчёт строго по шаблону `.clinerules/db-and-workflow.md` §5 (секции `Что сделано`, `Результат проверок`, `Команда для коммита`). **`git commit` не выполнять.**

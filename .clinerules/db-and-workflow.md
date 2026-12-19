@@ -4,9 +4,11 @@
 # Правила разработки и воркфлоу (PHP + Python MCP)
 
 ## 0.1 Окружение и архитектура
-- Moodle 5.1+ (`MOODLE_501_STABLE`) в Docker: сервис `moodle` (PHP+Apache), корень `./moodle-code/public` → `/var/www/moodle`; PostgreSQL 17 — dev, MySQL 8.4 — staging (`docker-compose.staging.yml`).
+- Проект — **Moodle MCP**; целевая платформа — **Moodle 5.3+** (в репозитории ядро 5.3.2, ветка `503`).
+- Локальная разработка (правила §3–§16 относятся к ней): Docker, сервис `moodle` (PHP+Apache), корень `./moodle-code/public` → `/var/www/moodle`; dev — PostgreSQL 17 (`docker-compose.yml`, `localhost:8080`); staging — MySQL 8.4 (`docker-compose.staging.yml`, `localhost:8081`) — локальный стенд для проверки кросс-БД совместимости. Детали — `docs/LOCAL_DEV.md`.
+- Развёртывание на боевых серверах (production: HTTPS, reverse-proxy, GHCR-образ, `systemd`/Docker) — отдельный документ `docs/DEPLOYMENT.md`; правила ниже его не описывают.
 - Локальный PHP-плагин: `moodle-code/public/local/mcp`. Python MCP-сервер: `mcp-server/` (`uv`; `mcp[cli] ≥2.3`, `MCPServer`; `pydantic-settings`).
-- RAG ядра Moodle: MCP `moodle-rag` (`.tools/moodle-rag`, tree-sitter + LanceDB), инструмент `search_moodle_core(query, limit=4)`, индекс ~621 чанк; пересборка `cd .tools/moodle-rag && uv run python indexer.py` после расширения `TARGET_PATHS`.
+- RAG ядра Moodle: MCP `moodle-rag` (`.tools/moodle-rag`, tree-sitter + LanceDB), инструмент `search_moodle_core(query, limit=4)`; пересборка `cd .tools/moodle-rag && uv run python indexer.py` после расширения `TARGET_PATHS`.
 - Сервер **не вызывает** внешнюю LLM: вопросы присылает агент-клиент; контекст локальной модели ограничен — читай точечно.
 
 ## 1. Совместимость БД: PostgreSQL (dev) -> MySQL 8.4 (prod)
@@ -130,7 +132,7 @@ git add <точные пути изменённых файлов> && git commit 
 - В `/next-task`, `/fix-bug` и `/review-diff` вызовы `github-tracker` (`list_issues`, `issue_write`, `add_issue_comment`) и любых других трекеров (Jira) **запрещены** — независимо от модели (граница по воркфлоу, не по модели).
 - `search_moodle_core` (MCP `moodle-rag`, read-only) **разрешён** во всех воркфлоу, включая кодовые; для локальной модели это обязательный путь к ядру (§9). Это **разные** семейства MCP-инструментов, не смешивать.
 - **Жёсткий лимит RAG в кодовых воркфлоу (`/next-task`, `/fix-bug`), локальная модель:** вызывать `search_moodle_core` только с **`limit: 1`** (максимум `limit: 2`), не более **2 вызовов за шаг**, и **не совмещать** в одном ходе с чтением больших фрагментов кода (> 150 строк). Каждый вызов — по одной конкретной функции/классу (§9); результат сразу в `NOTES.md` (§16 п.2). Нарушение лимита (`limit: 4` × 3 запроса в один ход параллельно с чтением тестов) раздувает окно до `53k+` и провоцирует Auto Compact.
-- Инструменты `moodle-quiz` разрешены только если явно указаны в шаге `TASKS.md`.
+- Инструменты MCP-сервера `moodle-mcp` разрешены только если явно указаны в шаге `TASKS.md`.
 - Облачные сессии (`/plan-tasks`, `/full-review`) работают с трекером по целевому Issue `#N`: детали и `gh`-команды — в `plan-tasks.md` / `full-review.md`.
 
 ## 13. Структурная целостность
@@ -157,7 +159,7 @@ git add <точные пути изменённых файлов> && git commit 
 - `NOTES.md` — **эфемерный кэш строго для текущей задачи** (`TASKS.md`), не коммитится (в `.gitignore`). Шаблон — `NOTES.md.example`.
   - **Жёсткий лимит: ≤ 150 строк.** Запрещено вставлять куски кода — только `файл:строки`, краткий вывод и грабли текущей задачи.
 - `.clinerules/moodle-api-notes.md` — только проверенные тестами факты об API. **Лимит: ≤ 120 строк.** Ссылки на ядро — по символу (`путь/файл.php:Class::method`), не по номеру строки (номера строк ядра дрейфуют между версиями; строки плагина допустимы как подсказка).
-- **Правило промоушена:** подтверждённые тестами факты об API Moodle 5.1 / MCP переносятся из `NOTES.md` в `.clinerules/moodle-api-notes.md`; устаревшие диапазоны строк после закрытия задачи **удаляются** (архивировать старые номера строк не нужно).
+- **Правило промоушена:** подтверждённые тестами факты об API Moodle 5.3 / MCP переносятся из `NOTES.md` в `.clinerules/moodle-api-notes.md`; устаревшие диапазоны строк после закрытия задачи **удаляются** (архивировать старые номера строк не нужно).
 - **Архив завершённых шагов:** перед перезаписью `TASKS.md` выполненные `[x]` шаги переносятся в `docs/tasks-archive.md`, чтобы прогресс не терялся (см. `split-file.md`).
 
 ## 16. Протокол работы с TASKS.md и NOTES.md (переживание Auto Compact)
