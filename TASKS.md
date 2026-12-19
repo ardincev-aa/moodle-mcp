@@ -28,7 +28,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest tests/test_update_module.py tests/test_moodle_mcp.py`
 
-- [ ] **Шаг 2:** #60 — warning о пустом `feedback` у `shortanswer`
+- [x] **Шаг 2:** #60 — warning о пустом `feedback` у `shortanswer`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/quiz_xml.py` (351), `mcp-server/tests/test_moodle_mcp.py` (4821)
   - **Точка правки:** `quiz_xml._check_shortanswer()` — якорь; строки 241–269 — подсказка
