@@ -3,7 +3,7 @@
 > Только подтверждённые тестами факты (проверено на Moodle 5.3.2; часть фактов сохраняет силу для 5.1–5.2). Якоря ядра — `путь/файл.php:Class::method` / `:function_name()` (без номеров строк: дрейфуют между версиями).
 
 ## Каркас плагина
-- `version.php`: `component=local_mcp`, `version=2026121901`, `requires=2026100500` (Moodle 5.3+), `maturity=MATURITY_ALPHA`, `release='0.10.3'`.
+- `version.php`: `component=local_mcp`, `version=2026121901`, `requires=2026100500` (Moodle 5.3+), `maturity=MATURITY_BETA`, `release='0.10.3'`.
 - `db/services.php`: функция в `$functions` (+опц. сервис в `$services`); ключи `classname`/`methodname`/`description`/`type('write')`/`ajax(false)`; `capabilities` — список через запятую, `external_api::validate_context()` требует его **целиком** (И). Разные права у веток (`ensure_course`: create/update/changecategory) → `''`, `require_capability` в `execute()` под ветку.
 - External API: `namespace local_mcp\external;`, база `core_external\external_api`; три статики `execute_parameters()` / `execute(...)` / `execute_returns()`.
 
