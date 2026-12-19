@@ -67,7 +67,7 @@
   - **Зависимости:** шаги 1–3
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 5:** #6b — версия v0.10.3, CHANGELOG, docs (OPERATIONS/SECURITY)
+- [x] **Шаг 5:** #6b — версия v0.10.3, CHANGELOG, docs (OPERATIONS/SECURITY)
   - **Слой:** Docs
   - **Файлы:** `moodle-code/public/local/mcp/version.php`, `CHANGELOG.md`, `docs/OPERATIONS.md`, `docs/SECURITY.md` (новый)
   - **Строк изменяется:** ~60

@@ -46,7 +46,12 @@
 
 ## 4. Плановая эксплуатация
 
-- **Ротация токена Moodle:** мастер `setup.php` / CLI `php public/local/mcp/cli/setup_service_user.php --rotate-token` (или *Manage tokens*), затем обновить `MOODLE_TOKEN` в `.env` и перезапустить MCP-сервер (`docker compose up -d`).
+- **Выпуск и ротация токена Moodle (безопасно):**
+  - CLI: `php public/local/mcp/cli/setup_service_user.php --rotate-token --token-file /root/.moodle_mcp_token` — постоянный токен **не печатается в `stdout`** (маскируется `***`); он записывается в файл с правами `0600` (`--token-file`) либо выводится только при явном флаге `--show-token`. Используйте `--iprestriction <CIDR,...>` для ограничения IP (некорректная запись отклоняется с `invalid_parameter_exception`).
+  - UI: мастер `/local/mcp/setup.php` (чекбокс ротации требует подтверждения `data-confirm`).
+  - После ротации обновить `MOODLE_TOKEN` в `.env` (или `docker compose` secret) и перезапустить MCP-сервер (`docker compose up -d`); старый токен считается скомпрометированным.
+  - **Аудит:** каждый выпуск/ротация сервисного токена фиксируется в журнале событий Moodle событием `\core\event\webservice_token_created` (`objectid` = id токена, `relateduserid` = id сервисного пользователя, `other['auto'] = false`); секрет токена в лог не пишется. Просмотр: *Site administration -> Reports -> Logs* (компонент `webservice`, событие `webservicetokencreated`).
+  - Сводка security-инвариантов и закрытых находок аудита — `docs/SECURITY.md`.
 - **Логи:** `docker compose logs -f --tail=200 moodle-mcp`; в логах не должно быть `303 See Other`/`ConnectError`.
 - **TLS:** следить за продлением сертификатов Moodle и reverse-proxy MCP.
 - **Бэкапы:** стандартные бэкапы Moodle (БД + `moodledata`); отдельного хранилища у плагина `local_mcp` нет.

@@ -31,7 +31,8 @@ MCP-сервер и плагин для **Moodle 5.3+**: сборка и вал�
 - [docs/LOCAL_DEV.md](docs/LOCAL_DEV.md) — локальное окружение: Docker dev/staging, PHPUnit, pytest, локальный запуск MCP-сервера, RAG ядра.
 - [docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md) — подключение MCP-клиентов (stdio / streamable-http, токены, проверка).
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — развёртывание в **production** (боевые серверы): плагин, сервисный аккаунт, Docker/`systemd`, TLS.
-- [docs/OPERATIONS.md](docs/OPERATIONS.md) — эксплуатация в production: обновления, smoke-проверка, диагностика.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md) — эксплуатация в production: обновления, smoke-проверка, диагностика, безопасная ротация токена.
+- [docs/SECURITY.md](docs/SECURITY.md) — security-инварианты и закрытые находки аудита.
 - [CHANGELOG.md](CHANGELOG.md) — история релизов.
 
 ## Требования
