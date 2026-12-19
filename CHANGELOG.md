@@ -2,6 +2,33 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.10.4] - 2026-12-19
+
+Патч-релиз по замечаниям аудита уровня WARNING/NIT: устранены мелкие дефекты
+обработки ошибок в PHP и Python, добавлены контрактные тесты защиты схемы при
+прямых SQL-записях в ядро, `maturity` поднят до `MATURITY_BETA`.
+
+### Исправлено
+- **`import_xml` — буферизация вывода всего пайплайна (`classes/external/import_xml.php`):** `importpreprocess()`/`importprocess()`/`importpostprocess()` выполняются внутри единого `ob_start()/ob_get_clean()` (`try/finally`), чтобы уведомления `qformat_xml` не попадали в JSON-ответ WS; результат `importpostprocess()` сохранён и проверяется после буфера.
+- **`content_helper::is_pdftotext_available()`:** при отключённой `disable_functions` функции `exec()` проба возвращает `false` (PDF-конвертация недоступна) вместо фатальной ошибки.
+- **`find_courses`:** capability `moodle/category:viewhiddencategories` проверяется один раз на системном контексте — глобальные admin/manager пропускают per-category `has_capability()`.
+- **`cli/setup_service_user.php`:** ошибка `chmod($tokenfile, 0600)` больше не игнорируется (`cli_error`).
+- **`setup.php`:** отправленное значение `iprestriction` в поле формы экранируется через `s()`.
+- **Python `_create_quiz_impl()` (`server.py`):** валидация `maxgrade` — должно быть числом `> 0`, иначе `ToolFailure`.
+- **Python `UpdateModuleResult` (`moodle_client.py`):** `success: Literal[True]` для успешного ответа (типизация).
+
+### Тесты
+- `populate_course_test::test_book_chapters_schema_contract()` — контракт колонок `book_chapters`, которые пишет `populate\book_helper`.
+- `quiz_test::test_import_sql_schema_contract()` — контракт колонок `question_bank_entries`/`question_versions`/`question`, которые читает `import_xml::load_existing_question_names()`.
+
+### Изменено (версии)
+- PHP-плагин `local_mcp`: `$plugin->version = 2026121902`, `$plugin->release = '0.10.4'`, `$plugin->maturity = MATURITY_BETA`.
+- Python MCP-сервер: версия `0.10.4` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: `OK (144 tests, 948 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4.13 (staging, Moodle 5.3.2); `php -l` по всему плагину — без ошибок; `phpcs --standard=moodle` по изменённым файлам — 0 нарушений.
+- Python: `ruff check` — All checks passed; `uv lock --check` — OK; `pytest` — 202 passed.
+
 ## [0.10.3] - 2026-12-19
 
 Security-патч по итогам внешнего аудита (6 находок). Находки #4 (CLI-маскировка
