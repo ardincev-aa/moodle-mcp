@@ -164,4 +164,62 @@ final class setup_test extends \advanced_testcase {
         $this->assertTrue($diag['user_and_token']['authorised']);
         $this->assertTrue($diag['user_and_token']['has_valid_token']);
     }
+
+    /**
+     * validate_iprestriction() returns an empty string for empty or blank input.
+     */
+    public function test_validate_iprestriction_empty(): void {
+        $this->assertSame('', role_manager::validate_iprestriction(''));
+        $this->assertSame('', role_manager::validate_iprestriction("  \t\n "));
+    }
+
+    /**
+     * validate_iprestriction() accepts comma, semicolon, whitespace and newline separators.
+     */
+    public function test_validate_iprestriction_normalises_separators(): void {
+        $this->assertSame(
+            '10.0.0.0/8,192.168.1.10',
+            role_manager::validate_iprestriction('10.0.0.0/8, 192.168.1.10')
+        );
+        $this->assertSame(
+            '10.0.0.0/8,192.168.1.10,2001:db8::/32',
+            role_manager::validate_iprestriction("10.0.0.0/8; 192.168.1.10\n2001:db8::/32")
+        );
+        $this->assertSame(
+            '192.168.1.1-192.168.1.20,10.1',
+            role_manager::validate_iprestriction("192.168.1.1-192.168.1.20\t10.1")
+        );
+    }
+
+    /**
+     * validate_iprestriction() rejects malformed entries and reports the offending entry.
+     */
+    public function test_validate_iprestriction_rejects_malformed_entries(): void {
+        foreach (['10.0.0.0/8,not-an-ip', '10.0.0.0/33', '<script>alert(1)</script>', '10.0.0.0/8; garbage'] as $input) {
+            try {
+                role_manager::validate_iprestriction($input);
+                $this->fail('Expected invalid_parameter_exception for input: ' . $input);
+            } catch (\invalid_parameter_exception $e) {
+                $this->assertStringContainsString('Invalid IP restriction entry', (string) $e->debuginfo);
+            }
+        }
+    }
+
+    /**
+     * ensure_service_user() refuses a malformed IP restriction before creating a token.
+     */
+    public function test_ensure_service_user_rejects_invalid_iprestriction(): void {
+        global $DB;
+
+        role_manager::enable_webservices_and_rest();
+        try {
+            role_manager::ensure_service_user('mcp_service_badip', 'mcp', false, '10.0.0.0/8;not-an-ip');
+            $this->fail('Expected invalid_parameter_exception for a malformed IP restriction');
+        } catch (\invalid_parameter_exception $e) {
+            $this->assertStringContainsString('not-an-ip', (string) $e->debuginfo);
+        }
+        $this->assertFalse(
+            $DB->record_exists('user', ['username' => 'mcp_service_badip'])
+        );
+    }
 }

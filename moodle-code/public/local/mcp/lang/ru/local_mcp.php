@@ -106,6 +106,7 @@ $string['setupcolstatus'] = 'Статус';
 $string['setupcreated'] = ' (создан)';
 $string['setupdiagnostics'] = 'Диагностика настройки';
 $string['setupenvblock'] = 'Скопируйте эти значения в файл .env MCP-сервера (токен показывается только один раз):';
+$string['setupiprestrictioninvalid'] = 'Недопустимое ограничение по IP';
 $string['setupiprestrictionlabel'] = 'Ограничение по IP (необязательно)';
 $string['setuppagetitle'] = 'Настройка сервисного аккаунта MCP';
 $string['setupprovisionbutton'] = 'Включить веб-сервисы и создать сервисного пользователя';

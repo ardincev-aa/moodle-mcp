@@ -38,6 +38,8 @@ $PAGE->set_heading(get_string('setuppagetitle', 'local_mcp'));
 
 $token = null;
 $notices = [];
+$errors = [];
+$iprestriction = '';
 
 if (data_submitted() && confirm_sesskey()) {
     $action = required_param('action', PARAM_ALPHA);
@@ -50,13 +52,26 @@ if (data_submitted() && confirm_sesskey()) {
     } else if ($action === 'provision') {
         $username = optional_param('username', 'mcp_service', PARAM_USERNAME);
         $rotatetoken = optional_param('rotatetoken', 0, PARAM_BOOL);
-        $iprestriction = optional_param('iprestriction', '', PARAM_RAW_TRIMMED);
-        role_manager::enable_webservices_and_rest();
-        $result = role_manager::ensure_service_user($username, 'mcp', $rotatetoken, $iprestriction);
-        $token = $result['token'];
-        $notices[] = get_string('setupprovisioned', 'local_mcp', $result['username'])
-            . ($result['created'] ? get_string('setupcreated', 'local_mcp') : '')
-            . ($result['token_rotated'] ? get_string('setuptokenrotated', 'local_mcp') : '');
+        // Raw input is accepted only because validate_iprestriction() enforces a strict whitelist.
+        $iprestriction = optional_param('iprestriction', '', PARAM_RAW);
+        $ipvalid = true;
+        try {
+            $iprestriction = role_manager::validate_iprestriction($iprestriction);
+        } catch (\invalid_parameter_exception $e) {
+            $ipvalid = false;
+            $detail = trim((string) $e->debuginfo);
+            $errors[] = get_string('setupiprestrictioninvalid', 'local_mcp')
+                . ': ' . s($e->getMessage())
+                . ($detail === '' ? '' : ' (' . s($detail) . ')');
+        }
+        if ($ipvalid) {
+            role_manager::enable_webservices_and_rest();
+            $result = role_manager::ensure_service_user($username, 'mcp', $rotatetoken, $iprestriction);
+            $token = $result['token'];
+            $notices[] = get_string('setupprovisioned', 'local_mcp', $result['username'])
+                . ($result['created'] ? get_string('setupcreated', 'local_mcp') : '')
+                . ($result['token_rotated'] ? get_string('setuptokenrotated', 'local_mcp') : '');
+        }
     } else {
         $notices[] = get_string('setupunknownaction', 'local_mcp');
     }
@@ -66,6 +81,9 @@ $diagnostics = role_manager::run_diagnostics();
 
 echo $OUTPUT->header();
 
+foreach ($errors as $error) {
+    echo \core\notification::error($error);
+}
 foreach ($notices as $notice) {
     echo \core\notification::success($notice);
 }
@@ -184,7 +202,7 @@ echo html_writer::empty_tag('input', [
     'type' => 'text',
     'name' => 'iprestriction',
     'id' => 'mcpiptestriction',
-    'value' => '',
+    'value' => $iprestriction,
     'class' => 'form-control',
 ]);
 echo html_writer::end_div();

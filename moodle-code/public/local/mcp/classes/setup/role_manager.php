@@ -393,23 +393,23 @@ class role_manager {
     /**
      * Validate and normalise an IP restriction list for the service token.
      *
-     * The value is a comma-separated list of subnet definitions understood by
-     * address_in_subnet(). Every entry must be syntactically valid; empty entries
-     * and junk characters are rejected so garbage cannot be stored in the token.
+     * The value is a list of subnet definitions understood by address_in_subnet(),
+     * separated by commas, semicolons, whitespace or newlines. Every non-empty
+     * entry must be syntactically valid; junk characters are rejected so garbage
+     * cannot be stored in the token.
      *
-     * @param string $iprestriction Comma-separated IP/subnet list (empty = unrestricted).
+     * @param string $iprestriction IP/subnet list (empty = unrestricted).
      * @return string Normalised list (trimmed entries joined by commas).
      * @throws \invalid_parameter_exception When an entry is not a valid subnet specification.
      */
-    private static function validate_iprestriction(string $iprestriction): string {
-        $iprestriction = trim($iprestriction);
-        if ($iprestriction === '') {
+    public static function validate_iprestriction(string $iprestriction): string {
+        $entries = preg_split('/[\s,;]+/', trim($iprestriction), -1, PREG_SPLIT_NO_EMPTY);
+        if ($entries === false || $entries === []) {
             return '';
         }
         $clean = [];
-        foreach (explode(',', $iprestriction) as $entry) {
-            $entry = trim($entry);
-            if ($entry === '' || !self::is_valid_subnet_spec($entry)) {
+        foreach ($entries as $entry) {
+            if (!self::is_valid_subnet_spec($entry)) {
                 throw new \invalid_parameter_exception(
                     'Invalid IP restriction entry: ' . $entry
                 );

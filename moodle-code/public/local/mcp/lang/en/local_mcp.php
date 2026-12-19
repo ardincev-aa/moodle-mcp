@@ -106,6 +106,7 @@ $string['setupcolstatus'] = 'Status';
 $string['setupcreated'] = ' (created)';
 $string['setupdiagnostics'] = 'Setup diagnostics';
 $string['setupenvblock'] = 'Copy these values into the MCP server .env file (the token is shown only once):';
+$string['setupiprestrictioninvalid'] = 'Invalid IP restriction';
 $string['setupiprestrictionlabel'] = 'IP restriction (optional)';
 $string['setuppagetitle'] = 'MCP service account setup';
 $string['setupprovisionbutton'] = 'Enable web services and provision service user';
