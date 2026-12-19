@@ -252,6 +252,8 @@ class populate_course extends external_api {
         // A module declaring an idnumber may be matched in another section, so its current row
         // must survive the leftover cleanup of the section it still belongs to.
         $claimedidnumbers = self::collect_claimed_idnumbers((array) $sections);
+        // Intra-payload duplicate idnumbers: the first module keeps the idnumber, later ones are skipped.
+        $duplicateidnumberpositions = self::collect_duplicate_idnumber_positions((array) $sections, $warnings);
         // Course-wide idnumber index (replace mode only): built once so a renamed or moved
         // activity keeps its cmid; process_module() refreshes it after every move.
         $idnumberindex = [];
@@ -326,6 +328,10 @@ class populate_course extends external_api {
 
             // Create or update the requested modules in schema order.
             foreach ($modules as $mindex => $module) {
+                if (isset($duplicateidnumberpositions[$index][$mindex])) {
+                    // The idnumber was already claimed by an earlier module of this request.
+                    continue;
+                }
                 $failure = self::process_module(
                     $course,
                     (object) $section,
@@ -567,6 +573,43 @@ class populate_course extends external_api {
             }
         }
         return $claimed;
+    }
+
+    /**
+     * Find duplicate idnumbers declared inside the request payload itself.
+     *
+     * Only intra-payload duplicates are reported: the first module carrying a non-empty idnumber
+     * keeps it, later modules with the same "modname|lowercase idnumber" key are skipped with a
+     * populateidnumberdup warning. Empty idnumbers are never duplicates.
+     *
+     * @param array $sections Validated section definitions of the request.
+     * @param array &$warnings Warning list, appended with populateidnumberdup entries.
+     * @return array Map section index => map module index => true for modules to skip.
+     */
+    protected static function collect_duplicate_idnumber_positions(array $sections, array &$warnings): array {
+        $seen = [];
+        $skip = [];
+        foreach ($sections as $sindex => $rawsection) {
+            $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
+            foreach ($modules as $mindex => $module) {
+                $modname = mb_strtolower(trim((string) ($module['modname'] ?? '')));
+                $idnumber = trim((string) ($module['idnumber'] ?? ''));
+                if ($modname === '' || $idnumber === '') {
+                    continue;
+                }
+                $key = $modname . '|' . mb_strtolower($idnumber);
+                if (isset($seen[$key])) {
+                    $skip[$sindex][$mindex] = true;
+                    $modulename = trim((string) ($module['name'] ?? ''));
+                    $warnings[] = ['warningcode' => 'populateidnumberdup',
+                        'item' => $modulename !== '' ? $modulename : 'sections[' . $sindex . '].modules[' . $mindex . ']',
+                        'message' => get_string('populateerror_idnumberdup', 'local_mcp')];
+                    continue;
+                }
+                $seen[$key] = true;
+            }
+        }
+        return $skip;
     }
 
     /**
@@ -1099,16 +1142,16 @@ class populate_course extends external_api {
             $issectionnew || ($name !== ''
                 && content_helper::collation_key((string) $section->name) !== content_helper::collation_key($name))
                 || (int) $section->visible !== $visible
+                || content_helper::collation_key((string) $section->summary) !== content_helper::collation_key($summary)
         ) {
             $sectiondata = (object) [
                 'summaryformat' => FORMAT_HTML,
                 'visible' => $visible,
+                // Always send the summary so an empty value clears the stored one (#63).
+                'summary' => $summary,
             ];
             if ($name !== '') {
                 $sectiondata->name = $name;
-            }
-            if ($summary !== '') {
-                $sectiondata->summary = $summary;
             }
             try {
                 course_update_section($course, $section, $sectiondata);

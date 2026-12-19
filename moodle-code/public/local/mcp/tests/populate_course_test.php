@@ -2706,4 +2706,128 @@ XML;
             );
         }
     }
+
+    /**
+     * Issue #63: a changed section summary must be persisted and an empty summary must clear it.
+     */
+    public function test_populate_course_section_summary_updated_and_cleared(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course(['numsections' => 1]);
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'name' => 'Summary section',
+            'summary' => '<p>Initial summary</p>',
+            'visible' => 1,
+            'modules' => [],
+        ]];
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($result['success']);
+        $sectionid = (int) $DB->get_field(
+            'course_sections',
+            'id',
+            ['course' => $courseid, 'section' => 1],
+            MUST_EXIST
+        );
+        $this->assertStringContainsString(
+            'Initial summary',
+            (string) $DB->get_field('course_sections', 'summary', ['id' => $sectionid])
+        );
+
+        // Change the summary only: no name/visibility change, yet it must be persisted.
+        $sections[0]['summary'] = '<p>Updated summary</p>';
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertStringContainsString(
+            'Updated summary',
+            (string) $DB->get_field('course_sections', 'summary', ['id' => $sectionid]),
+            'A changed section summary must be saved (#63).'
+        );
+
+        // An empty summary must clear the stored value.
+        $sections[0]['summary'] = '';
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(
+            '',
+            trim((string) $DB->get_field('course_sections', 'summary', ['id' => $sectionid])),
+            'An empty section summary must clear the stored value (#63).'
+        );
+    }
+
+    /**
+     * Issue #58: duplicate idnumbers inside one request payload keep the first module and skip later ones.
+     */
+    public function test_populate_course_duplicate_idnumber_in_payload_skipped(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [
+                [
+                    'modname' => 'page',
+                    'name' => 'First Page',
+                    'content' => '<p>First body</p>',
+                    'idnumber' => 'DUP-1',
+                    'visible' => 1,
+                ],
+                [
+                    'modname' => 'page',
+                    'name' => 'Second Page',
+                    'content' => '<p>Second body</p>',
+                    'idnumber' => 'DUP-1',
+                    'visible' => 1,
+                ],
+                [
+                    'modname' => 'page',
+                    'name' => 'Third Page',
+                    'content' => '<p>Third body</p>',
+                    'idnumber' => 'DUP-2',
+                    'visible' => 1,
+                ],
+            ],
+        ]];
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(
+            2,
+            (int) $result['modulescreated'],
+            'The module with the duplicate idnumber must be skipped.'
+        );
+        $this->assertCount(2, $result['modules']);
+        $this->assertSame('First Page', (string) $result['modules'][0]['name']);
+        $this->assertSame('Third Page', (string) $result['modules'][1]['name']);
+
+        $codes = array_column((array) $result['warnings'], 'warningcode');
+        $this->assertSame(
+            1,
+            count(array_keys($codes, 'populateidnumberdup', true)),
+            'The skipped duplicate must emit exactly one populateidnumberdup warning.'
+        );
+
+        // Only the two non-duplicate modules exist in the course module table.
+        $idnumbers = $DB->get_fieldset_select('course_modules', 'idnumber', 'course = ?', [$courseid]);
+        $this->assertSame(2, count($idnumbers));
+    }
 }

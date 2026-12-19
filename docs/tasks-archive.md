@@ -4,6 +4,22 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-19 → v0.10.2: патч-релиз по issues #56–#63
+
+- **Шаг 0 (Python):** pin `mcp[cli]>=2.3,<2.5` (`pyproject.toml`), версионно-независимый тест схемы тула (`type`/`$ref`).
+- **Шаг 1 (#59, Python):** `MoodleClient._failure_from_warnings()` — `message`/`warningcode` из первого словаря `warnings[]` в `MoodleApiError`.
+- **Шаг 2 (#60, Python):** `quiz_xml._check_shortanswer()` — warning о пустом `<feedback>` у варианта ответа `shortanswer`.
+- **Шаг 3 (#57/#61/#62, Python):** `UpdateModuleSchema` — все поля кроме `cmid` опциональны; payload из `model_fields_set`, явный `""` очищает `intro`/`content`.
+- **Шаг 4 (#56, Python):** `_build_materials_text()` обрезает первый блок по остатку `max_chars` (`[TRUNCATED: ...]`), обновляет `modules[i]`/корневой `truncated`.
+- **Шаг 5 (#58, Python):** `CourseSchema.check_unique_idnumbers()` — дубль непустого `idnumber` → `ValidationError` → `ToolFailure`.
+- **Шаг 6 (#57/#61/#62, PHP):** `update_module` WS — `VALUE_DEFAULT, null` у опциональных полей, `module_updater` пробрасывает `null` без кастов.
+- **Шаг 7 (#57/#61/#62, PHP):** `module_processor::update_module()` — `null` → из БД, `""` → очистить; `set_coursemodule_visible(..., false)` при изменении `visible`.
+- **Шаг 8 (#63, PHP):** `populate_course::resolve_and_prepare_section()` — учёт `summary` в условии обновления, пустой `summary` очищает поле; тест `test_populate_course_section_summary_updated_and_cleared()`.
+- **Шаг 9 (#58, PHP):** `populate_course::collect_duplicate_idnumber_positions()` — дубли `idnumber` внутри payload пропускаются с warning `populateidnumberdup`; тест `test_populate_course_duplicate_idnumber_in_payload_skipped()`.
+- **Шаг 10 (Docs):** `docs/API.md` (#56/#57/#58/#60/#61/#62/#63 + pin `mcp[cli]>=2.3,<2.5`), `CHANGELOG.md` (v0.10.2), `.clinerules/moodle-api-notes.md` (сигнатура `update_module` с `null`, семантика `summary`/дублей `idnumber`).
+- **Шаг 11 (Docs/верификация):** PHPUnit `local_mcp_testsuite` на PostgreSQL 17.12 (dev) и MySQL 8.4 (staging) — `OK (135 tests, 906 assertions)`; ручная REST-сверка на `localhost:8081` не выполнялась — эквивалентные сценарии закрыты PHPUnit-тестами `test_update_omitted_visible_keeps_current_state()` и `test_update_null_intro_keeps_and_empty_intro_clears()`; `ruff check` — All checks passed, `pytest` — 202 passed.
+- **Гейты:** `phpcs --standard=moodle` по изменённым файлам — 0 нарушений; `php -l` по всем `*.php` плагина — без ошибок.
+
 ## 2026-12-17 → v0.9.0: автонастройка роли `mcp_service`, CLI и UI-мастер (#50)
 
 - **Шаг 1 (PHP):** `classes/setup/role_manager.php` — константы, `get_required_capabilities()` (34 capability), `ensure_role()`, `enable_webservices_and_rest()`.

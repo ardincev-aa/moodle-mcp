@@ -9,6 +9,7 @@
 - `courseid` / `course_id` у инструментов чтения, очистки и загрузки принимает числовой id или `shortname` (резолв через `local_mcp_find_courses`: точное регистронезависимое совпадение; не найдено/неоднозначно → ошибка).
 - Булевы параметры payload WS клиент сериализует как `1`/`0` (`normalize_ws_bool()`), т.к. `PARAM_BOOL` не принимает `true`/`false`.
 - `warningcode` в ответах WS — `PARAM_ALPHANUM` (без `_`).
+- Версия MCP SDK зафиксирована: `mcp[cli]>=2.3,<2.5` (`pyproject.toml`); на `mcp 2.4.0` меняется `title` в схеме инструмента.
 - Архитектурный контекст и правила доступа — `docs/ARCHITECTURE.md`. Подключение клиентов — `docs/MCP_CLIENTS.md`.
 
 ## 1. MCP-инструменты (11)
@@ -37,7 +38,7 @@
 
 ### 1.2. `validate_quiz_xml(xmlcontent)`
 
-Локальная проверка Moodle XML: синтаксис (`xml.etree.ElementTree`), корень `<quiz>`, наличие `<question type="...">`; семантика `truefalse` (пара `fraction=100/0`, отсутствие инверсии feedback, тексты ответов строго `true`/`false` — иначе warning), `shortanswer` (`<usecase>` 0|1, ответ с `fraction="100"`), CJK рядом с кириллицей/латиницей; warnings: пустой feedback, смешение алфавитов в слове, неэкранированные `<...>` вне whitelist.
+Локальная проверка Moodle XML: синтаксис (`xml.etree.ElementTree`), корень `<quiz>`, наличие `<question type="...">`; семантика `truefalse` (пара `fraction=100/0`, отсутствие инверсии feedback, тексты ответов строго `true`/`false` — иначе warning), `shortanswer` (`<usecase>` 0|1, ответ с `fraction="100"`), CJK рядом с кириллицей/латиницей; warnings: пустой feedback (в т.ч. у каждого варианта ответа `shortanswer`), смешение алфавитов в слове, неэкранированные `<...>` вне whitelist.
 
 **Ответ:** `{"valid": true, "question_count": int, "types": {...}, "warnings"?: [str]}` либо `{"valid": false, "error": str}`.
 
@@ -61,7 +62,7 @@
 
 ### 1.6. `get_course_materials(courseid, cmids, max_chars=60000)`
 
-Пакетное чтение очищенного текста/Markdown модулей (WS `local_mcp_get_module_content`). Поддерживаются `page`, `book`, `label`, `resource`, `quiz`, `assign`, `url`. При превышении `max_chars` текст обрезается маркером `[TRUNCATED: ...]`, пропущенные `cmid` — в `omitted_cmids`.
+Пакетное чтение очищенного текста/Markdown модулей (WS `local_mcp_get_module_content`). Поддерживаются `page`, `book`, `label`, `resource`, `quiz`, `assign`, `url`. При превышении `max_chars` текст обрезается маркером `[TRUNCATED: ...]`, пропущенные `cmid` — в `omitted_cmids`. Первый (или единственный) модуль тоже обрезается по остатку `max_chars`: его `content` в `modules[]` возвращается усечённым (`truncated=true`), в `omitted_cmids` попадают только полностью пропущенные модули.
 
 **Ответ:** `{"success": true, "courseid": int, "materials": str, "total_chars": int, "returned_chars": int, "truncated": bool, "omitted_cmids": [int], "modules": [{cmid, modname, name, content, format, truncated, warnings?}], "warnings"?: [...]}` либо `ToolFailure`.
 
@@ -92,13 +93,16 @@
 | Поле | Тип / дефолт | Назначение |
 |---|---|---|
 | `cmid` | `int` (обязателен) | ID модуля курса |
-| `name`, `intro`, `content` | `str`, default `""` | Название/описание/контент (Markdown → HTML) |
-| `chapters` | `list[{title, content="", subchapter=0}]` | Главы книги |
-| `externalurl` | `str`, default `""` | URL для `mod_url` |
+| `name` | `str \| None`, `min_length=1` | Название (`None` — не менять; пустая строка отклоняется валидатором) |
+| `intro`, `content` | `str \| None`, default `None` | Описание/контент (Markdown → HTML); `None` — не менять, `""` — очистить |
+| `chapters` | `list[{title, content="", subchapter=0}]` | Главы книги (отправляются только при явном задании) |
+| `externalurl` | `str \| None`, default `None` | URL для `mod_url` (`None`/`""` — не менять) |
 | `file_path` / `filename` + `file_content_base64` | `str` | Источник файла `resource` (XOR; `file_path` резолвится от `RESOURCE_ROOT`) |
-| `display` | `int` 0..6, default `0` | Режим отображения `resource`/`url` |
+| `display` | `int \| None`, 0..6 | Режим отображения `resource`/`url` (`None` — не менять) |
 | `idnumber` | `str \| None` (≤ 100) | Идентификатор модуля (пустое значение не затирает) |
-| `visible` | `int` 0\|1, default `1` | Видимость модуля |
+| `visible` | `int \| None`, 0\|1 | Видимость модуля (`None` — не менять) |
+
+Все поля кроме `cmid` опциональны. В WS уходят только явно переданные поля (`model_fields_set`): `None`/отсутствие — оставить значение из БД, явная пустая строка `""` для `intro`/`content` — очистить поле; `visible=None` не меняет видимость модуля.
 
 **Ответ:** `{"success": bool, "cmid": int, "action": "updated", "warnings"?: [...]}` либо `ToolFailure`. Коды ошибок/предупреждений: `updatemodnotfound`, `updatemodunsupported`, `updatemodidnumbertoolong`, `resourcerootdenied`.
 
@@ -109,6 +113,7 @@
 - `mode="replace"` — обновляет модули целевых секций на месте (сохранение `cmid`/`instance`), удаляет отсутствующие в схеме модули (включая непереданные секции с `section > 0`); `mode="append"` — только добавляет.
 - `allow_shrink=true` — разрешить `replace` quiz меньшим числом вопросов (иначе `quizshrinkblocked`).
 - `visible_on_create` — видимость курса только при создании (0 скрыт / 1 виден).
+- Повтор непустого `idnumber` внутри схемы (`modules` всех секций) → `ValidationError` → `ToolFailure` до сетевых вызовов (#58).
 
 **Ответ:** `{"courseid", "categoryid", "created", "sectionsprocessed", "modulescreated", "modulesupdated", "modulesdeleted", "modules": [{modname, name, action ("created"|"updated"), cmid}], "warnings"?: [...]}` либо `ToolFailure`.
 
@@ -146,6 +151,10 @@
 | `local_mcp_delete_empty_sections` | пусто (`''`); `moodle/course:update` в `execute()` | `courseid`, `dryrun` | `success`, `courseid`, `deletedcount`, `sections[]` (`{section, name}`), `warnings[]` |
 | `local_mcp_upload_draft_file` | пусто (`''`); `moodle/user:manageownfiles` в `context_user` | `filename`, `contentbase64` (≤ 15 МБ), `draftitemid` (0 — новая зона) | `success`, `draftitemid`, `filename`, `filesize`, `warnings[]` |
 | `local_mcp_update_module` | пусто (`''`); `moodle/course:manageactivities` в `module_updater` | `cmid`, `name`, `intro`, `content`, `chapters[]`, `externalurl`, `draftitemid`, `display`, `idnumber`, `visible` | `success`, `cmid`, `action` (`updated`), `warnings[]`; ошибки: `updatemodnotfound`, `updatemodunsupported`, `updatemodidnumbertoolong` |
+
+Особенности `local_mcp_update_module`: параметры `name`/`intro`/`content`/`externalurl`/`display`/`visible` принимают `null` (`VALUE_DEFAULT`): отсутствующее значение → поле остаётся из БД, явная пустая строка `intro`/`content` → очистка поля; `visible` применяется, только если передан и отличается от текущего (`set_coursemodule_visible()`).
+
+Особенности `local_mcp_populate_course`: повтор непустого `idnumber` **внутри входящего payload** — первый модуль остаётся, последующие дубли пропускаются с warning `populateidnumberdup` (#58); изменение `summary` секции сохраняется, пустой `summary` очищает поле (#63).
 
 ### 2.2. Чтение
 

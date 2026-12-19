@@ -105,7 +105,7 @@
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate/module_processor.php`; `phpcbf`/`phpcs --standard=moodle`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
   - **⚠️ Порядок кэша:** `rebuild_course_cache()` вызывается ПОСЛЕ `module_processor::update_module()` на обоих call-сайтах — `module_updater.php:102` и `populate_course.php:401` (сверить номера строк при правке; `set_coursemodule_visible` с `rebuildcache=false` оставляет кэш «грязным» до этого внешнего сброса).
 
-- [ ] **Шаг 8:** #63 — учитывать изменение `summary` секции
+- [x] **Шаг 8:** #63 — учитывать изменение `summary` секции
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1223)
   - **Точка правки:** `populate_course::resolve_and_prepare_section()` — якорь; строки 1096–1124 — подсказка
@@ -117,7 +117,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate_course.php`; `phpcs`; `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 9:** #58 (путь B) — предпроверка дублей `idnumber` внутри payload (прямой REST WS)
+- [x] **Шаг 9:** #58 (путь B) — предпроверка дублей `idnumber` внутри payload (прямой REST WS)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1223)
   - **Точка правки:** `populate_course::collect_claimed_idnumbers()` — якорь; строки 557–575 (+ предпроверка в `execute()` ~254)
@@ -131,7 +131,7 @@
 
 ## Этап 3 — Документация и верификация
 
-- [ ] **Шаг 10:** Синхронизация `docs/API.md` + `CHANGELOG.md`
+- [x] **Шаг 10:** Синхронизация `docs/API.md` + `CHANGELOG.md`
   - **Слой:** Docs
   - **Файлы:** `docs/API.md`, `CHANGELOG.md`
   - **Строк изменяется:** ~60
@@ -142,7 +142,7 @@
   - **Зависимости:** шаги 0–9
   - **Проверка:** ревью diff (markdown)
 
-- [ ] **Шаг 11:** Регрессионный чек-лист #56–#63 на обеих СУБД + архив
+- [x] **Шаг 11:** Регрессионный чек-лист #56–#63 на обеих СУБД + архив
   - **Слой:** Docs
   - **Файлы:** `docs/tasks-archive.md`
   - **Строк изменяется:** ~25

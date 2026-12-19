@@ -2,6 +2,27 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.10.2] - 2026-12-19
+
+Патч-релиз по issues #56–#63: точечное `update_module` без затирания полей,
+валидация дублей `idnumber`, обрезка первого модуля по `max_chars`, предупреждение
+о пустом `feedback` у `shortanswer`, учёт `summary` секции и pin версии MCP SDK.
+
+### Исправлено
+- **`update_module` затирал незаданные поля (#57/#61/#62):** `UpdateModuleSchema` (Python) — все поля кроме `cmid` опциональны (`name: str | None` с `min_length=1`, `intro/content/externalurl/display/visible: ... | None = None`), в WS уходят только явно переданные поля (`model_fields_set`). PHP WS `local_mcp_update_module`: параметры принимают `null` (`VALUE_DEFAULT`), `module_processor::update_module()` читает текущие значения из БД до перезаписи: `null` → оставить из БД, явная пустая строка `intro`/`content` → очистить; `visible` применяется только если передан и отличается от текущего (`set_coursemodule_visible()`).
+- **Дубли `idnumber` (#58):** MCP `build_or_update_course` — `CourseSchema` (`@model_validator`) отклоняет повтор непустого `idnumber` как `ValidationError` → `ToolFailure` до сетевых вызовов; прямой REST `local_mcp_populate_course` — предпроверка внутри payload (`collect_duplicate_idnumber_positions()`): первый модуль остаётся, последующие дубли пропускаются с warning `populateidnumberdup`.
+- **Обрезка первого модуля по `max_chars` (#56):** `_build_materials_text()` (`server.py`) обрезает первый/единственный блок по остатку `max_chars` маркером `[TRUNCATED: ...]`; `modules[i].content`/`truncated` и корневой `truncated` обновляются, `omitted_cmids` — только полностью пропущенные модули; `returned_chars == len(materials)`, `total_chars` — полный объём.
+- **Warning о пустом `feedback` у `shortanswer` (#60):** `quiz_xml._check_shortanswer()` добавляет warning для каждого варианта ответа с пустым `<feedback>`; правило едино для `generate_quiz_xml` и `validate_quiz_xml`.
+- **`summary` секции не обновлялась (#63):** `populate_course::resolve_and_prepare_section()` учитывает отличие `summary` в условии обновления (сравнение через `content_helper::collation_key()`), всегда передаёт `summary` в `course_update_section()` — пустой `summary` очищает поле.
+- **Потеря `errorcode`/`message` из `warnings` WS (#59):** `MoodleClient._failure_from_warnings()` (`moodle_client.py`) извлекает `message` и `warningcode` из первого словаря `warnings[]` в `MoodleApiError`.
+
+### Python
+- Pin `mcp[cli]>=2.3,<2.5` в `mcp-server/pyproject.toml` (на `mcp 2.4.0` меняется `title` в схеме инструмента); тест схемы тула сделан версионно-независимым (`type`/`$ref`).
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: `OK (135 tests, 906 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4 (staging); `phpcs --standard=moodle` по изменённым файлам — 0 нарушений.
+- Python: `ruff check` — All checks passed; `pytest` — 202 passed.
+
 ## [0.10.1] - 2026-12-18
 
 Патч-релиз по итогам аудита v0.10.0: порядок проверки токена в WS, экономичные

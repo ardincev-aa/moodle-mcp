@@ -298,4 +298,77 @@ final class update_module_test extends externallib_testcase {
         $this->assertSame('updatemodnotfound', $result['warnings'][0]['warningcode']);
         $this->assertDebuggingCalled();
     }
+
+    /**
+     * Test that an omitted visible keeps the stored visibility and an explicit 0 hides the module (#57).
+     */
+    public function test_update_omitted_visible_keeps_current_state(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'page', ['name' => 'Visible Page']);
+
+        $hidden = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, visible: 0)
+        );
+        $this->assertTrue($hidden['success']);
+        $this->assertSame(0, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid]));
+
+        // A later call that omits visible (null) must not make the module visible again.
+        $kept = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, idnumber: 'KEEP-VISIBLE-OMITTED')
+        );
+        $this->assertTrue($kept['success']);
+        $this->assertSame(
+            0,
+            (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid]),
+            'An omitted visible parameter must not change the stored visibility.'
+        );
+        $this->assertSame('KEEP-VISIBLE-OMITTED', $DB->get_field('course_modules', 'idnumber', ['id' => $cmid]));
+        $pageid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+        $this->assertSame(
+            'Visible Page',
+            (string) $DB->get_field('page', 'name', ['id' => $pageid]),
+            'An omitted name must keep the stored activity name.'
+        );
+    }
+
+    /**
+     * Test that null intro keeps the stored intro while an explicit empty string clears it (#61).
+     */
+    public function test_update_null_intro_keeps_and_empty_intro_clears(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'page', ['intro' => '<p>Original intro</p>']);
+        $pageid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+
+        // Intro omitted (null), content provided: the stored intro must survive.
+        $result = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, content: '<p>Fresh content</p>')
+        );
+        $this->assertTrue($result['success']);
+        $page = $DB->get_record('page', ['id' => $pageid], '*', MUST_EXIST);
+        $this->assertStringContainsString('Original intro', (string) $page->intro);
+        $this->assertStringContainsString('Fresh content', (string) $page->content);
+
+        // Intro explicitly set to an empty string: the stored intro must be cleared.
+        $result = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, intro: '')
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame(
+            '',
+            trim((string) $DB->get_field('page', 'intro', ['id' => $pageid])),
+            'An explicit empty intro must clear the stored intro.'
+        );
+    }
 }
