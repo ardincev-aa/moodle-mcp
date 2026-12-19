@@ -287,6 +287,51 @@ def test_update_success_false_becomes_tool_failure() -> None:
     assert "Обновление модуля не выполнено" in result["error"]
 
 
+def test_update_success_false_extracts_warning_message_and_errorcode() -> None:
+    """success=false + dict warning → errorcode=warningcode, текст из message (#59)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "success": False,
+                "warnings": [
+                    {
+                        "warningcode": "populateidnumbertoolong",
+                        "item": "page-1",
+                        "message": "idnumber слишком длинный",
+                    }
+                ],
+            },
+        )
+
+    schema = UpdateModuleSchema(cmid=201, name="X")
+    result = _update_module_impl(
+        make_settings(), 201, schema, moodle_transport=httpx.MockTransport(handler)
+    )
+    assert result["success"] is False
+    assert result.get("errorcode") == "populateidnumbertoolong"
+    assert "idnumber слишком длинный" in str(result["error"])
+
+
+def test_update_success_false_falls_back_to_joined_warnings() -> None:
+    """success=false + не-словарные warnings → fallback: склейка первых пяти (#59)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"success": False, "warnings": ["ошибка один", "ошибка два"]},
+        )
+
+    schema = UpdateModuleSchema(cmid=202, name="X")
+    result = _update_module_impl(
+        make_settings(), 202, schema, moodle_transport=httpx.MockTransport(handler)
+    )
+    assert result["success"] is False
+    assert "ошибка один; ошибка два" in str(result["error"])
+    assert "errorcode" not in result
+
+
 def test_client_update_module_posts_cmid_and_payload() -> None:
     """MoodleClient.update_module шлёт cmid и payload и разбирает ответ WS."""
     captured: dict[str, str] = {}

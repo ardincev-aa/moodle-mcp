@@ -2707,8 +2707,9 @@ def test_cleanup_empty_sections_moodle_api_error() -> None:
     )
     assert result["success"] is False
     assert "Удаление пустых секций не выполнено" in result["error"]
-    # _post_ws бросает MoodleApiError без errorcode при success=false.
-    assert "errorcode" not in result
+    # _post_ws извлекает message/warningcode из dict-warning (#59).
+    assert result.get("errorcode") == "deleteerrordb"
+    assert "DB error" in result["error"]
 
 
 def test_cleanup_empty_sections_tool_forwards_args(

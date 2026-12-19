@@ -105,6 +105,26 @@ class MoodleHTTPError(MoodleApiError):
         self.status_code = status_code
 
 
+def _failure_from_warnings(warnings: list[object], failure_detail: str) -> MoodleApiError:
+    """Собрать ``MoodleApiError`` из ``warnings`` ответа WS (``success=false``).
+
+    Если первый warning — словарь с ``message``/``warningcode``, человекочитаемый
+    текст и код ошибки пробрасываются в исключение (``errorcode`` виден вызывающему,
+    например в ``ToolFailure``); иначе fallback — первые пять warnings склеиваются
+    как есть.
+    """
+    if warnings and isinstance(warnings[0], dict):
+        first = cast("dict[str, object]", warnings[0])
+        message = str(first.get("message") or "")
+        warningcode = first.get("warningcode")
+        return MoodleApiError(
+            f"{failure_detail}: {message}",
+            errorcode=str(warningcode) if warningcode else None,
+        )
+    detail = "; ".join(str(w) for w in warnings[:5]) or "сервер не вернул success=true"
+    return MoodleApiError(f"{failure_detail}: {detail}")
+
+
 class Settings(BaseSettings):
     """Конфигурация из переменных окружения (и .env)."""
 
@@ -929,7 +949,6 @@ class MoodleClient:
 
         if not data.get("success"):
             warnings = data.get("warnings") or []
-            detail = "; ".join(str(w) for w in warnings[:5]) or "сервер не вернул success=true"
-            raise MoodleApiError(f"{failure_detail}: {detail}")
+            raise _failure_from_warnings(warnings, failure_detail)
 
         return data
