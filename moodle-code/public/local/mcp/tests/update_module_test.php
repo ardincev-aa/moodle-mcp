@@ -371,4 +371,94 @@ final class update_module_test extends externallib_testcase {
             'An explicit empty intro must clear the stored intro.'
         );
     }
+
+    /**
+     * Test that a page updated by name and visible only keeps its stored content and intro (#61).
+     */
+    public function test_update_page_preserves_content_and_intro_when_omitted(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'page', [
+            'name' => 'Original Page',
+            'intro' => '<p>Original intro</p>',
+            'content' => '<p>Original content</p>',
+        ]);
+        $pageid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+
+        $result = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, name: 'Renamed Page', visible: 1)
+        );
+        $this->assertTrue($result['success']);
+
+        $page = $DB->get_record('page', ['id' => $pageid], '*', MUST_EXIST);
+        $this->assertSame('Renamed Page', $page->name);
+        $this->assertStringContainsString('Original intro', (string) $page->intro);
+        $this->assertStringContainsString('Original content', (string) $page->content);
+    }
+
+    /**
+     * Test that a url updated without externalurl keeps the stored URL (#61).
+     */
+    public function test_update_url_preserves_externalurl_when_omitted(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'url', ['externalurl' => 'https://stored.example.com']);
+        $urlid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+
+        $result = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, 'Renamed URL', '', '', [], null, 0, null, '', null)
+        );
+        $this->assertTrue($result['success']);
+
+        $this->assertSame(
+            'https://stored.example.com',
+            (string) $DB->get_field('url', 'externalurl', ['id' => $urlid]),
+            'An omitted externalurl must keep the stored URL.'
+        );
+    }
+
+    /**
+     * Test that explicit content, intro and externalurl are applied on update (#61).
+     */
+    public function test_update_explicit_content_intro_and_externalurl(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $pagecmid = $this->create_module($course, 'page', [
+            'intro' => '<p>Old intro</p>',
+            'content' => '<p>Old content</p>',
+        ]);
+        $urlcmid = $this->create_module($course, 'url', ['externalurl' => 'https://old.example.com']);
+
+        $pageresult = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($pagecmid, intro: '<p>New intro</p>', content: '<p>New content</p>')
+        );
+        $this->assertTrue($pageresult['success']);
+        $pageid = (int) $DB->get_field('course_modules', 'instance', ['id' => $pagecmid]);
+        $page = $DB->get_record('page', ['id' => $pageid], '*', MUST_EXIST);
+        $this->assertStringContainsString('New intro', (string) $page->intro);
+        $this->assertStringContainsString('New content', (string) $page->content);
+
+        $urlresult = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($urlcmid, externalurl: 'https://new.example.com')
+        );
+        $this->assertTrue($urlresult['success']);
+        $urlid = (int) $DB->get_field('course_modules', 'instance', ['id' => $urlcmid]);
+        $this->assertSame(
+            'https://new.example.com',
+            (string) $DB->get_field('url', 'externalurl', ['id' => $urlid])
+        );
+    }
 }

@@ -17,7 +17,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/populate/module_processor.php`; `phpcbf --standard=moodle` + `phpcs --standard=moodle` (точечно); `vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 2:** #61 — PHPUnit-тесты сохранения `content`/`intro` у `page` и `externalurl` у `url`
+- [x] **Шаг 2:** #61 — PHPUnit-тесты сохранения `content`/`intro` у `page` и `externalurl` у `url`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/update_module_test.php` (374 строки, append)
   - **Точка правки:** новые методы класса (по якорю `update_module_test`)
