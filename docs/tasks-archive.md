@@ -4,6 +4,16 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-19 → v0.10.3: security-патч по 6 находкам внешнего аудита
+
+- **Шаг 1 (PHP):** #1 — `role_manager::validate_iprestriction()` стал `public static` (разбор через `preg_split('/[\s,;]+/', ...)`, каждый entry через `is_valid_subnet_spec()`/`cleanremoteaddr()`, пустой вход → `''`, некорректный → `invalid_parameter_exception`); `setup.php` — `PARAM_RAW`, try/catch → error-notice без вызова `ensure_service_user()`, поле формы экранируется; lang `setupiprestrictioninvalid`.
+- **Шаг 2 (PHP):** #2 — `content_helper::extract_pdf_text()`: temp `.txt` в `make_request_directory()`, гарантированная очистка `@unlink()` в `finally`.
+- **Шаг 3 (PHP):** #3 — `role_manager::ensure_service_user()`: событие `\core\event\webservice_token_created` (`objectid`, `relateduserid`, `other['auto']=false`, без snapshot) при создании/ротации токена; `setup.php` — `data-confirm` на `rotatetoken`, lang `setupconfirmrotate`.
+- **Шаг 4 (PHP):** #6a — PHPUnit: `test_validate_iprestriction_rejects_xss_payloads`, `test_ensure_service_user_triggers_token_created_event`, `test_extract_pdf_text_uses_request_directory_and_cleans_up`; убран избыточный `context` в `webservice_token_created::create()`.
+- **Шаг 5 (Docs, [CLOUD]):** #6b — версия `2026121901`/`0.10.3`; CHANGELOG `[0.10.3]`, `docs/OPERATIONS.md` §4 (безопасный выпуск/ротация токена + аудит события), новый `docs/SECURITY.md`, ссылки в README.
+- **Шаг 6 (Docs, [CLOUD]):** #6c — архив v0.10.3 (запись v0.10.2 уже была, дублей нет), сброс `NOTES.md` к шаблону, промоушен API-фактов (`webservice_token_created`, `make_request_directory`, `cleanremoteaddr`/`address_in_subnet`) в `.clinerules/moodle-api-notes.md`.
+- **Гейты:** PHPUnit dev (PostgreSQL 17.12) — `OK (142 tests, 926 assertions)`; staging (MySQL 8.4.13, после `upgrade.php`+`phpunit/cli/init.php`) — `OK (142 tests, 926 assertions)`; Python — `ruff` All checks passed, `pytest` 202 passed.
+
 ## 2026-12-19 → v0.10.2: патч-релиз по issues #56–#63
 
 - **Шаг 0 (Python):** pin `mcp[cli]>=2.3,<2.5` (`pyproject.toml`), версионно-независимый тест схемы тула (`type`/`$ref`).

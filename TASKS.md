@@ -78,7 +78,7 @@
   - **Зависимости:** шаги 1–4
   - **Проверка:** ревью diff; после bump — `php admin/cli/upgrade.php --non-interactive` + `purge_caches.php` + `admin/tool/phpunit/cli/init.php`
 
-- [ ] **Шаг 6:** #6c — архив v0.10.2, сброс NOTES.md, промоушен API-фактов, кросс-БД регресс
+- [x] **Шаг 6:** #6c — архив v0.10.2, сброс NOTES.md, промоушен API-фактов, кросс-БД регресс
   - **Слой:** Docs
   - **Файлы:** `docs/tasks-archive.md`, `NOTES.md`, `.clinerules/moodle-api-notes.md`
   - **Строк изменяется:** ~25
