@@ -383,7 +383,13 @@ class get_course_structure extends external_api {
 
             case 'book':
                 $estimate = 0;
-                foreach ($DB->get_records('book_chapters', ['bookid' => $cm->instance], '', 'id, content') as $chapter) {
+                $chapters = $DB->get_records(
+                    'book_chapters',
+                    ['bookid' => $cm->instance, 'hidden' => 0],
+                    '',
+                    'id, content'
+                );
+                foreach ($chapters as $chapter) {
                     $estimate += mb_strlen(strip_tags($chapter->content));
                 }
                 return [true, (int) $estimate];

@@ -14,9 +14,10 @@ import base64
 import binascii
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
+from urllib.parse import urlparse
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id
 from moodle_mcp.course_schema import (
@@ -353,6 +354,20 @@ class UpdateModuleSchema(BaseModel):
     display: int | None = Field(default=None, ge=0, le=6)
     idnumber: str | None = Field(default=None, max_length=100)
     visible: int | None = Field(default=None, ge=0, le=1)
+
+    @field_validator("externalurl")
+    @classmethod
+    def validate_external_url(cls, value: str | None) -> str | None:
+        """Проверяет http/https-схему непустого externalurl (пустая строка → None)."""
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            return None
+        parsed = urlparse(stripped)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("externalurl must be a valid http(s) URL")
+        return stripped
 
 
 def _update_module_impl(

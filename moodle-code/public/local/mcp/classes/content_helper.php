@@ -181,7 +181,7 @@ class content_helper {
             }
 
             $dom = new \DOMDocument();
-            if (!@$dom->loadXML($docxml)) {
+            if (!@$dom->loadXML($docxml, LIBXML_NONET)) {
                 return null;
             }
 

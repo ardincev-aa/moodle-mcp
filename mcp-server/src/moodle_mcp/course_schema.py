@@ -1,6 +1,6 @@
 """CourseSchema: Pydantic-модели структуры курса и конвертер Markdown -> HTML.
 
-Подготовка данных для WS ``local_mcp_populate_course`` (PHP, Moodle 5.1):
+Подготовка данных для WS ``local_mcp_populate_course`` (PHP, Moodle 5.3):
 тексты секций/модулей/глав приходят в схеме как Markdown и сериализуются
 в очищенный HTML перед отправкой на сервер.
 """

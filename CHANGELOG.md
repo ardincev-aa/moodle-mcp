@@ -19,6 +19,14 @@
 ### Python
 - Pin `mcp[cli]>=2.3,<2.5` в `mcp-server/pyproject.toml` (на `mcp 2.4.0` меняется `title` в схеме инструмента); тест схемы тула сделан версионно-независимым (`type`/`$ref`).
 
+### Аудит (security/hardening)
+- `cli/setup_service_user.php`: постоянный токен больше не печатается в `stdout` по умолчанию (маскируется); добавлены флаги `--show-token` и `--token-file` (запись файла с правами `0600`) — соответствует `.clinerules/security.md` §3.
+- `role_manager::ensure_service_user()`: список `iprestriction` валидируется (`cleanremoteaddr()`, три формата `address_in_subnet()`), некорректные записи отклоняются (`invalid_parameter_exception`) — `.clinerules/security.md` §1.
+- `content_helper::extract_docx_text()`: разбор `word/document.xml` с `LIBXML_NONET` — `.clinerules/security.md` §4.
+- `course_tools.UpdateModuleSchema.externalurl`: добавлен валидатор http/https-схемы (паритет с `UrlModule`).
+- `get_course_structure`: оценка объёма книги учитывает только видимые главы (`hidden = 0`), согласовано с `get_module_content`.
+- Версии подняты до `0.10.2` (`version.php` → `2026121900`/`0.10.2`, `pyproject.toml`, `__init__.py`, `uv.lock`).
+
 ### Гейты
 - PHPUnit `local_mcp_testsuite`: `OK (135 tests, 906 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4 (staging); `phpcs --standard=moodle` по изменённым файлам — 0 нарушений.
 - Python: `ruff check` — All checks passed; `pytest` — 202 passed.

@@ -43,6 +43,8 @@ Options:
   --iprestriction  Allowed IP address/subnet for the token (default: empty)
   --validuntil     Token expiry unix timestamp, 0 = never (default: 0)
   --check          Only report the current setup state (no changes)
+  --show-token     Print the issued token to stdout (default: masked)
+  --token-file     Write the issued token to a file with 0600 permissions
   -h, --help       Print this help
 
 Example:
@@ -58,11 +60,15 @@ EOT;
         'iprestriction' => '',
         'validuntil' => 0,
         'check' => false,
+        'show-token' => false,
+        'token-file' => '',
         'help' => false,
     ],
     [
         'rotate-token' => 'rotate-token',
         'check' => 'check',
+        'show-token' => 'show-token',
+        'token-file' => 'token-file',
         'help' => 'help',
     ]
 );
@@ -117,5 +123,20 @@ cli_writeln('Token rotated: ' . ($result['token_rotated'] ? 'yes' : 'no'));
 
 cli_writeln('');
 cli_writeln('MOODLE_URL=' . $CFG->wwwroot);
-cli_writeln('MOODLE_TOKEN=' . $result['token']);
 cli_writeln('MOODLE_SERVICE=' . $service);
+
+// A permanent service token is a secret: never print it by default. Write it to a
+// 0600 file (--token-file) or opt in to printing it (--show-token) explicitly.
+$tokenfile = (string) $options['token-file'];
+$showtoken = (bool) $options['show-token'];
+if ($tokenfile !== '') {
+    if (file_put_contents($tokenfile, $result['token'] . "\n") === false) {
+        cli_error('Could not write the token file: ' . $tokenfile);
+    }
+    chmod($tokenfile, 0600);
+    cli_writeln('MOODLE_TOKEN written to ' . $tokenfile . ' (permissions 0600)');
+} else if ($showtoken) {
+    cli_writeln('MOODLE_TOKEN=' . $result['token']);
+} else {
+    cli_writeln('MOODLE_TOKEN=*** (masked; use --show-token or --token-file to reveal)');
+}

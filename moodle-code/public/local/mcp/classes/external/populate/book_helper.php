@@ -23,7 +23,7 @@ namespace local_mcp\external\populate;
  * update (cleaning the chapter filearea and firing chapter_deleted/chapter_created events).
  * The book revision bump is left to book_update_instance() inside update_moduleinfo().
  *
- * NOTE: Moodle 5.1 exposes no public API to add chapters, so chapters are written directly
+ * NOTE: Moodle 5.3 exposes no public API to add chapters, so chapters are written directly
  * to book_chapters (insert_record/delete_records) while firing chapter_created/chapter_deleted
  * events manually. Keep the column set in sync with mod/book/db/install.xml on Moodle upgrades.
  *
@@ -73,7 +73,7 @@ class book_helper {
                 $contenttext = (string) ($rawchap['content'] ?? '');
                 $subchapter = max(0, (int) ($rawchap['subchapter'] ?? 0));
 
-                // Column set matching the mod/book book_chapters schema in Moodle 5.1.
+                // Column set matching the mod/book book_chapters schema in Moodle 5.3.
                 $newid = $DB->insert_record('book_chapters', [
                     'bookid' => $bookid,
                     'pagenum' => ++$pagenum,
@@ -169,7 +169,7 @@ class book_helper {
                 $contenttext = (string) ($rawchap['content'] ?? '');
                 $subchapter = max(0, (int) ($rawchap['subchapter'] ?? 0));
 
-                // Column set matching the mod/book book_chapters schema in Moodle 5.1.
+                // Column set matching the mod/book book_chapters schema in Moodle 5.3.
                 $newid = $DB->insert_record('book_chapters', [
                     'bookid' => $bookid,
                     'pagenum' => ++$pagenum,

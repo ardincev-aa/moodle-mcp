@@ -216,6 +216,9 @@ class role_manager {
         require_once($CFG->dirroot . '/user/lib.php');
         require_once($CFG->dirroot . '/webservice/lib.php');
 
+        // Reject malformed IP/subnet entries before the value reaches the token record.
+        $iprestriction = self::validate_iprestriction($iprestriction);
+
         $sysctx = context_system::instance();
 
         $user = $DB->get_record('user', ['username' => $username, 'deleted' => 0]);
@@ -385,6 +388,73 @@ class role_manager {
                 'has_valid_token' => $hasvalidtoken,
             ],
         ];
+    }
+
+    /**
+     * Validate and normalise an IP restriction list for the service token.
+     *
+     * The value is a comma-separated list of subnet definitions understood by
+     * address_in_subnet(). Every entry must be syntactically valid; empty entries
+     * and junk characters are rejected so garbage cannot be stored in the token.
+     *
+     * @param string $iprestriction Comma-separated IP/subnet list (empty = unrestricted).
+     * @return string Normalised list (trimmed entries joined by commas).
+     * @throws \invalid_parameter_exception When an entry is not a valid subnet specification.
+     */
+    private static function validate_iprestriction(string $iprestriction): string {
+        $iprestriction = trim($iprestriction);
+        if ($iprestriction === '') {
+            return '';
+        }
+        $clean = [];
+        foreach (explode(',', $iprestriction) as $entry) {
+            $entry = trim($entry);
+            if ($entry === '' || !self::is_valid_subnet_spec($entry)) {
+                throw new \invalid_parameter_exception(
+                    'Invalid IP restriction entry: ' . $entry
+                );
+            }
+            $clean[] = $entry;
+        }
+        return implode(',', $clean);
+    }
+
+    /**
+     * Check one subnet specification accepted by address_in_subnet().
+     *
+     * Supports the three formats of address_in_subnet(): ip/mask, ip-range and
+     * an incomplete address such as "192.168" or "10.". Any other character than
+     * IPv4/IPv6 digits and the delimiters is rejected.
+     *
+     * @param string $spec A single subnet specification.
+     * @return bool True when the entry is syntactically valid.
+     */
+    private static function is_valid_subnet_spec(string $spec): bool {
+        if (!preg_match('/^[0-9a-fA-F.:\/\-]+$/', $spec)) {
+            return false;
+        }
+        if (strpos($spec, '/') !== false) {
+            [$ip, $mask] = array_pad(explode('/', $spec, 2), 2, '');
+            $mask = trim($mask);
+            if (!is_numeric($mask)) {
+                return false;
+            }
+            $normalised = cleanremoteaddr($ip, false);
+            if ($normalised === null) {
+                return false;
+            }
+            $maxmask = (strpos($normalised, ':') !== false) ? 128 : 32;
+            $maskvalue = (int) $mask;
+            return $maskvalue >= 0 && $maskvalue <= $maxmask;
+        }
+        if (strpos($spec, '-') !== false) {
+            [$start, $end] = array_pad(explode('-', $spec, 2), 2, '');
+            return cleanremoteaddr($start, false) !== null
+                && cleanremoteaddr($end, false) !== null;
+        }
+        // Single IP or an incomplete (prefix) address such as "192.168" or "10.".
+        return cleanremoteaddr($spec, false) !== null
+            || (bool) preg_match('/^[0-9a-fA-F.:]+\.?$/', $spec);
     }
 
     /**
