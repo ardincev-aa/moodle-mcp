@@ -243,7 +243,7 @@ def _check_shortanswer(question: ET.Element, warnings: list[str]) -> None:
 
     Args:
         question: элемент ``<question type="shortanswer">``;
-        warnings: накопитель некритичных замечаний (не используется).
+        warnings: накопитель некритичных замечаний (пустой feedback вариантов).
 
     Raises:
         QuizXmlError: если ``<usecase>`` отсутствует или не 0/1, либо нет ни
@@ -267,6 +267,14 @@ def _check_shortanswer(question: ET.Element, warnings: list[str]) -> None:
             f"Вопрос shortanswer '{label}': нужен хотя бы один вариант "
             'с fraction="100" и непустым <text>.'
         )
+    # Некритично (#60): пустой <feedback> у варианта — студент не получит
+    # пояснения при разборе ответа; документ импортировать можно.
+    for answer in question.findall("answer"):
+        if not _answer_feedback(answer):
+            text = _plain_text(answer.find("text"))[:40]
+            warnings.append(
+                f"вопрос shortanswer '{label}': у варианта ответа '{text}' пустой feedback"
+            )
 
 
 def _local_tag_name(element: ET.Element) -> str:

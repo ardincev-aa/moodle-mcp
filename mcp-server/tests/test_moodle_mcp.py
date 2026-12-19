@@ -4201,6 +4201,27 @@ def test_validate_shortanswer_no_100_fraction_answer() -> None:
         validate_xml(broken)
 
 
+def test_validate_shortanswer_empty_feedback_warning() -> None:
+    """Пустой <feedback> у варианта shortanswer — некритичное предупреждение (#60)."""
+    info = validate_xml(SHORTANSWER_XML)
+    assert any(
+        "shortanswer" in warning and "пустой feedback" in warning for warning in info.warnings
+    )
+
+
+def test_validate_shortanswer_feedback_present_no_warning() -> None:
+    """Варианты с непустым <feedback> не дают предупреждений о пустом feedback."""
+    xml = SHORTANSWER_XML.replace(
+        "<text><![CDATA[60]]></text>",
+        "<text><![CDATA[60]]></text><feedback>Шестьдесят секунд.</feedback>",
+    ).replace(
+        "<text><![CDATA[30]]></text>",
+        "<text><![CDATA[30]]></text><feedback>Тридцать секунд.</feedback>",
+    )
+    info = validate_xml(xml)
+    assert not any("shortanswer" in warning for warning in info.warnings)
+
+
 # === create_quiz: санитизация intro (шаг 3) ===================================
 
 
