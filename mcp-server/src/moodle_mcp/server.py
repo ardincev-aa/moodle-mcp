@@ -79,6 +79,13 @@ TRUNCATION_MARKER = (
     " через get_course_materials(courseid, cmids=[...]).]"
 )
 
+# Маркер частичной обрезки контента модуля (#56): модуль попал в ответ, но его контент
+# урезан по остатку бюджета max_chars. Отличается от TRUNCATION_MARKER тем, что
+# сообщает о потере внутри модуля, а не о пропущенных cm_ids.
+PARTIAL_TRUNCATION_MARKER = (
+    "\n\n[TRUNCATED: контент модуля '{name}' (cmid={cmid}) обрезан до {shown} символов]"
+)
+
 
 class CourseMaterialsResult(TypedDict):
     """Успешный результат инструмента get_course_materials (текст с учётом обрезки)."""
@@ -246,14 +253,16 @@ def _is_unresolved_module(module: ModuleContent) -> bool:
 
 def _build_materials_text(
     modules: list[ModuleContent], max_chars: int
-) -> tuple[str, bool, list[int]]:
+) -> tuple[str, bool, list[int], dict[int, ModuleContent]]:
     """Склеивает блоки материалов в один текст с обрезкой по лимиту символов.
 
     @param modules модули в порядке чтения;
-    @param max_chars суммарный лимит текста materials (без маркера);
-    @return кортеж (text, truncated, omitted_cmids): text — собранный текст
-        (с маркером [TRUNCATED: ...] при обрезке), truncated — был ли обрезан,
-        omitted_cmids — cmid'ы модулей, не попавших в текст.
+    @param max_chars суммарный лимит текста materials (без маркеров);
+    @return кортеж (text, truncated, omitted_cmids, partial): text — собранный текст
+        (с маркерами [TRUNCATED: ...] при обрезке), truncated — была ли обрезка
+        (полная или частичная), omitted_cmids — cmid'ы модулей, не попавших в текст,
+        partial — map cmid → модуль с обрезанным content и truncated=True (частично
+        обрезанные модули; исходные модули не мутируются).
     """
     # Полный объём всех полученных модулей считается заранее: в маркере обрезки
     # нужно показать реальный total, а не только усечённый остаток.
@@ -261,28 +270,54 @@ def _build_materials_text(
 
     blocks: list[str] = []
     included_len = 0
+    partial: dict[int, ModuleContent] = {}
     for module in modules:
         block = _module_block(module)
-        # Первый блок включается всегда: иначе при крошечном max_chars ответ будет пустым.
-        if blocks and included_len + len(block) > max_chars:
-            break  # Блок не влезает — начинаем и дальше пропускаем всё.
-        blocks.append(block)
-        included_len += len(block)
+        if included_len + len(block) <= max_chars:
+            blocks.append(block)
+            included_len += len(block)
+            continue
+        # Блок не влезает целиком (#56): если остаток бюджета ещё есть — обрезаем
+        # контент модуля по нему, иначе пропускаем модуль и всё последующее.
+        remaining = max_chars - included_len
+        if remaining <= 0:
+            break
+        header = f"\n\n## [{module['modname']}] {module['name']} (cmid={module['cmid']})\n"
+        keep = max(0, remaining - len(header))
+        truncated_content = module["content"].strip()[:keep]
+        blocks.append(
+            header
+            + truncated_content
+            + PARTIAL_TRUNCATION_MARKER.format(
+                name=module["name"], cmid=module["cmid"], shown=len(truncated_content)
+            )
+        )
+        included_len += len(header) + len(truncated_content)
+        partial[module["cmid"]] = {
+            **module,
+            "content": truncated_content,
+            "truncated": True,
+        }
+        break  # Остаток исчерпан — все последующие модули пропускаются.
 
-    if not blocks or len(blocks) == len(modules):
+    if not blocks:
         omitted: list[int] = []
         truncated = False
-        text = "".join(blocks) if blocks else ""
+        text = ""
     else:
-        # Текущий и все последующие модули пропущены — перечисляем их в маркере.
         kept_cmids = {m["cmid"] for m in modules[: len(blocks)]}
         omitted = [m["cmid"] for m in modules if m["cmid"] not in kept_cmids]
-        truncated = True
-        text = "".join(blocks) + TRUNCATION_MARKER.format(
-            shown=included_len, total=total_all_chars, cmids=", ".join(str(c) for c in omitted)
-        )
+        truncated = bool(partial) or bool(omitted)
+        text = "".join(blocks)
+        if omitted:
+            # Пропущенные модули перечисляем в маркере с реальным общим объёмом.
+            text += TRUNCATION_MARKER.format(
+                shown=included_len,
+                total=total_all_chars,
+                cmids=", ".join(str(c) for c in omitted),
+            )
 
-    return (text, truncated, omitted)
+    return (text, truncated, omitted, partial)
 
 
 def _list_course_materials_impl(
@@ -435,11 +470,20 @@ def _get_course_materials_impl(
         else:
             resolved_modules.append(module)
 
-    materials, truncated, omitted_cmids = _build_materials_text(resolved_modules, max_chars)
+    materials, truncated, omitted_cmids, partial = _build_materials_text(
+        resolved_modules, max_chars
+    )
 
-    # total_chars — длина полного текста всех полученных модулей до обрезки. Считается
-    # тем же хелпером, что и в _build_materials_text, поэтому двойного учёта '\n\n' нет.
+    # total_chars — длина полного текста всех полученных модулей ДО обрезки (#56).
+    # Считается тем же хелпером, что и в _build_materials_text, поэтому двойного учёта '\n\n' нет.
     total_chars = sum(len(_module_block(module)) for module in resolved_modules)
+
+    # Частично обрезанные модули (#56) отражаются в ответе: content заменяется на
+    # обрезанный, truncated=True. Работаем с копиями, чтобы не мутировать данные клиента.
+    for index, module in enumerate(resolved_modules):
+        replacement = partial.get(module["cmid"])
+        if replacement is not None:
+            resolved_modules[index] = replacement
 
     warnings = list(data.get("warnings") or [])
     for module in unresolved_modules:

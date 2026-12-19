@@ -1149,7 +1149,7 @@ def test_get_course_materials_success() -> None:
 
 
 def test_get_course_materials_truncation() -> None:
-    """При max_chars=50 контент обрезается, omitted_cmids непуст, маркер присутствует."""
+    """При max_chars=50 первый модуль обрезается по остатку, второй пропускается."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -1189,18 +1189,73 @@ def test_get_course_materials_truncation() -> None:
         moodle_transport=httpx.MockTransport(handler),
     )
     # Блок = '\n\n## [modname] name (cmid=X)\n' + content; разделитель '\n\n' уже входит
-    # в блок, поэтому полный total — просто сумма длин блоков всех полученных модулей.
+    # в блок, поэтому полный total — это просто сумма длин блоков всех полученных модулей.
     block_a = len("\n\n## [page] A (cmid=10)\n") + 100
     block_b = len("\n\n## [label] B (cmid=11)\n") + 200
+    header_a = len("\n\n## [page] A (cmid=10)\n")
     assert result["truncated"] is True
     assert result["omitted_cmids"] == [11]
     assert "[TRUNCATED" in result["materials"]
-    # Первый блок включается всегда, второй в лимит не влезает и в текст не попадает.
+    # Первый модуль обрезается по остатку бюджета (#56), второй в лимит не влезает.
     assert "Б" not in result["materials"]
+    # Остаток бюджета = max_chars - заголовок блока; контент обрезан ровно до него.
+    assert result["modules"][0]["content"] == "А" * (50 - header_a)
+    assert "А" * (50 - header_a) in result["materials"]
     assert result["returned_chars"] == len(result["materials"])
+    # total_chars — полный объём всех модулей до обрезки (контракт #56).
     assert result["total_chars"] == block_a + block_b
-    # В маркере должен быть реальный общий объём, а не только усечённый остаток.
-    assert f"показано {block_a} из {block_a + block_b} символов" in result["materials"]
+    # В маркере пропущенных модулей — реальный общий объём и усечённый показ.
+    assert f"показано {50} из {block_a + block_b} символов" in result["materials"]
+    # Частично обрезанный модуль отражается в modules: content урезан, truncated=True.
+    assert result["modules"][0]["truncated"] is True
+    assert result["modules"][1]["truncated"] is False
+
+
+def test_get_course_materials_single_module_truncated_by_max_chars() -> None:
+    """#56: единственный большой модуль при малом max_chars обрезается, а не уходит целиком."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "modules": [
+                    {
+                        "cmid": 10,
+                        "modname": "page",
+                        "name": "Big",
+                        "content": "X" * 500,
+                        "format": "markdown",
+                        "truncated": False,
+                        "warnings": [],
+                    },
+                ],
+                "warnings": [],
+            },
+        )
+
+    result = _get_course_materials_impl(
+        make_settings(),
+        2,
+        [10],
+        max_chars=100,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    header = len("\n\n## [page] Big (cmid=10)\n")
+    # Контент обрезан до остатка бюджета за вычетом заголовка блока.
+    assert result["truncated"] is True
+    assert result["omitted_cmids"] == []
+    assert "X" * 500 not in result["materials"]
+    assert "X" * (100 - header) in result["materials"]
+    assert "обрезан до" in result["materials"]
+    assert result["returned_chars"] == len(result["materials"])
+    # total_chars — полный объём модуля до обрезки (контракт #56).
+    assert result["total_chars"] == header + 500
+    # Модуль в ответе — с обрезанным контентом и truncated=True.
+    assert result["modules"][0]["truncated"] is True
+    assert result["modules"][0]["content"] == "X" * (100 - header)
 
 
 def test_get_course_materials_non_int_cmid() -> None:

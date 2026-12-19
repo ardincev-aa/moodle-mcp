@@ -54,7 +54,7 @@
 
 ## Этап 1 — Python MCP-сервер (server.py + course_schema.py)
 
-- [ ] **Шаг 4:** #56 — обрезка первого/единственного модуля по остатку `max_chars`
+- [x] **Шаг 4:** #56 — обрезка первого/единственного модуля по остатку `max_chars`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/server.py` (1041), `mcp-server/tests/test_moodle_mcp.py` (4821)
   - **Точка правки:** `_build_materials_text()` — строки 247–285; `_get_course_materials_impl()` — строки 438–457
