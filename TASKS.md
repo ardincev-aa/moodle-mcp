@@ -40,7 +40,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest tests/test_moodle_mcp.py`
 
-- [ ] **Шаг 3:** #57/#61/#62 (Python) — `UpdateModuleSchema` optional + отправка только явно заданных полей
+- [x] **Шаг 3:** #57/#61/#62 (Python) — `UpdateModuleSchema` optional + отправка только явно заданных полей
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_tools.py` (645), `mcp-server/tests/test_update_module.py` (313)
   - **Точка правки:** `UpdateModuleSchema` — строки 336–355; `_update_module_impl()` — строки 400–410
