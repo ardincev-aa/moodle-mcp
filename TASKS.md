@@ -16,7 +16,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (базовый прогон 100% зелёный до старта правок #56–#63)
 
-- [ ] **Шаг 1:** #59 — единый helper извлечения `message`/`warningcode` из `warnings` в клиенте WS
+- [x] **Шаг 1:** #59 — единый helper извлечения `message`/`warningcode` из `warnings` в клиенте WS
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (935 строк), `mcp-server/tests/test_update_module.py` (313)
   - **Точка правки:** `MoodleClient._post_ws()` — якорь; строки 930–933 — подсказка
