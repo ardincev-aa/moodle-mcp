@@ -3,7 +3,7 @@ services:
   moodle-mcp:
     build:
       context: ./mcp-server
-    image: ghcr.io/ardincev-aa/moodle-mcp:v0.11.1
+    image: ghcr.io/ardincev-aa/moodle-mcp:${MCP_IMAGE_TAG:-local}
     container_name: moodle-mcp
     ports:
       - 127.0.0.1:8000:8000
