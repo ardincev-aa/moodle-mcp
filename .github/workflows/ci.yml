@@ -1,5 +1,4 @@
 name: CI
-
 on:
   push:
     branches: [main]
@@ -12,18 +11,14 @@ on:
       - "mcp-server/**"
       - "moodle-code/public/local/mcp/**"
       - ".github/workflows/ci.yml"
-
 permissions:
   contents: read
-
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
 env:
   MOODLE_BRANCH: MOODLE_503_STABLE
   PHP_VERSION: "8.3"
-
 jobs:
   python:
     name: Python (ruff + pytest)
@@ -34,48 +29,38 @@ jobs:
         working-directory: mcp-server
     steps:
       - uses: actions/checkout@v4
-
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-
       - name: Sync dependencies
         run: uv sync --frozen
-
       - name: Ruff
         run: uv run ruff check .
-
       - name: Pytest
         run: uv run pytest
-
   php-static:
     name: PHP static (php -l + phpcs moodle)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ env.PHP_VERSION }}
           coverage: none
           tools: composer:v2
-
       - name: Install moodle-cs
         run: |
           composer global config allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
           composer create-project --no-interaction --ignore-platform-reqs moodlehq/moodle-cs /opt/moodle-cs
           echo "/opt/moodle-cs/vendor/bin" >> "$GITHUB_PATH"
-
       - name: PHP syntax check (php -l)
         run: |
           find moodle-code/public/local/mcp -name '*.php' -exec php -l {} \;
-
       - name: PHPCS (moodle standard)
         run: phpcs --standard=moodle moodle-code/public/local/mcp
-
   phpunit-mysql:
     name: PHPUnit local_mcp_testsuite (MySQL 8.4)
     runs-on: ubuntu-latest
@@ -95,12 +80,8 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
-          --character-set-server=utf8mb4
-          --collation-server=utf8mb4_unicode_ci
-          --sql-mode=STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION,ONLY_FULL_GROUP_BY
     steps:
       - uses: actions/checkout@v4
-
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
@@ -109,15 +90,12 @@ jobs:
           ini-values: memory_limit=-1
           coverage: none
           tools: composer:v2
-
       - name: Checkout Moodle core
         run: git clone --depth 1 --branch "$MOODLE_BRANCH" https://github.com/moodle/moodle.git moodle-core
-
       - name: Install local_mcp plugin
         run: |
           mkdir -p moodle-core/public/local/mcp
           cp -r moodle-code/public/local/mcp/. moodle-core/public/local/mcp/
-
       - name: Write config.php
         working-directory: moodle-core
         run: |
@@ -127,7 +105,6 @@ jobs:
           unset($CFG);
           global $CFG;
           $CFG = new stdClass();
-
           $CFG->dbtype    = 'mysqli';
           $CFG->dblibrary = 'native';
           $CFG->dbhost    = '127.0.0.1';
@@ -141,22 +118,17 @@ jobs:
               'dbsocket' => '',
               'dbcollation' => 'utf8mb4_unicode_ci',
           );
-
           $CFG->wwwroot   = 'http://localhost';
           $CFG->dataroot  = '/tmp/moodledata';
           $CFG->admin     = 'admin';
           $CFG->directorypermissions = 02777;
-
           $CFG->phpunit_prefix = 'phpu_';
           $CFG->phpunit_dataroot = '/tmp/phpunitdata';
-
           require_once(__DIR__ . '/public/lib/setup.php');
           PHP
-
       - name: Init PHPUnit (installs composer deps, builds phpunit.xml, installs phpunit site)
         working-directory: moodle-core
         run: php public/admin/tool/phpunit/cli/init.php
-
       - name: Run local_mcp_testsuite
         working-directory: moodle-core
         run: vendor/bin/phpunit --testsuite local_mcp_testsuite
