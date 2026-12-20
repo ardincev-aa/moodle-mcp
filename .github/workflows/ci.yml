@@ -126,6 +126,9 @@ jobs:
           $CFG->phpunit_dataroot = '/tmp/phpunitdata';
           require_once(__DIR__ . '/public/lib/setup.php');
           PHP
+      - name: Generate en_AU.UTF-8 locale for Moodle PHPUnit
+        run: sudo locale-gen en_AU.UTF-8 && sudo update-locale
+
       - name: Init PHPUnit (installs composer deps, builds phpunit.xml, installs phpunit site)
         working-directory: moodle-core
         run: php public/admin/tool/phpunit/cli/init.php
