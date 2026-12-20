@@ -323,7 +323,8 @@ class role_manager {
      * @param string $serviceshortname Shortname of the external service.
      * @return array ['enablewebservices' => bool, 'rest_protocol' => bool,
      *               'service_enabled' => bool,
-     *               'role_capabilities' => ['total' => int, 'assigned' => int, 'missing' => string[]],
+     *               'role_capabilities' => ['total' => int, 'assigned' => int,
+     *               'missing' => string[], 'extra' => string[]],
      *               'user_and_token' => ['userid' => int|null, 'authorised' => bool,
      *               'has_valid_token' => bool]]
      */
@@ -369,6 +370,8 @@ class role_manager {
                 $missing[] = $cap;
             }
         }
+        $extra = array_values(array_diff(array_keys($assignedcaps), $required));
+        sort($extra);
 
         // Service user, WS authorisation and token.
         $user = $DB->get_record('user', ['username' => $username, 'deleted' => 0]);
@@ -396,6 +399,7 @@ class role_manager {
                 'total' => count($required),
                 'assigned' => $assignedcount,
                 'missing' => $missing,
+                'extra' => $extra,
             ],
             'user_and_token' => [
                 'userid' => $userid,

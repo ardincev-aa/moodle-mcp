@@ -166,6 +166,55 @@ final class setup_test extends \advanced_testcase {
     }
 
     /**
+     * run_diagnostics() reports capabilities granted beyond the reference set.
+     */
+    public function test_run_diagnostics_reports_extra_capabilities(): void {
+        global $DB;
+
+        $roleid = role_manager::ensure_role();
+        $sysctx = \context_system::instance();
+        assign_capability('moodle/site:config', CAP_ALLOW, $roleid, $sysctx->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        try {
+            $diag = role_manager::run_diagnostics('mcp_service_diag', 'mcp');
+            $this->assertSame(35, $diag['role_capabilities']['assigned']);
+            $this->assertContains('moodle/site:config', $diag['role_capabilities']['extra']);
+        } finally {
+            $DB->delete_records('role_capabilities', [
+                'roleid' => $roleid,
+                'capability' => 'moodle/site:config',
+            ]);
+            accesslib_clear_all_caches_for_unit_testing();
+        }
+    }
+
+    /**
+     * ensure_role(true) removes capabilities granted beyond the reference set.
+     */
+    public function test_ensure_role_removes_extra_capabilities_when_forced(): void {
+        global $DB;
+
+        $roleid = role_manager::ensure_role(true);
+        $sysctx = \context_system::instance();
+        assign_capability('mod/forum:viewdiscussion', CAP_ALLOW, $roleid, $sysctx->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $diag = role_manager::run_diagnostics('mcp_service_diag', 'mcp');
+        $this->assertContains('mod/forum:viewdiscussion', $diag['role_capabilities']['extra']);
+
+        role_manager::ensure_role(true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->assertFalse($DB->record_exists('role_capabilities', [
+            'roleid' => $roleid,
+            'capability' => 'mod/forum:viewdiscussion',
+        ]));
+        $diag = role_manager::run_diagnostics('mcp_service_diag', 'mcp');
+        $this->assertSame([], $diag['role_capabilities']['extra']);
+        $this->assertSame(35, $DB->count_records('role_capabilities', ['roleid' => $roleid]));
+    }
+
+    /**
      * validate_iprestriction() returns an empty string for empty or blank input.
      */
     public function test_validate_iprestriction_empty(): void {
@@ -232,6 +281,33 @@ final class setup_test extends \advanced_testcase {
     }
 
     /**
+     * xmldb_local_mcp_upgrade() recreates the mcp_service role with 35 capabilities
+     * when the role was deleted from the database (#65).
+     */
+    public function test_upgrade_recreates_deleted_role(): void {
+        global $CFG, $DB;
+
+        $roleid = role_manager::ensure_role(true);
+        $DB->delete_records('role_capabilities', ['roleid' => $roleid]);
+        $DB->delete_records('role_context_levels', ['roleid' => $roleid]);
+        $DB->delete_records('role_assignments', ['roleid' => $roleid]);
+        $DB->delete_records('role', ['id' => $roleid]);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertFalse($DB->record_exists('role', ['shortname' => role_manager::ROLE_SHORTNAME]));
+
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/local/mcp/db/upgrade.php');
+        // Simulate an upgrade from the previous plugin version so the savepoint
+        // does not see the already-installed 2026122002 version.
+        set_config('version', 2026122001, 'local_mcp');
+        $result = xmldb_local_mcp_upgrade(2026122001);
+        $this->assertTrue($result);
+
+        $role = $DB->get_record('role', ['shortname' => role_manager::ROLE_SHORTNAME], '*', MUST_EXIST);
+        $this->assertSame(35, $DB->count_records('role_capabilities', ['roleid' => $role->id]));
+    }
+
+    /**
      * ensure_service_user() triggers webservice_token_created on creation and rotation.
      */
     public function test_ensure_service_user_triggers_token_created_event(): void {
@@ -253,5 +329,35 @@ final class setup_test extends \advanced_testcase {
         $this->assertFalse($tokenevents[0]->other['auto']);
         $this->assertSame((int) $second['tokenid'], (int) $tokenevents[1]->objectid);
         $this->assertSame((int) $second['userid'], (int) $tokenevents[1]->relateduserid);
+    }
+
+    /**
+     * setup.php renders the syncrole form with a confirmation marker for administrators.
+     */
+    public function test_setup_page_renders_syncrole_confirmation(): void {
+        global $CFG, $PAGE, $OUTPUT;
+
+        $this->setAdminUser();
+        role_manager::ensure_role(true);
+
+        $PAGE = new \moodle_page();
+        $PAGE->set_context(\context_system::instance());
+        $PAGE->set_url(new \moodle_url('/local/mcp/setup.php'));
+        $OUTPUT = $PAGE->get_renderer('core');
+
+        ob_start();
+        try {
+            require($CFG->dirroot . '/local/mcp/setup.php');
+        } finally {
+            $html = ob_get_clean();
+        }
+
+        $this->assertStringContainsString('action=syncrole', $html);
+        $this->assertStringContainsString('data-confirmation', $html);
+        $this->assertStringContainsString('data-confirmation-content=', $html);
+        $this->assertStringContainsString(
+            s(get_string('setupconfirmsyncrole', 'local_mcp')),
+            $html
+        );
     }
 }

@@ -94,7 +94,10 @@ if ($token !== null) {
         . 'MOODLE_SERVICE=mcp';
     $banner = html_writer::start_div('local-mcp-token-banner')
         . html_writer::tag('p', get_string('setupservicetokenintro', 'local_mcp'))
-        . html_writer::tag('pre', s($envblock), ['class' => 'bg-light p-2 border rounded'])
+        . html_writer::tag('pre', s($envblock), [
+            'class' => 'bg-light p-2 border rounded text-break',
+            'style' => 'white-space: pre-wrap;',
+        ])
         . html_writer::tag('p', get_string('setupenvblock', 'local_mcp'), ['class' => 'mb-0'])
         . html_writer::end_div();
     echo \core\notification::warning($banner);
@@ -123,11 +126,20 @@ $rows = [
 ];
 
 $caps = $diagnostics['role_capabilities'];
-$capsstatus = $caps['assigned'] === $caps['total'] ? $ok : ($caps['assigned'] > 0 ? $warn : $err);
+$capshasextra = !empty($caps['extra']);
+$capsstatus = ($caps['assigned'] === $caps['total'] && !$capshasextra)
+    ? $ok
+    : ($caps['assigned'] > 0 ? $warn : $err);
 $capsdetail = $caps['assigned'] . '/' . $caps['total'];
 if ($caps['missing']) {
     $capsdetail .= html_writer::empty_tag('br')
-        . html_writer::tag('small', s(implode(', ', $caps['missing'])));
+        . html_writer::tag('small', s(implode(', ', $caps['missing'])), ['class' => 'text-break d-block']);
+}
+if (!empty($caps['extra'])) {
+    $capsdetail .= html_writer::empty_tag('br')
+        . html_writer::tag('small', s(get_string('setuproleextras', 'local_mcp', implode(', ', $caps['extra']))), [
+            'class' => 'text-break d-block',
+        ]);
 }
 $rows[] = [get_string('setupcheckrolecapabilities', 'local_mcp'), $capsstatus . ' ' . $capsdetail];
 
@@ -149,7 +161,9 @@ $rows[] = [
 $table = new html_table();
 $table->head = [get_string('setupcolcheck', 'local_mcp'), get_string('setupcolstatus', 'local_mcp')];
 $table->data = $rows;
+echo html_writer::start_div('table-responsive');
 echo html_writer::table($table);
+echo html_writer::end_div();
 
 // Actions.
 $actionurl = new moodle_url('/local/mcp/setup.php');
@@ -159,20 +173,28 @@ $sesskeyfield = html_writer::empty_tag('input', [
     'value' => sesskey(),
 ]);
 
-echo html_writer::start_tag('form', ['method' => 'post', 'action' => $actionurl]);
+$syncurl = new moodle_url('/local/mcp/setup.php', ['action' => 'syncrole']);
+$syncconfirm = get_string('setupconfirmsyncrole', 'local_mcp');
+echo html_writer::start_tag('form', [
+    'method' => 'post',
+    'action' => $syncurl,
+    'class' => 'singlebutton mt-3 mw-100',
+]);
 echo $sesskeyfield;
-echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'syncrole']);
 echo html_writer::empty_tag('input', [
     'type' => 'submit',
-    'class' => 'btn btn-secondary',
+    'class' => 'btn btn-secondary text-wrap',
+    'style' => 'white-space: normal; max-width: 100%;',
     'value' => get_string('setupsyncrole', 'local_mcp'),
+    'data-confirmation-content' => $syncconfirm,
+    'data-confirmation' => 'modal',
 ]);
 echo html_writer::end_tag('form');
 
 echo html_writer::start_tag('form', [
     'method' => 'post',
     'action' => $actionurl,
-    'class' => 'mt-3',
+    'class' => 'mt-3 mw-100',
 ]);
 echo $sesskeyfield;
 echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'provision']);
@@ -209,8 +231,11 @@ echo html_writer::end_div();
 echo html_writer::end_div();
 
 echo html_writer::start_div('col-12 col-lg-4');
-echo html_writer::start_div('form-group mb-0 d-flex flex-column flex-sm-row align-items-sm-center gap-3');
-echo html_writer::start_div('form-check mb-0');
+echo html_writer::start_div(
+    'form-group mb-0 d-flex flex-column flex-sm-row flex-wrap align-items-sm-center gap-3 mw-100',
+    ['style' => 'min-width: 0;']
+);
+echo html_writer::start_div('form-check mb-0 text-break', ['style' => 'min-width: 0;']);
 echo html_writer::checkbox('rotatetoken', 1, false, get_string('setuprotatetoken', 'local_mcp'), [
     'class' => 'form-check-input',
     'id' => 'mcpRotateToken',
@@ -219,7 +244,8 @@ echo html_writer::checkbox('rotatetoken', 1, false, get_string('setuprotatetoken
 echo html_writer::end_div();
 echo html_writer::empty_tag('input', [
     'type' => 'submit',
-    'class' => 'btn btn-primary',
+    'class' => 'btn btn-primary text-wrap',
+    'style' => 'white-space: normal; max-width: 100%;',
     'value' => get_string('setupprovisionbutton', 'local_mcp'),
 ]);
 echo html_writer::end_div();
