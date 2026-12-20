@@ -39,22 +39,22 @@ final class setup_test extends \advanced_testcase {
     }
 
     /**
-     * ensure_role() creates the role with exactly 34 capabilities and is idempotent.
+     * ensure_role() creates the role with exactly 35 capabilities and is idempotent.
      */
-    public function test_ensure_role_creates_role_with_34_capabilities(): void {
+    public function test_ensure_role_creates_role_with_35_capabilities(): void {
         global $DB;
 
-        $this->assertCount(34, role_manager::get_required_capabilities());
+        $this->assertCount(35, role_manager::get_required_capabilities());
 
         $roleid = role_manager::ensure_role(true);
         $role = $DB->get_record('role', ['id' => $roleid], '*', MUST_EXIST);
         $this->assertSame(role_manager::ROLE_SHORTNAME, $role->shortname);
-        $this->assertSame(34, $DB->count_records('role_capabilities', ['roleid' => $roleid]));
+        $this->assertSame(35, $DB->count_records('role_capabilities', ['roleid' => $roleid]));
 
-        // Second call must reuse the same role and keep 34 capabilities.
+        // Second call must reuse the same role and keep 35 capabilities.
         $again = role_manager::ensure_role();
         $this->assertSame($roleid, $again);
-        $this->assertSame(34, $DB->count_records('role_capabilities', ['roleid' => $roleid]));
+        $this->assertSame(35, $DB->count_records('role_capabilities', ['roleid' => $roleid]));
 
         accesslib_clear_all_caches_for_unit_testing();
     }
@@ -146,7 +146,7 @@ final class setup_test extends \advanced_testcase {
      */
     public function test_run_diagnostics_reports_all_five_checks(): void {
         $empty = role_manager::run_diagnostics('mcp_service_diag', 'mcp');
-        $this->assertSame(34, $empty['role_capabilities']['total']);
+        $this->assertSame(35, $empty['role_capabilities']['total']);
         $this->assertNull($empty['user_and_token']['userid']);
         $this->assertFalse($empty['user_and_token']['authorised']);
         $this->assertFalse($empty['user_and_token']['has_valid_token']);
@@ -158,7 +158,7 @@ final class setup_test extends \advanced_testcase {
         $this->assertTrue($diag['enablewebservices']);
         $this->assertTrue($diag['rest_protocol']);
         $this->assertTrue($diag['service_enabled']);
-        $this->assertSame(34, $diag['role_capabilities']['assigned']);
+        $this->assertSame(35, $diag['role_capabilities']['assigned']);
         $this->assertSame([], $diag['role_capabilities']['missing']);
         $this->assertSame($result['userid'], $diag['user_and_token']['userid']);
         $this->assertTrue($diag['user_and_token']['authorised']);

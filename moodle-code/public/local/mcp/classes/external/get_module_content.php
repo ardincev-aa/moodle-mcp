@@ -197,7 +197,8 @@ class get_module_content extends external_api {
             }
 
             // Gate on the module's own view capability when one is registered for it.
-            $viewcap = 'mod/' . $cm->modname . ':view';
+            // Books expose mod/book:read (CONTEXT_MODULE) instead of a non-existent mod/book:view.
+            $viewcap = ($cm->modname === 'book') ? 'mod/book:read' : 'mod/' . $cm->modname . ':view';
             if (!empty(get_capability_info($viewcap)) && !has_capability($viewcap, $cm->context)) {
                 $warnings[] = self::warning('cmhidden', (string) $cmid, get_string('contentwarning_cmhidden', 'local_mcp'));
                 $modules[] = self::module_result(

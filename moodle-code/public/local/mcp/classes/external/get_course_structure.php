@@ -307,7 +307,8 @@ class get_course_structure extends external_api {
         // Gate on the module's own view capability, but only when such a capability is
         // actually registered for the module (label and forum have no mod/X:view), because
         // get_capability_info() returns null - not false - for an unknown capability.
-        $viewcap = 'mod/' . $cm->modname . ':view';
+        // Books expose mod/book:read (CONTEXT_MODULE) instead of a non-existent mod/book:view.
+        $viewcap = ($cm->modname === 'book') ? 'mod/book:read' : 'mod/' . $cm->modname . ':view';
         if (
             !empty(get_capability_info($viewcap))
                 && !has_capability($viewcap, $cm->context)

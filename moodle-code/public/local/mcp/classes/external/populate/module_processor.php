@@ -436,8 +436,10 @@ class module_processor {
             [$cm2, $moduleinfo] = update_moduleinfo($cm, $data, $course);
 
             // Apply visibility change only when explicitly requested (null = keep current).
+            // Use the clamped $visible (0..1), not the raw payload value, so an out-of-range
+            // client value can never reach set_coursemodule_visible().
             if ($visibleraw !== null && (int) $visibleraw !== (int) $cm->visible) {
-                set_coursemodule_visible((int) $cm->id, (int) $visibleraw, 1, false);
+                set_coursemodule_visible((int) $cm->id, (int) $visible, 1, false);
             }
         } catch (\Throwable $e) {
             debugging('MCPPopulateCourse module update failure (' . $modtype . ', cmid ' . (int) $cm->id .
