@@ -274,8 +274,10 @@ def _build_materials_text(
             continue
         # Блок не влезает целиком (#56): если остаток бюджета ещё есть — обрезаем
         # контент модуля по нему, иначе пропускаем модуль и всё последующее.
+        # Для HTML-контента (format='html') частичная обрезка запрещена: рвать
+        # разметку нельзя, поэтому модуль целиком уходит в omitted_cmids.
         remaining = max_chars - included_len
-        if remaining <= 0:
+        if remaining <= 0 or module.get("format") == "html":
             break
         header = f"\n\n## [{module['modname']}] {module['name']} (cmid={module['cmid']})\n"
         keep = max(0, remaining - len(header))
@@ -407,6 +409,7 @@ def _get_course_materials_impl(
     courseid: int | str,
     cmids: list[int],
     max_chars: int = DEFAULT_MAX_CHARS,
+    raw_html: bool = False,
     *,
     moodle_transport: httpx.BaseTransport | None = None,
 ) -> CourseMaterialsResult | ToolFailure:
@@ -417,6 +420,8 @@ def _get_course_materials_impl(
     @param cmids список id модулей курса для чтения; модули, которых нет в курсе, в текст
         не попадают, а их предупреждения поднимаются в общий список warnings;
     @param max_chars суммарный лимит символов текста materials (> 0);
+    @param raw_html вернуть HTML-вёрстку (page/label/book) вместо Markdown; при
+        ``True`` частичная обрезка HTML-модулей отключена;
     @param moodle_transport транспорт для HTTP-вызовов Moodle (только тесты);
     @return CourseMaterialsResult либо {"success": False, "error", "errorcode"?}.
     """
@@ -445,7 +450,7 @@ def _get_course_materials_impl(
     try:
         with build_client(settings, transport=moodle_transport) as client:
             resolved = _resolve_course_id(client, courseid)
-            data = client.get_module_content(resolved, normalized_cmids)
+            data = client.get_module_content(resolved, normalized_cmids, raw_html=raw_html)
     except MoodleApiError as exc:
         result: ToolFailure = {"success": False, "error": str(exc)}
         if exc.errorcode:
@@ -629,7 +634,10 @@ def list_course_materials(
 
 @mcp.tool()
 def get_course_materials(
-    courseid: int | str, cmids: list[int], max_chars: int = DEFAULT_MAX_CHARS
+    courseid: int | str,
+    cmids: list[int],
+    max_chars: int = DEFAULT_MAX_CHARS,
+    raw_html: bool = False,
 ) -> CourseMaterialsResult | ToolFailure:
     """Читает очищенные материалы указанных модулей курса (page, book, label, resource, quiz).
 
@@ -639,10 +647,14 @@ def get_course_materials(
         ни один — materials пустой при success=true);
     @param max_chars суммарный лимит символов materials (> 0); при превышении текст
         обрезается с маркером [TRUNCATED: ...], пропущенные cm_ids возвращаются в omitted_cmids;
+    @param raw_html вернуть HTML-вёрстку (page/label/book) вместо Markdown; при ``True``
+        HTML-модули не обрезаются частично, а целиком уходят в omitted_cmids;
     @return CourseMaterialsResult (materials, total_chars, returned_chars, truncated,
         omitted_cmids, modules) либо ToolFailure при ошибке.
     """
-    return _get_course_materials_impl(Settings(), courseid, cmids, max_chars)
+    return _get_course_materials_impl(
+        Settings(), courseid, cmids, max_chars, raw_html=raw_html
+    )
 
 
 @mcp.tool()

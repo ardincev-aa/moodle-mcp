@@ -8,7 +8,7 @@
 > - `content_format` управляет только `content`/главами; `intro`/`summary` остаются Markdown→HTML.
 > - `@@PLUGINFILE@@` переживает `nh3.clean` как относительный URL (проверено на `nh3 0.3.8`); `javascript:`/`data:`/`<script>`/`on*` вырезаются.
 
-- [ ] **Шаг 1:** Python — санитайзер + `content_format` (путь записи)
+- [x] **Шаг 1:** Python — санитайзер + `content_format` (путь записи)
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/course_schema.py` (392 строки), `mcp-server/src/moodle_mcp/course_tools.py` (666 строк)
   - **Точка правки:** `ALLOWED_TAGS`/`ALLOWED_ATTRS` (строки 20–48); `sanitize_html_fragment()` (84–86); `BookChapterSchema`/`LabelModule`/`PageModule` (89–114); `section_to_payload()` (270–386); `course_tools.py` `UpdateModuleSchema` (337–371), `_update_module_impl()` (373–455)
@@ -26,7 +26,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (тесты: `test_sanitize_html_fragment_preserves_img_and_pluginfile`, `test_sanitize_strips_script_onerror_javascript_data`, `test_section_to_payload_html_content_format`, `test_update_module_html_content_format_sends_raw_html`, `test_update_module_default_markdown_regression` — в `tests/test_materials.py`, `tests/test_update_module.py`, `tests/test_courses.py`)
 
-- [ ] **Шаг 2:** Python — чтение `raw_html`
+- [x] **Шаг 2:** Python — чтение `raw_html`
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/moodle_client.py` (961 строка), `mcp-server/src/moodle_mcp/server.py` (1086 строк)
   - **Точка правки:** `MoodleClient.get_module_content()` (492–520); `_build_materials_text()` (249–315); `_get_course_materials_impl()` (405–497); MCP-инструмент `get_course_materials()` (631–645)

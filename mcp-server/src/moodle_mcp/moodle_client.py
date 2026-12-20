@@ -489,12 +489,17 @@ class MoodleClient:
             ),
         )
 
-    def get_module_content(self, courseid: int, cmids: list[int]) -> ModuleContentResult:
+    def get_module_content(
+        self, courseid: int, cmids: list[int], raw_html: bool = False
+    ) -> ModuleContentResult:
         """Прочитать очищенный контент выбранных модулей курса.
 
         Args:
             courseid: ID курса.
             cmids: список ID модулей (page, book, label, resource).
+            raw_html: вернуть HTML-вёрстку (page/label/book) вместо Markdown;
+                при ``True`` PHP отдаёт ``format='html'`` и сохраняет разметку
+                (в т.ч. ``@@PLUGINFILE@@`` в ``img``/``a``).
 
         Returns:
             Dict от WS: ``{success, courseid, modules, warnings}``.
@@ -506,7 +511,7 @@ class MoodleClient:
             MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
                 чтение материалов курса завершилось с ``success=false``.
         """
-        payload: dict[str, object] = {"courseid": courseid}
+        payload: dict[str, object] = {"courseid": courseid, "raw_html": raw_html}
         for idx, cmid in enumerate(cmids):
             payload[f"cmids[{idx}]"] = cmid
 

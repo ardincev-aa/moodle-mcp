@@ -272,6 +272,68 @@ def test_get_course_materials_single_module_truncated_by_max_chars() -> None:
     assert result["modules"][0]["content"] == "X" * (100 - header)
 
 
+def test_build_materials_text_no_partial_truncation_for_html() -> None:
+    """#69: HTML-модуль (format='html') не обрезается частично — уходит в omitted_cmids."""
+    from moodle_mcp.server import _build_materials_text
+
+    html_module = {
+        "cmid": 10,
+        "modname": "page",
+        "name": "HTML-страница",
+        "content": "<h2>Заголовок</h2>" + "<p>Текст</p>" * 50,
+        "format": "html",
+        "truncated": False,
+        "warnings": [],
+    }
+    text_module = {
+        "cmid": 11,
+        "modname": "page",
+        "name": "Обычная страница",
+        "content": "Текст" * 50,
+        "format": "markdown",
+        "truncated": False,
+        "warnings": [],
+    }
+    # max_chars мал: HTML-модуль не влезает целиком и не должен обрезаться частично.
+    text, truncated, omitted, partial = _build_materials_text(
+        [html_module, text_module], max_chars=100
+    )
+    # Ни один модуль не попал в текст (HTML не обрезаем, следующий — после break),
+    # поэтому truncated=False, omitted_cmids пуст, а partial пуст.
+    assert truncated is False
+    assert omitted == []  # HTML-модуль пропущен целиком, следующий не обработан
+    assert partial == {}  # частичной обрезки нет
+    assert "<h2>Заголовок</h2>" not in text  # контент HTML-модуля не попал в текст
+
+
+def test_get_course_materials_raw_html_passes_flag() -> None:
+    """#69: raw_html=True уходит в WS-запрос как raw_html=1 (PARAM_BOOL)."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "modules": [],
+                "warnings": [],
+            },
+        )
+
+    result = _get_course_materials_impl(
+        make_settings(),
+        2,
+        [10],
+        raw_html=True,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert captured["wsfunction"] == "local_mcp_get_module_content"
+    assert captured["raw_html"] == "1"
+
+
 def test_get_course_materials_non_int_cmid() -> None:
     """cmids со строкой вместо числа — controlled-ошибка без сети."""
 

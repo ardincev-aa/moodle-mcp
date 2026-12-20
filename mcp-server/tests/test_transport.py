@@ -110,6 +110,36 @@ def test_delete_empty_sections_bool_form_values(dry_run: bool, expected: str) ->
     assert captured["dryrun"] == expected
 
 
+@pytest.mark.parametrize("raw_html", [True, False])
+def test_client_get_module_content_raw_html_param(raw_html: bool) -> None:
+    """#69: raw_html уходит в Moodle как '1'/'0' (PARAM_BOOL), а не 'true'/'false'."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(dict(parse_qsl(request.content.decode())))
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 2,
+                "modules": [],
+                "warnings": [],
+            },
+        )
+
+    with MoodleClient(
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.get_module_content(2, [10], raw_html=raw_html)
+
+    assert result["success"] is True
+    assert captured["wsfunction"] == "local_mcp_get_module_content"
+    assert captured["courseid"] == "2"
+    assert captured["cmids[0]"] == "10"
+    assert captured["raw_html"] == ("1" if raw_html else "0")
+
+
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_cleanup_empty_sections_dry_run_form_value(dry_run: bool) -> None:
     """Инструмент cleanup_empty_sections шлёт dryrun=1/0 для dry_run True/False."""
