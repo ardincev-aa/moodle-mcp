@@ -48,6 +48,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
+          ini-values: max_input_vars=5000
           php-version: ${{ env.PHP_VERSION }}
           coverage: none
           tools: composer:v2
@@ -128,8 +129,6 @@ jobs:
           PHP
       - name: Generate en_AU.UTF-8 locale for Moodle PHPUnit
         run: sudo locale-gen en_AU.UTF-8 && sudo update-locale
-          PHP_VER=$(php -r "echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;")
-          echo "max_input_vars=5000" | sudo tee "/etc/php/${PHP_VER}/cli/conf.d/99-moodle.ini" >/dev/null
 
       - name: Init PHPUnit (installs composer deps, builds phpunit.xml, installs phpunit site)
         working-directory: moodle-core
