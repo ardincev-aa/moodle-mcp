@@ -302,6 +302,20 @@ class role_manager {
             }
         } else {
             $tokenstr = $token->token;
+            // An existing permanent token is reused as-is when only rotatetoken=false is
+            // passed, so new iprestriction/validuntil values would be silently ignored.
+            // Sync them onto the stored token when the caller supplies non-default values.
+            $updates = [];
+            if ($iprestriction !== '' && (string) $token->iprestriction !== $iprestriction) {
+                $updates['iprestriction'] = $iprestriction;
+            }
+            if ($validuntil > 0 && (int) $token->validuntil !== $validuntil) {
+                $updates['validuntil'] = $validuntil;
+            }
+            if ($updates !== []) {
+                $updates['id'] = (int) $token->id;
+                $DB->update_record('external_tokens', (object) $updates);
+            }
         }
 
         return [

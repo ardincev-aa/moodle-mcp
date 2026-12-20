@@ -78,9 +78,11 @@ class content_helper {
      * Convert an HTML fragment to a safe HTML fragment, keeping the markup.
      *
      * Applies the same regex cleaning as html_to_clean_text() (style blocks, script
-     * bodies, HTML comments and inline base64 data URIs) but skips html_to_text(),
-     * so the returned value still carries the original tags and attributes. Used by
-     * the raw_html read path of get_module_content (issue #69).
+     * bodies, HTML comments and inline base64 data URIs), and additionally strips inline
+     * event handlers (onclick=..., onerror=...) and dangerous URI schemes (javascript:,
+     * vbscript:) from tag attributes. It skips html_to_text(), so the returned value
+     * still carries the remaining tags and attributes. Used by the raw_html read path of
+     * get_module_content (issue #69).
      *
      * @param string $html Raw HTML content.
      * @return string Cleaned HTML markup, trimmed; '' when nothing remains.
@@ -96,6 +98,21 @@ class content_helper {
             '~data:[^;\'"\s]*;base64,[A-Za-z0-9+/=\r\n]+~i',
             '[data]',
             $cleaned
+        );
+        // Defence in depth for raw_html reads: strip inline event handlers (onclick=...,
+        // onerror=...) and dangerous URI schemes (javascript:, vbscript:) from attributes.
+        // Only tag interiors are processed so visible text is preserved.
+        $cleaned = preg_replace_callback(
+            '~<[^>]*>~s',
+            static function (array $matches): string {
+                $tag = preg_replace(
+                    '~\son[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)~i',
+                    '',
+                    $matches[0]
+                );
+                return (string) preg_replace('~\b(?:javascript|vbscript)\s*:~i', '', (string) $tag);
+            },
+            (string) $cleaned
         );
 
         return trim((string) $cleaned);

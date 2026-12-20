@@ -169,10 +169,15 @@ class import_xml extends external_api {
             debugging('MCPImport DB failure during import: ' . $e->getMessage() . "\n" . $e->getTraceAsString(), DEBUG_DEVELOPER);
             return self::failure('importfailed', 'course', get_string('importerror_db', 'local_mcp'));
         } catch (\moodle_exception $e) {
-            // Moodle exceptions carry sanitized, user-facing messages.
+            // Log the exception for developers, but return a generic localized message so
+            // raw exception text never leaks into the web service response.
             debugging('MCPImport failure: ' . get_class($e) . ': "' . $e->getMessage()
                 . '" @ ' . $e->getFile() . ':' . $e->getLine(), DEBUG_DEVELOPER);
-            return self::failure('importfailed', 'course', $e->getMessage());
+            return self::failure(
+                'importfailed',
+                'course',
+                get_string('importerror_invalidfile', 'local_mcp')
+            );
         }
     }
 

@@ -1262,6 +1262,38 @@ Body text", (string) $mdmod['content']);
     }
 
     /**
+     * raw_html strips inline event handlers and dangerous URI schemes from attributes.
+     */
+    public function test_get_module_content_raw_html_strips_event_handlers_and_javascript_urls(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module('page', [
+            'course' => $course->id,
+            'name' => 'PONERROR',
+            'content' => '<p>Safe</p>'
+                . '<img src="x.png" onerror="alert(1)" alt="i">'
+                . '<a href="javascript:alert(2)">js</a>'
+                . '<a href="vbscript:msgbox(1)">vb</a>',
+            'contentformat' => FORMAT_HTML,
+        ]);
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $page->cmid], true)
+        );
+        $mod = $this->find_content_module($res, (int) $page->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('html', $mod['format']);
+        $content = (string) $mod['content'];
+        $this->assertStringContainsString('<p>Safe</p>', $content);
+        $this->assertStringNotContainsString('onerror', $content);
+        $this->assertStringNotContainsString('javascript:', $content);
+        $this->assertStringNotContainsString('vbscript:', $content);
+    }
+
+    /**
      * Default call (raw_html=false) keeps the Markdown/text output unchanged.
      */
     public function test_get_module_content_default_format_unchanged(): void {

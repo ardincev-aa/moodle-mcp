@@ -299,11 +299,25 @@ def test_build_materials_text_no_partial_truncation_for_html() -> None:
         [html_module, text_module], max_chars=100
     )
     # Ни один модуль не попал в текст (HTML не обрезаем, следующий — после break),
-    # поэтому truncated=False, omitted_cmids пуст, а partial пуст.
-    assert truncated is False
-    assert omitted == []  # HTML-модуль пропущен целиком, следующий не обработан
+    # но обрезка была полной: truncated=True, все cmid'ы в omitted, partial пуст (#69).
+    assert truncated is True
+    assert omitted == [10, 11]
     assert partial == {}  # частичной обрезки нет
     assert "<h2>Заголовок</h2>" not in text  # контент HTML-модуля не попал в текст
+    assert "[TRUNCATED:" in text
+    assert "10, 11" in text
+    assert "отдельным батчем" in text
+
+
+def test_build_materials_text_empty_modules_returns_no_truncation() -> None:
+    """#69: пустой список modules сохраняет прежний возврат без обрезки."""
+    from moodle_mcp.server import _build_materials_text
+
+    text, truncated, omitted, partial = _build_materials_text([], max_chars=100)
+    assert text == ""
+    assert truncated is False
+    assert omitted == []
+    assert partial == {}
 
 
 def test_get_course_materials_raw_html_passes_flag() -> None:

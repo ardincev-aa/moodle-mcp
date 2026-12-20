@@ -16,19 +16,22 @@
 ### Исправлено
 - **Файлы глав книги (`populate/book_helper.php:sync_book_chapters()`):** синхронизация стала in-place по `pagenum` — существующие `book_chapters.id` сохраняются (вместе с файлами `mod_book/chapter/<id>` и ссылками `@@PLUGINFILE@@`), лишние главы удаляются только со своими файлами, новые вставляются; события `chapter_updated`/`chapter_created`/`chapter_deleted`.
 - **Файлы `intro` при `update_module` (`populate/module_processor.php`):** `introeditor['itemid'] = IGNORE_FILE_MERGE` вместо `0` — `update_moduleinfo()` больше не вытирает filearea `mod_<name>/intro` (раньше `file_save_draft_area_files(0, ...)` удалял файлы).
-- **Обрезка HTML в MCP-сервере (`server.py:_build_materials_text()`):** модуль с `format='html'` не режется частично.
+- **Обрезка HTML в MCP-сервере (`server.py:_build_materials_text()`):** модуль с `format='html'` не режется частично; если ни один модуль не поместился целиком, возвращается `truncated=True` с перечнем всех `cm_ids` в `omitted_cmids` и маркером `[TRUNCATED: ...]` (раньше — `truncated=False`, `omitted_cmids=[]`).
+- **Defence-in-depth для `raw_html` (`classes/content_helper.php:html_to_safe_fragment()`):** при чтении HTML дополнительно вырезаются inline-обработчики событий (`on+=`) и опасные URI-схемы (`javascript:`, `vbscript:`) в атрибутах тегов (обрабатываются только внутренности тегов — видимый текст не затрагивается).
+- **Обновление ограничений существующего токена (`classes/setup/role_manager.php:ensure_service_user()`):** при `rotatetoken=false` и уже существующем постоянном токене новые непустые `iprestriction`/`validuntil` синхронизируются в запись `external_tokens` (`$DB->update_record()`), а не игнорируются молча.
+- **Локализованное сообщение об ошибке импорта (`classes/external/import_xml.php`):** в ответ WS на непредвиденное `moodle_exception` возвращается `get_string('importerror_invalidfile')` вместо сырого `$e->getMessage()` (детали — только в `debugging()`).
 
 ### Версии
 - PHP-плагин `local_mcp`: `$plugin->version = 2026122003`, `$plugin->release = '0.12.0'`.
 - Python MCP-сервер: `0.12.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
 
 ### Тесты
-- PHPUnit: `test_get_module_content_raw_html_page/label/book`, `test_get_module_content_raw_html_strips_script_and_style`, `test_get_module_content_default_format_unchanged` (`content_test.php`); `test_update_book_preserves_chapter_files_and_pluginfile`, `test_update_book_deletes_surplus_chapter_files_only`, `test_update_page_preserves_module_files` (`update_module_test.php`); `test_content_helper_html_to_safe_fragment_keeps_markup/empty`; обновлён `test_populate_course_book_replace_syncs_chapters_and_events` (in-place события).
+- PHPUnit: `test_get_module_content_raw_html_page/label/book`, `test_get_module_content_raw_html_strips_script_and_style`, `test_get_module_content_default_format_unchanged` (`content_test.php`); `test_update_book_preserves_chapter_files_and_pluginfile`, `test_update_book_deletes_surplus_chapter_files_only`, `test_update_page_preserves_module_files` (`update_module_test.php`); `test_content_helper_html_to_safe_fragment_keeps_markup/empty`; обновлён `test_populate_course_book_replace_syncs_chapters_and_events` (in-place события); `test_get_module_content_raw_html_strips_event_handlers_and_javascript_urls` (`content_test.php`), `test_ensure_service_user_updates_token_restrictions_without_rotation` (`setup_test.php`).
 - pytest: `test_sanitize_html_fragment_preserves_img_and_pluginfile`, `test_sanitize_strips_script_onerror_javascript_data`, `test_section_to_payload_html_content_format`, `test_update_module_html_content_format_sends_raw_html`, `test_update_module_default_markdown_regression`, `test_client_get_module_content_raw_html_param`, `test_get_course_materials_raw_html_passes_flag`, `test_build_materials_text_no_partial_truncation_for_html`.
 
 ### Гейты
-- PHPUnit `local_mcp_testsuite`: `OK (168 tests, 1061 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2); `phpcs --standard=moodle` по изменённым файлам — 0 ошибок; `php -l` по всему плагину — без ошибок.
-- Python: `ruff check .` — All checks passed; `pytest` — 215 passed; `uv lock --check` — OK; `check_versions.py` — `OK (0.12.0)`.
+- PHPUnit `local_mcp_testsuite`: `OK (170 tests, 1073 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2); `phpcs --standard=moodle public/local/mcp` (весь плагин) — 0 ошибок; `php -l` по всему плагину — без ошибок.
+- Python: `ruff check .` — All checks passed; `mypy src` — Success (9 files); `pytest` — 215 passed; `uv lock --check` — OK; `check_versions.py` — `OK (0.12.0)`.
 
 ## [0.11.1] - 2026-12-20
 

@@ -142,6 +142,39 @@ final class setup_test extends \advanced_testcase {
     }
 
     /**
+     * ensure_service_user() syncs new iprestriction/validuntil onto an existing token when
+     * rotatetoken=false instead of silently ignoring them.
+     */
+    public function test_ensure_service_user_updates_token_restrictions_without_rotation(): void {
+        global $DB;
+
+        role_manager::enable_webservices_and_rest();
+        $first = role_manager::ensure_service_user('mcp_service_sync', 'mcp');
+        $tokenid = (int) $first['tokenid'];
+
+        // The freshly issued token has no IP restriction and no expiry.
+        $stored = $DB->get_record('external_tokens', ['id' => $tokenid], '*', MUST_EXIST);
+        $this->assertEmpty((string) $stored->iprestriction);
+        $this->assertSame(0, (int) $stored->validuntil);
+
+        // A repeat call without rotation keeps the same token but applies the new limits.
+        $validuntil = time() + 3600;
+        $second = role_manager::ensure_service_user(
+            'mcp_service_sync',
+            'mcp',
+            false,
+            '10.0.0.0/8',
+            $validuntil
+        );
+        $this->assertFalse($second['token_rotated']);
+        $this->assertSame($first['token'], $second['token']);
+
+        $updated = $DB->get_record('external_tokens', ['id' => $tokenid], '*', MUST_EXIST);
+        $this->assertSame('10.0.0.0/8', (string) $updated->iprestriction);
+        $this->assertSame($validuntil, (int) $updated->validuntil);
+    }
+
+    /**
      * run_diagnostics() reports the five setup checks before and after provisioning.
      */
     public function test_run_diagnostics_reports_all_five_checks(): void {

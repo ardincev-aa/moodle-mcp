@@ -298,9 +298,20 @@ def _build_materials_text(
         break  # Остаток исчерпан — все последующие модули пропускаются.
 
     if not blocks:
-        omitted: list[int] = []
-        truncated = False
-        text = ""
+        if not modules:
+            omitted: list[int] = []
+            truncated = False
+            text = ""
+        else:
+            # Модули есть, но ни один не влез целиком (например, первый — format='html'):
+            # это полная обрезка — все cmid'ы уходят в omitted_cmids с маркером (#69).
+            omitted = [m["cmid"] for m in modules]
+            truncated = True
+            text = TRUNCATION_MARKER.format(
+                shown=0,
+                total=total_all_chars,
+                cmids=", ".join(str(c) for c in omitted),
+            ).lstrip()
     else:
         kept_cmids = {m["cmid"] for m in modules[: len(blocks)]}
         omitted = [m["cmid"] for m in modules if m["cmid"] not in kept_cmids]
