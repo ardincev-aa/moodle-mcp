@@ -70,7 +70,7 @@ SDK `mcp` (`MCPServer`), асинхронный HTTP-клиент `httpx`, ко�
 3. **Дедупликация и категории:** плагин заранее проверяет дубликаты в целевой категории (сравнение имён через `collation_key()`), гарантирует существование категории; при нулевом импорте возвращает ошибку/предупреждение, а не `success=true`.
 4. **Privacy API:** `classes/privacy/provider.php` (`null_provider`) — собственных таблиц с персональными данными нет.
 5. **Модульная структура:** `populate\module_processor` (`SUPPORTED_MODS`, `create_module()`, `build_module_info()`, `update_module()`, `reorder_section_modules()`), `populate\book_helper`, `populate\quiz_helper`, `populate\assign_helper`, `local\module_updater` (точечное обновление по `cmid`); `populate_course` — тонкие обёртки. Публичный WS-контракт и warning-коды (`populatedb`, `populateidnumbertoolong`, `populateidnumberdup`, `quizshrinkblocked`) сохранены.
-6. **Автонастройка аккаунта:** `classes/setup/role_manager` (роль `mcp_service` с 34 capability, диагностика из 5 проверок), UI `setup.php` (`admin_externalpage`), CLI `cli/setup_service_user.php`.
+6. **Автонастройка аккаунта:** `classes/setup/role_manager` (роль `mcp_service` с 35 capability, диагностика из 5 проверок), UI `setup.php` (`admin_externalpage`), CLI `cli/setup_service_user.php`.
 
 **Чтение структуры и материалов:**
 - Каноническая схема симметрична наполнению: секция — `sectionid/section/name/summary/visible/available`; модуль — `cmid/modname/name/idnumber/visible/uservisible/is_system/url/supported/char_count_estimate`.

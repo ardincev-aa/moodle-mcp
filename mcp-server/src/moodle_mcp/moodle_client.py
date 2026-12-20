@@ -676,7 +676,11 @@ class MoodleClient:
             base_s = f"sections[{i}]"
             payload[f"{base_s}[sectionnum]"] = section.get("sectionnum", -1)
             payload[f"{base_s}[name]"] = section.get("name", "")
-            payload[f"{base_s}[summary]"] = section.get("summary", "")
+            # Отсутствующий/None summary не отправляем: PHP-сторона сохранит текущее значение
+            # секции. Явная пустая строка "" уходит в payload и очищает summary (#63/#64).
+            summary = section.get("summary")
+            if summary is not None:
+                payload[f"{base_s}[summary]"] = summary
             payload[f"{base_s}[visible]"] = section.get("visible", 1)
             modules = cast(list[dict[str, object]], section.get("modules") or [])
             for j, module in enumerate(modules):

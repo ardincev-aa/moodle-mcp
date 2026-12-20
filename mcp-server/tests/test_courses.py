@@ -2804,3 +2804,73 @@ def test_populate_course_serializes_assign_fields() -> None:
     assert captured["sections[0][modules][0][allowsubmissionsfromdate]"] == "100"
     assert captured["sections[0][modules][0][grade]"] == "50.0"
     assert captured["sections[0][modules][0][submissiontypes]"] == "file"
+
+
+def test_upload_course_resource_does_not_send_section_summary(tmp_path: Path) -> None:
+    """Загрузка ресурса не передаёт summary секции, чтобы не затирать его при append (#64)."""
+    file_path = tmp_path / "notes.txt"
+    file_path.write_bytes(b"content")
+    captured: dict[str, str] = {}
+    functions: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(parse_qsl(request.content.decode(), keep_blank_values=True))
+        function = form["wsfunction"]
+        functions.append(function)
+        if function == "local_mcp_upload_draft_file":
+            return httpx.Response(
+                200,
+                json={"success": True, "draftitemid": 42, "warnings": []},
+            )
+        assert function == "local_mcp_populate_course"
+        captured.update(form)
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 15,
+                "sectionsprocessed": 1,
+                "modulescreated": 1,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "modules": [
+                    {"modname": "resource", "name": "Notes", "action": "created", "cmid": 99}
+                ],
+                "warnings": [],
+            },
+        )
+
+    result = _upload_course_resource_impl(
+        make_settings(resource_root=str(tmp_path)),
+        15,
+        2,
+        "Notes",
+        str(file_path),
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is True
+    assert functions == ["local_mcp_upload_draft_file", "local_mcp_populate_course"]
+    assert captured["mode"] == "append"
+    assert "sections[0][summary]" not in captured
+
+
+def test_populate_course_section_summary_serialization() -> None:
+    """Отсутствующий summary не уходит в payload; явная пустая строка уходит (#63/#64)."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.clear()
+        captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
+        return httpx.Response(200, json={"success": True, "warnings": []})
+
+    with MoodleClient(
+        settings=make_settings(),
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        client.populate_course(7, [{"sectionnum": 1, "name": "S", "modules": []}], mode="append")
+        assert "sections[0][summary]" not in captured
+
+        client.populate_course(
+            7, [{"sectionnum": 1, "name": "S", "summary": "", "modules": []}], mode="append"
+        )
+        assert captured["sections[0][summary]"] == ""

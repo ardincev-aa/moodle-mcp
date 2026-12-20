@@ -87,7 +87,9 @@ class course_populator {
 
         foreach ((array) $sections as $index => $rawsection) {
             $name = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
-            $summary = isset($rawsection['summary']) ? (string) $rawsection['summary'] : '';
+            // Absent/null summary means "keep the stored one" (#64); an explicit empty string
+            // still clears the stored summary (#63).
+            $summary = isset($rawsection['summary']) ? (string) $rawsection['summary'] : null;
             $visible = isset($rawsection['visible']) ? max(0, min(1, (int) $rawsection['visible'])) : 1;
             $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
 
@@ -868,7 +870,7 @@ class course_populator {
      *
      * @param int $sectionnum Requested section number (-1 = resolve by name or create new).
      * @param string $name Section name from the request.
-     * @param string $summary Section summary (HTML) from the request.
+     * @param string|null $summary Section summary (HTML) from the request, null when omitted.
      * @param int $visible Requested visibility (0|1).
      * @param int $index Request section index, used for warning items.
      * @param int $courseid Course ID.
@@ -880,7 +882,7 @@ class course_populator {
     public static function resolve_and_prepare_section(
         int $sectionnum,
         string $name,
-        string $summary,
+        ?string $summary,
         int $visible,
         int $index,
         int $courseid,
@@ -956,18 +958,23 @@ class course_populator {
 
         // Write the section metadata only when it actually differs from the request. The name check
         // is case-insensitive to mirror resolve_section(): a case-only change must not rewrite the section.
+        // A null summary means the request omitted it: keep the stored value and do not rewrite it (#64).
+        $summarychanged = $summary !== null
+            && content_helper::collation_key((string) $section->summary) !== content_helper::collation_key($summary);
         if (
             $issectionnew || ($name !== ''
                 && content_helper::collation_key((string) $section->name) !== content_helper::collation_key($name))
                 || (int) $section->visible !== $visible
-                || content_helper::collation_key((string) $section->summary) !== content_helper::collation_key($summary)
+                || $summarychanged
         ) {
             $sectiondata = (object) [
-                'summaryformat' => FORMAT_HTML,
                 'visible' => $visible,
-                // Always send the summary so an empty value clears the stored one (#63).
-                'summary' => $summary,
             ];
+            if ($summary !== null) {
+                // Explicit summary (including an empty string) is always sent so it can clear the field (#63).
+                $sectiondata->summaryformat = FORMAT_HTML;
+                $sectiondata->summary = $summary;
+            }
             if ($name !== '') {
                 $sectiondata->name = $name;
             }

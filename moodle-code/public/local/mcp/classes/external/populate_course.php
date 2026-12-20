@@ -122,7 +122,8 @@ class populate_course extends external_api {
                 -1,
             ),
             'name' => new external_value(PARAM_TEXT, 'Section name used for resolution and update', VALUE_DEFAULT, ''),
-            'summary' => new external_value(PARAM_RAW, 'Section summary text (HTML)', VALUE_DEFAULT, ''),
+            // Absent summary defaults to null ("keep stored value"); an explicit empty string clears it (#63/#64).
+            'summary' => new external_value(PARAM_RAW, 'Section summary text (HTML)', VALUE_DEFAULT, null),
             'visible' => new external_value(PARAM_INT, 'Whether the section is visible', VALUE_DEFAULT, 1),
             'modules' => new external_multiple_structure($modulestructure, 'Modules to create in this section', VALUE_DEFAULT, []),
         ], 'Section definition');
@@ -543,7 +544,7 @@ class populate_course extends external_api {
      *
      * @param int $sectionnum Requested section number (-1 = resolve by name or create new).
      * @param string $name Section name from the request.
-     * @param string $summary Section summary (HTML) from the request.
+     * @param string|null $summary Section summary (HTML) from the request, null when omitted.
      * @param int $visible Requested visibility (0|1).
      * @param int $index Request section index, used for warning items.
      * @param int $courseid Course ID.
@@ -555,7 +556,7 @@ class populate_course extends external_api {
     protected static function resolve_and_prepare_section(
         int $sectionnum,
         string $name,
-        string $summary,
+        ?string $summary,
         int $visible,
         int $index,
         int $courseid,

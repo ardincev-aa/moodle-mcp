@@ -2769,6 +2769,41 @@ XML;
     }
 
     /**
+     * Issue #64: omitting the section summary in append mode must keep the stored summary.
+     */
+    public function test_populate_course_append_preserves_summary_when_omitted(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course(['numsections' => 1]);
+        $courseid = (int) $course->id;
+        $sectionid = (int) $DB->get_field(
+            'course_sections',
+            'id',
+            ['course' => $courseid, 'section' => 1],
+            MUST_EXIST
+        );
+        $DB->set_field('course_sections', 'summary', '<p>Keep me</p>', ['id' => $sectionid]);
+
+        // No 'summary' key in the payload (the upload_course_resource path sends none).
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [],
+        ]];
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'append', $sections)
+        );
+        $this->assertTrue($result['success']);
+        $this->assertStringContainsString(
+            'Keep me',
+            (string) $DB->get_field('course_sections', 'summary', ['id' => $sectionid]),
+            'An absent section summary must not clear the stored summary (#64).'
+        );
+    }
+
+    /**
      * Issue #58: duplicate idnumbers inside one request payload keep the first module and skip later ones.
      */
     public function test_populate_course_duplicate_idnumber_in_payload_skipped(): void {
