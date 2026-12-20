@@ -29,13 +29,9 @@ from typing import Literal, NotRequired, TypedDict, cast
 
 import anyio
 import httpx
-
-try:  # в SDK mcp 2.x FastMCP переименован в MCPServer
-    from mcp.server.mcpserver import MCPServer
-except ImportError:  # pragma: no cover - совместимость с более ранними/поздними версиями 2.x
-    from mcp.server.fastmcp import FastMCP as MCPServer
 from pydantic import ValidationError
 
+from moodle_mcp._compat import MCPServer
 from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id
 from moodle_mcp.course_schema import CourseSchema, sanitize_html_fragment
 from moodle_mcp.course_tools import (
@@ -246,9 +242,8 @@ def _is_unresolved_module(module: ModuleContent) -> bool:
     """
     if module.get("modname"):
         return False
-    return any(
-        (warning.get("warningcode") == "cmnotfound") for warning in (module.get("warnings") or [])
-    )
+    warnings = cast(list[dict[str, object]], module.get("warnings") or [])
+    return any(warning.get("warningcode") == "cmnotfound" for warning in warnings)
 
 
 def _build_materials_text(

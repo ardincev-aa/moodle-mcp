@@ -80,4 +80,4 @@ def _resolve_course_id(client: MoodleClient, course_id: int | str) -> int:
         raise MoodleApiError(
             f"Найдено {len(matches)} курсов с shortname '{raw}', уточните идентификатор"
         )
-    return int(matches[0]["id"])
+    return int(cast(int | str, matches[0]["id"]))

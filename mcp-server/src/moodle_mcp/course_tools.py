@@ -613,7 +613,7 @@ def _build_or_update_course_impl(
                     payload_modules[module_index]["draftitemid"] = int(uploaded["draftitemid"])
             warnings.extend(course.get("warnings") or [])
 
-            result_data: dict[str, object] = client.populate_course(
+            result_data: PopulateCourseResult = client.populate_course(
                 courseid, sections_payload, mode=mode, allow_shrink=allow_shrink
             )
             # Пробрасываем warnings WS populate_course: без этого предупреждения Moodle

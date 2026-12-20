@@ -461,4 +461,82 @@ final class update_module_test extends externallib_testcase {
             (string) $DB->get_field('url', 'externalurl', ['id' => $urlid])
         );
     }
+
+    /**
+     * Test that an omitted content and intro keep the stored page values (absent = keep).
+     */
+    public function test_update_page_absent_content_and_intro_keep_stored_values(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'page', [
+            'intro' => '<p>Stored intro</p>',
+            'content' => '<p>Stored content</p>',
+        ]);
+        $pageid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+
+        $result = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, visible: 1)
+        );
+        $this->assertTrue($result['success']);
+
+        $page = $DB->get_record('page', ['id' => $pageid], '*', MUST_EXIST);
+        $this->assertStringContainsString('Stored intro', (string) $page->intro);
+        $this->assertStringContainsString('Stored content', (string) $page->content);
+    }
+
+    /**
+     * Test that an explicit null content and intro keep the stored page values (null = keep).
+     */
+    public function test_update_page_null_content_and_intro_keep_stored_values(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'page', [
+            'intro' => '<p>Stored intro</p>',
+            'content' => '<p>Stored content</p>',
+        ]);
+        $pageid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+
+        $result = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, intro: null, content: null)
+        );
+        $this->assertTrue($result['success']);
+
+        $page = $DB->get_record('page', ['id' => $pageid], '*', MUST_EXIST);
+        $this->assertStringContainsString('Stored intro', (string) $page->intro);
+        $this->assertStringContainsString('Stored content', (string) $page->content);
+    }
+
+    /**
+     * Test that an explicit empty string clears both content and intro of a page ('' = clear).
+     */
+    public function test_update_page_empty_string_content_and_intro_clear_stored_values(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'page', [
+            'intro' => '<p>Stored intro</p>',
+            'content' => '<p>Stored content</p>',
+        ]);
+        $pageid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+
+        $result = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, intro: '', content: '')
+        );
+        $this->assertTrue($result['success']);
+
+        $page = $DB->get_record('page', ['id' => $pageid], '*', MUST_EXIST);
+        $this->assertSame('', trim((string) $page->intro), 'An explicit empty intro must clear the stored intro.');
+        $this->assertSame('', trim((string) $page->content), 'An explicit empty content must clear the stored content.');
+    }
 }

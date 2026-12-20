@@ -357,10 +357,10 @@ class MoodleClient:
         timeout: float = 60.0,
     ) -> None:
         self._settings = settings or Settings()
-        kwargs: dict[str, object] = {"timeout": timeout}
         if transport is not None:
-            kwargs["transport"] = transport
-        self._client = httpx.Client(**kwargs)
+            self._client = httpx.Client(timeout=timeout, transport=transport)
+        else:
+            self._client = httpx.Client(timeout=timeout)
 
     def close(self) -> None:
         self._client.close()
@@ -476,7 +476,10 @@ class MoodleClient:
             MoodleApiError: Moodle вернул ``exception``/``errorcode``, либо
                 чтение структуры курса завершилось с ``success=false``.
         """
-        payload = {"courseid": courseid, "include_system": 1 if include_system else 0}
+        payload: dict[str, object] = {
+            "courseid": courseid,
+            "include_system": 1 if include_system else 0,
+        }
         return cast(
             CourseStructureResult,
             self._post_ws(

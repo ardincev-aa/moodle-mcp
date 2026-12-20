@@ -11,11 +11,38 @@ on:
         default: "v0.7.0"
 
 permissions:
+  actions: read
   contents: write
   packages: write
 
 jobs:
+  ci-gate:
+    name: CI gate (ci.yml must be green)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+
+      - name: Check version consistency (pyproject.toml vs version.php)
+        run: python3 .github/scripts/check_versions.py
+
+      - name: Check CI conclusion for the target commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA=$(git rev-parse HEAD)
+          CONCLUSION=$(gh api \
+            "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${SHA}&per_page=1" \
+            --jq '.workflow_runs[0].conclusion // "none"')
+          echo "CI conclusion for ${SHA}: ${CONCLUSION}"
+          if [ "${CONCLUSION}" != "success" ]; then
+            echo "::error::CI (ci.yml) is not green for ${SHA} (conclusion=${CONCLUSION})"
+            exit 1
+          fi
+
   release-assets:
+    needs: [ci-gate]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,3 +86,15 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           gh release upload "$TAG" "local_mcp_${TAG}.zip" dist/* --clobber
+
+      - name: Update GitHub Release notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          awk '/^## /{count++} count==1' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::error::CHANGELOG.md has no '## ' release section to use as release notes"
+            exit 1
+          fi
+          gh release edit "$TAG" --notes-file release-notes.md

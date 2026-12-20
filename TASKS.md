@@ -65,7 +65,7 @@
 
 ## Этап 1 (P0) — Автоматизация проверок в CI/CD
 
-- [ ] **Шаг 5:** `.github/workflows/ci.yml` — три джобы (`python`, `php-static`, `phpunit-mysql`)
+- [x] **Шаг 5:** `.github/workflows/ci.yml` — три джобы (`python`, `php-static`, `phpunit-mysql`)
   - **Слой:** Docs (CI-воркфлоу)
   - **Файлы:** `.github/workflows/ci.yml` (новый, ~120 строк)
   - **Точка правки:** новый файл
@@ -81,7 +81,7 @@
   - **Зависимости:** Этап 0 (нужен зелёный тестовый базис)
   - **Проверка:** `gh workflow run ci.yml` / ручной прогон Actions; YAML-валидация
 
-- [ ] **Шаг 6:** гейт в `release-artifacts.yml` — сборка артефактов только после зелёного CI
+- [x] **Шаг 6:** гейт в `release-artifacts.yml` — сборка артефактов только после зелёного CI
   - **Слой:** Docs
   - **Файлы:** `.github/workflows/release-artifacts.yml` (61 строка)
   - **Точка правки:** job `release-assets` — добавить `needs: [ci]` / `workflow_run` на успешный `ci.yml`
@@ -93,7 +93,7 @@
   - **Зависимости:** шаг 5
   - **Проверка:** YAML-валидация + ревью diff
 
-- [ ] **Шаг 7:** PHPUnit-тест пограничных контрактов `update_module` для `page` (отсутствует / `null` / `""`)
+- [x] **Шаг 7:** PHPUnit-тест пограничных контрактов `update_module` для `page` (отсутствует / `null` / `""`)
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/update_module_test.php` (append)
   - **Точка правки:** новые методы (по якорю класса)
@@ -107,7 +107,7 @@
 
 ## Этап 2 (P1) — Декомпозиция крупных файлов и статическая типизация
 
-- [ ] **Шаг 8:** разбить `test_moodle_mcp.py` на тематические файлы
+- [x] **Шаг 8:** разбить `test_moodle_mcp.py` на тематические файлы
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_moodle_mcp.py` (4934 строки) → `test_quiz.py`, `test_import.py`, `test_materials.py`, `test_courses.py`, `test_transport.py`
   - **Точка правки:** структурная (через `.clinerules/workflows/split-file.md`)
@@ -119,7 +119,7 @@
   - **Зависимости:** Этап 0
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 9:** разбить `populate_course.php` по `split-file.md`
+- [x] **Шаг 9:** разбить `populate_course.php` по `split-file.md`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate_course.php` (1266 строк)
   - **Точка правки:** структурная (вынос групп методов в `classes/external/populate/`, тонкие обёртки в `populate_course`)
@@ -131,7 +131,7 @@
   - **Зависимости:** Этап 0
   - **Проверка:** `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php` до/после; `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 10:** `mypy` в dev-зависимости + вынос compat-импорта `MCPServer`/`FastMCP` в отдельный модуль
+- [x] **Шаг 10:** `mypy` в dev-зависимости + вынос compat-импорта `MCPServer`/`FastMCP` в отдельный модуль
   - **Слой:** Python
   - **Файлы:** `mcp-server/pyproject.toml` (dev-группа), новый `mcp-server/src/moodle_mcp/_compat.py`, `mcp-server/src/moodle_mcp/server.py` (строки 33–36)
   - **Точка правки:** `server.py` — строки 33–36 (compat-импорт); `pyproject.toml` — `[dependency-groups].dev` + `[tool.mypy]`
@@ -145,7 +145,7 @@
 
 ## Этап 3 (P2) — Воспроизводимость Docker-сборки и релизная гигиена
 
-- [ ] **Шаг 11:** пиннинг версий (`moodle-cs`, Composer, Python) в `Dockerfile` + `HEALTHCHECK` для `streamable-http`
+- [x] **Шаг 11:** пиннинг версий (`moodle-cs`, Composer, Python) в `Dockerfile` + `HEALTHCHECK` для `streamable-http`
   - **Слой:** Docs (Docker)
   - **Файлы:** `mcp-server/Dockerfile` (~26 строк), `moodle-code/Dockerfile`
   - **Точка правки:** `mcp-server/Dockerfile` — base image / `HEALTHCHECK`; `moodle-code/Dockerfile` — `moodle-cs` + `composer` installer
@@ -157,7 +157,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose build moodle-mcp` + `docker compose up -d moodle-mcp` → контейнер `healthy`
 
-- [ ] **Шаг 12:** автоматическая сверка версий `pyproject.toml` ↔ `version.php` + генерация release notes из `CHANGELOG.md`
+- [x] **Шаг 12:** автоматическая сверка версий `pyproject.toml` ↔ `version.php` + генерация release notes из `CHANGELOG.md`
   - **Слой:** Docs (release bookkeeping)
   - **Файлы:** новый скрипт сверки (`.github/scripts/check_versions.py`), `.github/workflows/release-artifacts.yml` (генерация body), `CHANGELOG.md`
   - **Точка правки:** новый скрипт + шаг в release-воркфлоу

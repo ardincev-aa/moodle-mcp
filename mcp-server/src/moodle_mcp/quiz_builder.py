@@ -188,10 +188,12 @@ def _render_answers(spec: QuizQuestionSpec) -> list[str]:
     """Собирает блоки ``<answer>`` для multichoice с долями и feedback."""
     if len(spec.answers) < 2:
         raise QuizBuildError("multichoice требует минимум два варианта в answers")
+    answers: list[QuizAnswerSpec] = []
     for answer in spec.answers:
         if not isinstance(answer, QuizAnswerSpec):
             raise QuizBuildError("вариант multichoice должен быть объектом QuizAnswerSpec")
-    correct_count = sum(1 for answer in spec.answers if answer.correct)
+        answers.append(answer)
+    correct_count = sum(1 for answer in answers if answer.correct)
     if correct_count != 1:
         raise QuizBuildError(
             f"multichoice требует ровно один вариант с correct=true (получено {correct_count})"
@@ -202,7 +204,7 @@ def _render_answers(spec: QuizQuestionSpec) -> list[str]:
         "    <shuffleanswers>false</shuffleanswers>",
         "    <answernumbering>abc</answernumbering>",
     ]
-    for answer in spec.answers:
+    for answer in answers:
         text = sanitize_html(answer.text.strip())
         if not text:
             raise QuizBuildError("текст варианта ответа не может быть пустым")

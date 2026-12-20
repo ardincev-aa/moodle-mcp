@@ -20,6 +20,7 @@ moodle-mcp = "moodle_mcp.server:main"
 dev = [
     "ruff>=0.6",
     "pytest>=8",
+    "mypy>=1.11",
 ]
 
 [build-system]
@@ -40,3 +41,10 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.mypy]
+python_version = "3.11"
+check_untyped_defs = true
+ignore_missing_imports = true
+no_implicit_optional = true
+warn_unused_ignores = true
