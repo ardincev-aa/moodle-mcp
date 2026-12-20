@@ -30,8 +30,8 @@
 - pytest: `test_sanitize_html_fragment_preserves_img_and_pluginfile`, `test_sanitize_strips_script_onerror_javascript_data`, `test_section_to_payload_html_content_format`, `test_update_module_html_content_format_sends_raw_html`, `test_update_module_default_markdown_regression`, `test_client_get_module_content_raw_html_param`, `test_get_course_materials_raw_html_passes_flag`, `test_build_materials_text_no_partial_truncation_for_html`.
 
 ### Гейты
-- PHPUnit `local_mcp_testsuite`: `OK (170 tests, 1073 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2); `phpcs --standard=moodle public/local/mcp` (весь плагин) — 0 ошибок; `php -l` по всему плагину — без ошибок.
-- Python: `ruff check .` — All checks passed; `mypy src` — Success (9 files); `pytest` — 215 passed; `uv lock --check` — OK; `check_versions.py` — `OK (0.12.0)`.
+- PHPUnit `local_mcp_testsuite`: `OK (170 tests, 1073 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4.13 (staging, Moodle 5.3.2); `phpcs --standard=moodle` (изменённые файлы) — 0 ошибок; `php -l` по всему плагину — без ошибок.
+- Python: `ruff check .` — All checks passed; `mypy src` — Success (9 files); `pytest` — 216 passed; `uv lock --check` — OK; `check_versions.py` — `OK (0.12.0)`.
 
 ## [0.11.1] - 2026-12-20
 
