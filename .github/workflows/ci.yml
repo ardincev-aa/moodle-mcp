@@ -86,10 +86,9 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          ini-values: max_input_vars=5000
           php-version: ${{ env.PHP_VERSION }}
           extensions: intl, mbstring, mysqli, pdo_mysql, gd, zip, soap, sodium, exif, curl, openssl, xml, fileinfo, dom, simplexml
-          ini-values: memory_limit=-1
+          ini-values: memory_limit=-1, max_input_vars=5000
           coverage: none
           tools: composer:v2
       - name: Checkout Moodle core
