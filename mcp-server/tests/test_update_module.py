@@ -424,3 +424,34 @@ def test_update_module_explicit_content_intro_externalurl_sent() -> None:
     assert "<p>Вступление</p>" in captured["intro"]
     assert "<p>Основной текст</p>" in captured["content"]
     assert captured["externalurl"] == "https://example.org/page"
+
+
+def test_update_module_html_content_format_sends_raw_html() -> None:
+    """#69: content_format='html' — content уходит HTML без Markdown-конверсии."""
+    captured: dict[str, str] = {}
+    schema = UpdateModuleSchema.model_validate(
+        {
+            "cmid": 120,
+            "content": "<h2>Раздел</h2><p>**не** рендерить</p>",
+            "content_format": "html",
+        }
+    )
+    result = _update_module_impl(
+        make_settings(), 120, schema, moodle_transport=capture_handler(captured)
+    )
+    assert result["success"] is True
+    assert "<h2>Раздел</h2>" in captured["content"]
+    assert "<strong>" not in captured["content"]
+    assert "**не**" in captured["content"]
+
+
+def test_update_module_default_markdown_regression() -> None:
+    """#69 регрессия: дефолтный content_format='markdown' — Markdown по-прежнему в HTML."""
+    captured: dict[str, str] = {}
+    schema = UpdateModuleSchema(cmid=121, content="## Раздел\n\n**жирный** текст")
+    result = _update_module_impl(
+        make_settings(), 121, schema, moodle_transport=capture_handler(captured)
+    )
+    assert result["success"] is True
+    assert "<h2>Раздел</h2>" in captured["content"]
+    assert "<strong>жирный</strong>" in captured["content"]

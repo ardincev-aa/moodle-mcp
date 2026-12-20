@@ -11,7 +11,13 @@ from urllib.parse import parse_qsl
 import httpx
 
 from helpers import make_settings
-from moodle_mcp.course_schema import markdown_to_html
+from moodle_mcp.course_schema import (
+    CourseSectionSchema,
+    PageModule,
+    markdown_to_html,
+    sanitize_html_fragment,
+    section_to_payload,
+)
 from moodle_mcp.server import (
     _get_course_materials_impl,
     _list_course_materials_impl,
@@ -600,3 +606,57 @@ def test_get_course_materials_max_chars_over_cap_rejected() -> None:
     )
     assert result["success"] is False
     assert "max_chars" in result["error"].lower()
+
+
+def test_sanitize_html_fragment_preserves_img_and_pluginfile() -> None:
+    """#69: sanitize_html_fragment сохраняет <img> с pluginfile-src и разрешённые атрибуты."""
+    fragment = (
+        "<p>Рисунок:</p>"
+        '<img src="https://moodle.test/pluginfile.php/1234/mod_page/content/4/scheme.png"'
+        ' alt="Схема" width="320">'
+    )
+    clean = sanitize_html_fragment(fragment)
+    assert "<img" in clean
+    assert "pluginfile.php/1234/mod_page/content/4/scheme.png" in clean
+    assert 'alt="Схема"' in clean
+    assert "<p>Рисунок:</p>" in clean
+
+
+def test_sanitize_strips_script_onerror_javascript_data() -> None:
+    """#69: script, onerror и javascript:-ссылки вырезаются sanitize_html_fragment."""
+    fragment = (
+        '<script>alert(1)</script>'
+        '<img src="x.png" onerror="alert(2)">'
+        '<a href="javascript:alert(3)">ссылка</a>'
+    )
+    clean = sanitize_html_fragment(fragment)
+    assert "<script" not in clean
+    assert "alert" not in clean
+    assert "onerror" not in clean
+    assert "javascript:" not in clean
+
+
+def test_section_to_payload_html_content_format() -> None:
+    """#69: PageModule с content_format='html' — контент уходит HTML без Markdown-конверсии."""
+    section = CourseSectionSchema(
+        sectionnum=1,
+        name="Раздел",
+        modules=[
+            PageModule(
+                type="page",
+                name="Страница",
+                content="<h2>Заголовок</h2><p>**не** рендерить</p>",
+                content_format="html",
+            )
+        ],
+    )
+    payload = section_to_payload(section)
+    modules = payload["modules"]
+    assert isinstance(modules, list)
+    module = modules[0]
+    assert isinstance(module, dict)
+    assert module["modname"] == "page"
+    content = str(module["content"])
+    assert "<h2>Заголовок</h2>" in content
+    assert "<strong>" not in content
+    assert "**не**" in content
