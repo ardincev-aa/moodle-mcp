@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_mcp';
-$plugin->version   = 2026121902;        // YYYYMMDDXX: v0.10.4 (audit WARNING/NIT fixes over v0.10.3).
+$plugin->version   = 2026122000;        // YYYYMMDDXX: v0.11.0 (#61 fixes, CI/CD gates, decomposition, release bookkeeping).
 $plugin->requires  = 2026100500;        // Moodle 5.3+ (branch point of MOODLE_503_STABLE).
 $plugin->maturity  = MATURITY_BETA;     // Beta stage plugin.
-$plugin->release   = '0.10.4';          // Human friendly version name.
+$plugin->release   = '0.11.0';          // Human friendly version name.

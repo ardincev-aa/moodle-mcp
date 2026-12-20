@@ -201,3 +201,19 @@
 - **Шаг 6 (PHP):** `setup.php` — вёрстка формы `action=provision` на Bootstrap-сетке (#55) + бейджи `setupstatus*` (#54); `lang/ru/local_mcp.php` (все ключи en).
 - **Шаг 7 (Docs):** версии `2026121801`/`0.10.0` (version.php, pyproject.toml, `__init__.py`, uv.lock, docker-compose.mcp.yml); CHANGELOG `[0.10.0]`, README/ARCHITECTURE/DEPLOYMENT; `moodle-api-notes.md` (120 строк) — секция update_module.
 - **Гейты:** PHPUnit `local_mcp_testsuite` — `OK (131 tests, 882 assertions)` (dev PostgreSQL 17.12); `phpcs --standard=moodle public/local/mcp` — 0/0; Python — `ruff` All checks passed, `pytest` 190 passed, `uv lock --check` OK.
+
+## 2026-12-20 → релиз v0.11.0 (#56/#59/#60/#61, CI/CD, декомпозиция, релизная гигиена)
+
+- **Шаг 1 (PHP):** #61 — `module_processor::update_module()` читает текущий контент `page` из `$data->content` (string), а не `$data->page['text']`.
+- **Шаг 2 (PHP):** `update_module_test.php` +3 теста сохранения `content`/`intro` у `page` и `externalurl` у `url` при частичном обновлении.
+- **Шаг 3 (Python):** `test_update_module.py` +2 теста payload (`model_fields_set`: пустые опциональные поля не отправляются); верифицированы регрессы #56/#59/#60.
+- **Шаг 4 (Docs/ops):** пересборка контейнера `moodle-mcp` на staging и smoke 4 кейсов (#56/#59/#60/#61) — зелёные.
+- **Шаг 5 (CI):** `.github/workflows/ci.yml` — джобы `python`, `php-static`, `phpunit-mysql` (MySQL 8.4).
+- **Шаг 6 (CI):** гейт `ci-gate` в `release-artifacts.yml` (`needs: [ci-gate]`, `permissions.actions: read`).
+- **Шаг 7 (PHP):** `update_module_test.php` +3 пограничных теста `page` (отсутствует / `null` / `""`).
+- **Шаг 8 (Python):** `test_moodle_mcp.py` разбит на `test_quiz.py`, `test_import.py`, `test_materials.py`, `test_courses.py`, `test_transport.py` + `tests/helpers.py`.
+- **Шаг 9 (PHP):** `populate_course.php` (1266→652 строки) — оркестрация вынесена в `classes/external/populate/course_populator.php`; `list_methods.py` до/после совпадает.
+- **Шаг 10 (Python):** `mypy` в dev-зависимостях + `[tool.mypy]`; compat-импорт `MCPServer`/`FastMCP` вынесен в `src/moodle_mcp/_compat.py`.
+- **Шаг 11 (Docs/Docker):** пиннинг версий (`ghcr.io/astral-sh/uv` по digest, Composer 2.11.4 + SHA256, `moodle-cs:3.10.0`) и `HEALTHCHECK` в `mcp-server/Dockerfile`.
+- **Шаг 12 (Docs/release):** `.github/scripts/check_versions.py`, генерация release notes из `CHANGELOG.md`, сверка версий в `ci-gate`.
+- **Доп. фиксы:** `set_coursemodule_visible()` получает clamped `visible` (0..1); `mod/book:read` в `role_manager` и гейте просмотра книги (`get_course_structure`/`get_module_content`).

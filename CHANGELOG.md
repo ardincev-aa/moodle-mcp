@@ -2,6 +2,34 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.11.0] - 2026-12-20
+
+Минорный релиз: закрытие регресса #56/#59/#60/#61, автоматизация проверок в CI/CD,
+декомпозиция крупных файлов (PHP и Python), статическая типизация `mypy` и релизная гигиена.
+
+### Исправлено
+- **#61 — `update_module` затирал контент `page` (`classes/external/populate/module_processor.php`):** текущее содержимое `page` читается из `$data->content` (колонка `page.content`, string), а не из отсутствующего в этот момент `$data->page['text']`. При частичном обновлении (`name`, `visible` и т.п.) `content` и `intro` сохраняются; явный `''` по-прежнему очищает поле.
+- **`set_coursemodule_visible()` (`module_processor::update_module()`):** передаётся clamped-значение `visible` (0..1), а не сырое значение payload.
+- **Просмотр книги (`mod_book`):** capability-гейт использует реальную `mod/book:read` вместо несуществующей `mod/book:view` (`get_course_structure`, `get_module_content`); `mod/book:read` добавлена в роль `mcp_service` (`role_manager`).
+- **Верифицированы регрессы:** #56 (обрезка первого модуля по `max_chars`), #59 (`_failure_from_warnings` → `errorcode`), #60 (warning о пустом `feedback` у `shortanswer`).
+
+### Добавлено
+- **CI (`.github/workflows/ci.yml`):** джобы `python` (`uv sync --frozen` → `ruff` → `pytest`), `php-static` (`php -l` по всему плагину + `phpcs --standard=moodle`), `phpunit-mysql` (MySQL 8.4 + `ONLY_FULL_GROUP_BY`, Moodle 5.3, `local_mcp_testsuite`); триггеры `push`/`pull_request`.
+- **Гейт релиза (`release-artifacts.yml`):** job `ci-gate` (успешный прогон `ci.yml` для целевого SHA + сверка версий) с `needs: [ci-gate]` у `release-assets`; release notes генерируются из последней секции `CHANGELOG.md`.
+- **Сверка версий (`.github/scripts/check_versions.py`):** `pyproject.toml` ↔ `$plugin->release` в `version.php`, exit 1 при расхождении.
+- **`mypy`** в dev-зависимостях + `[tool.mypy]` (`check_untyped_defs`, `no_implicit_optional`, `warn_unused_ignores`); compat-импорт `MCPServer`/`FastMCP` вынесен в `src/moodle_mcp/_compat.py`.
+- **Docker:** пиннинг версий (`ghcr.io/astral-sh/uv` по digest, Composer `2.11.4` с SHA256-проверкой, `moodlehq/moodle-cs:3.10.0`) и `HEALTHCHECK` в `mcp-server/Dockerfile`.
+- **Тесты:** PHPUnit — сохранение `content`/`intro` у `page` и `externalurl` у `url` при частичном обновлении + пограничные состояния `content`/`intro` (`отсутствует` / `null` / `""`) на `page`; pytest — payload `update_module` (`model_fields_set`).
+
+### Изменено
+- **Декомпозиция PHP:** оркестрация `populate_course` вынесена в `classes/external/populate/course_populator.php` (17 методов); `populate_course.php` — 1266→652 строки тонких обёрток, публичные сигнатуры WS не изменились (`list_methods.py` до/после совпадает).
+- **Декомпозиция Python-тестов:** `test_moodle_mcp.py` разбит на `test_quiz.py`, `test_import.py`, `test_materials.py`, `test_courses.py`, `test_transport.py` + общий `tests/helpers.py`.
+- **Версии:** PHP-плагин `local_mcp` — `$plugin->version = 2026122000`, `$plugin->release = '0.11.0'`; Python MCP-сервер — `0.11.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: `OK (150 tests, 968 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4.13 (staging, Moodle 5.3.2); `php -l` по всему плагину — без ошибок; `phpcs --standard=moodle` по изменённым файлам — 0 нарушений.
+- Python: `ruff check .` — All checks passed; `mypy src` — Success (9 файлов); `uv lock --check` — OK; `pytest` — 204 passed.
+
 ## [0.10.4] - 2026-12-19
 
 Патч-релиз поверх v0.10.3 (`version=2026121901`): продакшн уже на `2026121901`,
