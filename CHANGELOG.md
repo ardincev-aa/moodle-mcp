@@ -17,7 +17,7 @@
 - **Сервисный пользователь и язык сайта (`role_manager::ensure_service_user()`):** `lang` создаваемого пользователя берётся из языка сайта (`$CFG->lang`) с проверкой установленных языковых пакетов (fallback — текущий язык), вместо захардкоженного значения.
 - **#66 — адаптивность страницы настройки `/local/mcp/setup.php`:** таблица диагностики обёрнута в `table-responsive`, длинные значения (списки capability, блок токена) переносятся (`text-break`, `white-space: pre-wrap`), группы полей и кнопок получили `flex-wrap` — устранены горизонтальный скролл и обрезание кнопок на 320–360px, 576–600px и 992–1800px.
 - **#67 — диагностика лишних capability роли `mcp_service`:** `role_manager::run_diagnostics()` возвращает `role_capabilities.extra` (capability, назначенные сверх эталонных 35, отсортированы); `setup.php` выводит их отдельной строкой «Лишние права» (`setuproleextras`).
-- **#68 — подтверждение `syncrole` и отступ кнопки:** кнопка «Синхронизировать права роли `mcp_service`» переведена на `single_button` с `add_confirm_action()` (`setupconfirmsyncrole`) и верхним отступом `mt-3`; добавлены языковые строки в `lang/en` и `lang/ru` (включая отсутствовавшую `setupconfirmrotate` для ru).
+- **#68 — подтверждение `syncrole` и отступ кнопки:** кнопка «Синхронизировать права роли `mcp_service`» реализована отдельной POST-формой (`action=syncrole`, `sesskey`) с модальным подтверждением Moodle 5.x (`data-confirmation="modal"`, текст в `data-confirmation-content` из строки `setupconfirmsyncrole`) и верхним отступом `mt-3`; добавлены языковые строки в `lang/en` и `lang/ru` (включая отсутствовавшую `setupconfirmrotate` для ru).
 
 ### Безопасность
 - **Контроль доступа (`get_course_structure`, `get_module_content`):** чтение модуля `book` проверяет реальную capability `mod/book:read` (вместо несуществующей `mod/book:view`); `update_module` / `module_processor::update_module()` передаёт нормализованный `visible` (clamp 0..1) в `set_coursemodule_visible()`.
@@ -28,13 +28,14 @@
 - **Backfill-тесты:** PHPUnit — clamp `visible` (5→1, −1→0) перед `set_coursemodule_visible()` (`populate_course_test.php`); гейт `mod/book:read` для `get_module_content` (warning `cmhidden`) и `get_course_structure` (`content_test.php`, `course_query_test.php`); тест восстановления роли `mcp_service` (35 capability) при вызове `xmldb_local_mcp_upgrade()` после её удаления (`setup_test.php`).
 - **Регрессионные тесты #64:** PHPUnit `test_populate_course_append_preserves_summary_when_omitted`; pytest `test_upload_course_resource_does_not_send_section_summary`, `test_populate_course_section_summary_serialization`.
 - **Тест диагностики #67:** PHPUnit `setup_test::test_run_diagnostics_reports_extra_capabilities` (лишняя capability попадает в `role_capabilities.extra`).
+- **Тесты UI/диагностики #66–#68:** PHPUnit `setup_test::test_ensure_role_removes_extra_capabilities_when_forced` (лишняя capability вычищается при `ensure_role(true)`) и `setup_test::test_setup_page_renders_syncrole_confirmation` (рендер `setup.php` содержит форму `action=syncrole` и `data-confirmation-content`).
 
 ### Версии
 - PHP-плагин `local_mcp`: `$plugin->version = 2026122002`, `$plugin->release = '0.11.1'`.
 - Python MCP-сервер: `0.11.1` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
 
 ### Гейты
-- PHPUnit `local_mcp_testsuite`: `OK (156 tests, 997 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2); `phpcs --standard=moodle public/local/mcp` — 0 errors / 0 warnings; `php -l` по всему плагину — без ошибок.
+- PHPUnit `local_mcp_testsuite`: `OK (158 tests, 1005 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4.13 (staging, Moodle 5.3.2); `phpcs --standard=moodle public/local/mcp` — 0 errors / 0 warnings; `php -l` по всему плагину — без ошибок.
 - Python: `ruff check .` — All checks passed; `mypy src` — Success; `pytest` — 206 passed; `uv lock --check` — OK; `check_versions.py` — `OK (0.11.1)`.
 
 ## [0.11.0] - 2026-12-20
