@@ -3,8 +3,8 @@
 > Только подтверждённые тестами факты (проверено на Moodle 5.3.2; часть фактов сохраняет силу для 5.1–5.2). Якоря ядра — `путь/файл.php:Class::method` / `:function_name()` (без номеров строк: дрейфуют между версиями).
 
 ## Каркас плагина
-- `version.php`: `component=local_mcp`, `version=2026121902`, `requires=2026100500` (Moodle 5.3+), `maturity=MATURITY_BETA`, `release='0.10.4'`.
-- `db/services.php`: функция в `$functions` (+опц. сервис в `$services`); ключи `classname`/`methodname`/`description`/`type('write')`/`ajax(false)`; `capabilities` — список через запятую, `external_api::validate_context()` требует его **целиком** (И). Разные права у веток (`ensure_course`: create/update/changecategory) → `''`, `require_capability` в `execute()` под ветку.
+- `version.php`: `component=local_mcp`, `version=2026122001`, `requires=2026100500` (Moodle 5.3+), `maturity=MATURITY_BETA`, `release='0.11.1'`.
+- `db/services.php`: функция в `$functions` (+опц. сервис в `$services`); ключи `classname`/`methodname`/`description`/`type('write')`/`ajax(false)`; `capabilities` — список через запятую, `external_api::validate_context()` требует его **целиком** (И). Разные права у веток (`ensure_course`: create/update/changecategory) → `''`, `require_capability` в `execute()` под ветку. `restrictedusers => 1` — токен только для авторизованных в `external_services_users` (иначе `moodle_exception('usernotallowed')`; `lib/external/classes/util.php:core_external\util::generate_token_for_current_user(stdClass $service): stdClass`, также проверяет `validuntil`/`iprestriction`).
 - External API: `namespace local_mcp\external;`, база `core_external\external_api`; три статики `execute_parameters()` / `execute(...)` / `execute_returns()`.
 
 ## Настройка роли `mcp_service` (`role_manager`, v0.9.0)

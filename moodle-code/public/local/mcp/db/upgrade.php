@@ -42,5 +42,10 @@ function xmldb_local_mcp_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121700, 'local', 'mcp');
     }
 
+    if ($oldversion < 2026122001) {
+        $DB->set_field('external_services', 'restrictedusers', 1, ['shortname' => 'mcp']);
+        upgrade_plugin_savepoint(true, 2026122001, 'local', 'mcp');
+    }
+
     return $result;
 }

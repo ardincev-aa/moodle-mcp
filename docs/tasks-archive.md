@@ -217,3 +217,11 @@
 - **Шаг 11 (Docs/Docker):** пиннинг версий (`ghcr.io/astral-sh/uv` по digest, Composer 2.11.4 + SHA256, `moodle-cs:3.10.0`) и `HEALTHCHECK` в `mcp-server/Dockerfile`.
 - **Шаг 12 (Docs/release):** `.github/scripts/check_versions.py`, генерация release notes из `CHANGELOG.md`, сверка версий в `ci-gate`.
 - **Доп. фиксы:** `set_coursemodule_visible()` получает clamped `visible` (0..1); `mod/book:read` в `role_manager` и гейте просмотра книги (`get_course_structure`/`get_module_content`).
+
+## 2026-12-20 → релиз v0.11.1 (restrictedusers, backfill-тесты)
+
+- **Шаг 1 (PHP):** `db/services.php` — `restrictedusers => 1`; `db/upgrade.php` — savepoint `2026122001` (`set_field('external_services','restrictedusers',1,['shortname'=>'mcp'])`); `version.php` — `$plugin->version = 2026122001`.
+- **Шаг 2 (PHP):** `populate_course_test.php` — тест clamp `visible` (5→1, −1→0) перед `set_coursemodule_visible()`.
+- **Шаг 3 (PHP):** `content_test.php` + `course_query_test.php` — тесты гейта `mod/book:read` (warning `cmhidden` / скрытие модуля) для `get_module_content` и `get_course_structure`.
+- **Шаг 4 (Docs/release):** `version.php` release `0.11.1`; `pyproject.toml`/`uv.lock`/`__init__.py` — `0.11.1`; CHANGELOG `[0.11.1]`; запись в `docs/tasks-archive.md`.
+- **Гейты:** PHPUnit `local_mcp_testsuite` — `OK (153 tests, 990 assertions)`; Python — `ruff`/`mypy`/`pytest`/`uv lock --check`; `check_versions.py` — OK (0.11.1).

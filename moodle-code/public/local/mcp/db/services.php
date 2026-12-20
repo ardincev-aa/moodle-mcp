@@ -160,7 +160,7 @@ $services = [
             'local_mcp_upload_draft_file',
             'local_mcp_update_module',
         ],
-        'restrictedusers' => 0,
+        'restrictedusers' => 1,
         'enabled'         => 1,
         // Tokens for this service are scoped to the course context by default.
         'shortname'       => 'mcp',

@@ -2853,4 +2853,67 @@ XML;
             );
         }
     }
+
+    /**
+     * Task 1 regression: out-of-range visible values are clamped to 0/1 before
+     * reaching set_coursemodule_visible().
+     */
+    public function test_populate_course_update_module_clamps_visible(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'page',
+                'name' => 'Visible Clamp Page',
+                'content' => '<p>Body</p>',
+                'visible' => 1,
+            ]],
+        ]];
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $this->assertSame(
+            1,
+            (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST)
+        );
+
+        // Visible => 5 must be clamped to 1 and pass through set_coursemodule_visible().
+        $sections[0]['modules'][0]['visible'] = 5;
+        $upper = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($upper['success']);
+        $this->assertSame('updated', $upper['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $upper['modules'][0]['cmid']);
+        $this->assertSame(
+            1,
+            (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST),
+            'visible=5 must be clamped to 1 before being stored.'
+        );
+
+        // Visible => -1 must be clamped to 0.
+        $sections[0]['modules'][0]['visible'] = -1;
+        $lower = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $sections)
+        );
+        $this->assertTrue($lower['success']);
+        $this->assertSame('updated', $lower['modules'][0]['action']);
+        $this->assertSame($cmid, (int) $lower['modules'][0]['cmid']);
+        $this->assertSame(
+            0,
+            (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST),
+            'visible=-1 must be clamped to 0 before being stored.'
+        );
+    }
 }

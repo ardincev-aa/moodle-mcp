@@ -2,6 +2,21 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.11.1] - 2026-12-20
+
+Патч-релиз: ужесточение контроля доступа к сервису `mcp` и регрессионные тесты v0.11.0.
+
+### Изменено
+- **`restrictedusers => 1` для сервиса `mcp` (`db/services.php`):** токен выдаётся только явно авторизованным в `external_services_users` пользователям (иначе `usernotallowed`); сервисный пользователь `mcp_service` уже авторизуется через `webservice::add_ws_authorised_user()`. `db/upgrade.php` (savepoint `2026122001`) идемпотентно включает флаг для существующих инсталляций; `$plugin->version = 2026122001`.
+
+### Добавлено
+- **Backfill-тесты:** PHPUnit — clamp `visible` (5→1, −1→0) перед `set_coursemodule_visible()` (`populate_course_test.php`); гейт `mod/book:read` для `get_module_content` (warning `cmhidden`) и `get_course_structure` (`content_test.php`, `course_query_test.php`).
+- **Аудит-событие выпуска токена:** `\core\event\webservice_token_created` при создании/ротации сервисного токена (`role_manager`, v0.11.0).
+
+### Версии
+- PHP-плагин `local_mcp`: `$plugin->version = 2026122001`, `$plugin->release = '0.11.1'`.
+- Python MCP-сервер: `0.11.1` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
 ## [0.11.0] - 2026-12-20
 
 Минорный релиз: закрытие регресса #56/#59/#60/#61, автоматизация проверок в CI/CD,

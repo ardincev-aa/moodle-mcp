@@ -1072,4 +1072,61 @@ Body text", (string) $mdmod['content']);
         $this->assertSame('pdftotextfailed', $result['warning']);
         $this->assertSame([], glob($dir . '/pdftotext-*.txt'));
     }
+
+    /**
+     * Task 2 regression: get_module_content gates book modules on mod/book:read.
+     */
+    public function test_get_module_content_book_requires_read_capability(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $book = $this->create_book_with_chapter($course);
+        $context = \context_course::instance($course->id);
+
+        // Negative user: moodle/course:view only, no mod/book:read.
+        $nobookroleid = create_role('No book read', 'nobookread', 'Can view course but not read books');
+        assign_capability('moodle/course:view', CAP_ALLOW, $nobookroleid, $context->id, true);
+        $nobook = $this->getDataGenerator()->create_user();
+        role_assign($nobookroleid, $nobook->id, $context->id);
+
+        // Positive user: moodle/course:view + mod/book:read.
+        $readerroleid = create_role('Book reader', 'bookreader', 'Can view course and read books');
+        assign_capability('moodle/course:view', CAP_ALLOW, $readerroleid, $context->id, true);
+        assign_capability('mod/book:read', CAP_ALLOW, $readerroleid, $context->id, true);
+        $reader = $this->getDataGenerator()->create_user();
+        role_assign($readerroleid, $reader->id, $context->id);
+
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->setUser($nobook);
+        $denied = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $book->cmid])
+        );
+        $this->assertTrue($denied['success']);
+        $deniedmod = $this->find_content_module($denied, (int) $book->cmid);
+        $this->assertNotNull($deniedmod);
+        $this->assertSame(
+            ['cmhidden'],
+            array_column((array) ($deniedmod['warnings'] ?? []), 'warningcode'),
+            'A user without mod/book:read must get the cmhidden warning for a book.'
+        );
+        $this->assertSame('', $deniedmod['content']);
+
+        $this->setUser($reader);
+        $allowed = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $book->cmid])
+        );
+        $this->assertTrue($allowed['success']);
+        $allowedmod = $this->find_content_module($allowed, (int) $book->cmid);
+        $this->assertNotNull($allowedmod);
+        $this->assertNotContains(
+            'cmhidden',
+            array_column((array) ($allowedmod['warnings'] ?? []), 'warningcode'),
+            'A user with mod/book:read must not get the cmhidden warning for a book.'
+        );
+        $this->assertStringContainsString('Body', (string) $allowedmod['content']);
+    }
 }

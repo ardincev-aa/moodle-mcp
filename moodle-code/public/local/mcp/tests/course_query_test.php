@@ -1605,4 +1605,56 @@ final class course_query_test extends externallib_testcase {
         $this->assertSame(0, (int) $result['courseid']);
         $this->assertSame('coursecategoryinvalid', $result['warnings'][0]['warningcode']);
     }
+
+    /**
+     * Task 2 regression: get_course_structure applies the mod/book:read capability gate.
+     */
+    public function test_get_course_structure_book_requires_read_capability(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $book = $this->getDataGenerator()->create_module('book', [
+            'course' => $course->id,
+            'name' => 'B1',
+        ]);
+        $context = \context_course::instance($course->id);
+
+        // Negative user: moodle/course:view only, no mod/book:read.
+        $nobookroleid = create_role('No book read', 'nobookread', 'Can view course but not read books');
+        assign_capability('moodle/course:view', CAP_ALLOW, $nobookroleid, $context->id, true);
+        $nobook = $this->getDataGenerator()->create_user();
+        role_assign($nobookroleid, $nobook->id, $context->id);
+
+        // Positive user: moodle/course:view + mod/book:read.
+        $readerroleid = create_role('Book reader', 'bookreader', 'Can view course and read books');
+        assign_capability('moodle/course:view', CAP_ALLOW, $readerroleid, $context->id, true);
+        assign_capability('mod/book:read', CAP_ALLOW, $readerroleid, $context->id, true);
+        $reader = $this->getDataGenerator()->create_user();
+        role_assign($readerroleid, $reader->id, $context->id);
+
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $this->setUser($nobook);
+        $denied = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute((int) $course->id)
+        );
+        $this->assertTrue($denied['success']);
+        $this->assertNull(
+            $this->find_structured_module($denied, (int) $book->cmid),
+            'A user without mod/book:read must not see a book in the structure.'
+        );
+
+        $this->setUser($reader);
+        $allowed = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute((int) $course->id)
+        );
+        $this->assertTrue($allowed['success']);
+        $this->assertNotNull(
+            $this->find_structured_module($allowed, (int) $book->cmid),
+            'A user with mod/book:read must see the book in the structure.'
+        );
+    }
 }
