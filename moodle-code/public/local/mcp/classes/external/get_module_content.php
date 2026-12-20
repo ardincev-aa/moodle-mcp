@@ -67,6 +67,12 @@ class get_module_content extends external_api {
                 VALUE_DEFAULT,
                 []
             ),
+            'raw_html' => new external_value(
+                PARAM_BOOL,
+                'Return the raw HTML markup of HTML-body modules (page, label, book chapters) instead of cleaned text/Markdown',
+                VALUE_DEFAULT,
+                false
+            ),
         ]);
     }
 
@@ -99,7 +105,7 @@ class get_module_content extends external_api {
             'name' => new external_value(PARAM_TEXT, 'The display name of the module'),
             'content' => new external_value(PARAM_RAW, 'Cleaned plain text/Markdown content of the module (empty on failure)'),
             // Format values are constrained by PARAM_ALPHA; truncation itself is client-side only.
-            'format' => new external_value(PARAM_ALPHA, 'Content format: one of text|markdown', VALUE_DEFAULT, 'text'),
+            'format' => new external_value(PARAM_ALPHA, 'Content format: one of text|markdown|html', VALUE_DEFAULT, 'text'),
             'truncated' => new external_value(PARAM_BOOL, 'Whether the content was truncated (always false on the server side)'),
             'warnings' => new external_warnings('Per-module warnings describing why no/less content could be extracted'),
         ]);
@@ -110,15 +116,19 @@ class get_module_content extends external_api {
      *
      * @param int $courseid The course id to read module content from.
      * @param array $cmids Course module ids whose content should be returned.
+     * @param bool $rawhtml Return raw HTML markup for page/label/book instead of cleaned text.
      * @return array The result structure as defined by execute_returns().
      */
-    public static function execute(int $courseid, array $cmids = []): array {
+    public static function execute(int $courseid, array $cmids = [], bool $rawhtml = false): array {
         global $DB;
 
+        // The WS parameter name stays 'raw_html' (PHP variable names cannot contain underscores).
         $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => $courseid,
             'cmids' => $cmids,
+            'raw_html' => $rawhtml,
         ]);
+        $rawhtml = !empty($params['raw_html']);
 
         // De-duplicate requested ids while keeping their order.
         $requestedcmids = [];
@@ -218,8 +228,13 @@ class get_module_content extends external_api {
                 case 'page':
                     $page = $DB->get_record('page', ['id' => $cm->instance], '*', IGNORE_MISSING);
                     if ($page) {
-                        $content = content_helper::html_to_clean_text((string) $page->content);
-                        $format = 'markdown';
+                        if ($rawhtml) {
+                            $content = content_helper::html_to_safe_fragment((string) $page->content);
+                            $format = 'html';
+                        } else {
+                            $content = content_helper::html_to_clean_text((string) $page->content);
+                            $format = 'markdown';
+                        }
                     } else {
                         $warnings[] = self::warning(
                             'cmnotfound',
@@ -230,14 +245,19 @@ class get_module_content extends external_api {
                     break;
 
                 case 'book':
-                    [$content, $format] = self::read_book_chapters($cm);
+                    [$content, $format] = self::read_book_chapters($cm, $rawhtml);
                     break;
 
                 case 'label':
                     $label = $DB->get_record('label', ['id' => $cm->instance], '*', IGNORE_MISSING);
                     if ($label) {
-                        $content = content_helper::html_to_clean_text((string) $label->intro);
-                        $format = 'markdown';
+                        if ($rawhtml) {
+                            $content = content_helper::html_to_safe_fragment((string) $label->intro);
+                            $format = 'html';
+                        } else {
+                            $content = content_helper::html_to_clean_text((string) $label->intro);
+                            $format = 'markdown';
+                        }
                     } else {
                         $warnings[] = self::warning(
                             'cmnotfound',
@@ -493,15 +513,16 @@ class get_module_content extends external_api {
      * so an LLM can navigate long books the same way it reads page modules.
      *
      * @param \core_course\cm_info $cm The course module record of a book activity.
+     * @param bool $rawhtml Return raw HTML markup (<h2>/<h3> + chapter HTML) instead of Markdown.
      * @return array{0: string, 1: string} [content, format]; chapters in pagenum order.
      */
-    protected static function read_book_chapters(\core_course\cm_info $cm): array {
+    protected static function read_book_chapters(\core_course\cm_info $cm, bool $rawhtml = false): array {
         global $DB;
 
         // Sort explicitly by page number to stay cross-DB safe and deterministic.
         $chapters = $DB->get_records('book_chapters', ['bookid' => $cm->instance], 'pagenum ASC');
         if (empty($chapters)) {
-            return ['', 'markdown']; // Empty book: no error, just nothing to read yet.
+            return ['', $rawhtml ? 'html' : 'markdown']; // Empty book: no error, just nothing to read yet.
         }
 
         $blocks = [];
@@ -510,18 +531,26 @@ class get_module_content extends external_api {
             if (!empty($chapter->hidden)) {
                 continue;
             }
-            $headinglevel = !empty($chapter->subchapter) ? '###' : '##';
             $title = self::clean_inline_text((string) $chapter->title);
-            if ($title !== '') {
-                $blocks[] = $headinglevel . ' ' . $title;
+            if ($rawhtml) {
+                $tag = !empty($chapter->subchapter) ? 'h3' : 'h2';
+                if ($title !== '') {
+                    $blocks[] = '<' . $tag . '>' . $title . '</' . $tag . '>';
+                }
+                $body = content_helper::html_to_safe_fragment((string) $chapter->content);
+            } else {
+                $headinglevel = !empty($chapter->subchapter) ? '###' : '##';
+                if ($title !== '') {
+                    $blocks[] = $headinglevel . ' ' . $title;
+                }
+                $body = content_helper::html_to_clean_text((string) $chapter->content);
             }
-            $body = content_helper::html_to_clean_text((string) $chapter->content);
             if ($body !== '') {
                 $blocks[] = $body;
             }
         }
 
-        return [trim(implode("\n\n", $blocks)), 'markdown'];
+        return [trim(implode("\n\n", $blocks)), $rawhtml ? 'html' : 'markdown'];
     }
 
     /**

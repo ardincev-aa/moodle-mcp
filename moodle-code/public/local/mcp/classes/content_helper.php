@@ -75,6 +75,33 @@ class content_helper {
     }
 
     /**
+     * Convert an HTML fragment to a safe HTML fragment, keeping the markup.
+     *
+     * Applies the same regex cleaning as html_to_clean_text() (style blocks, script
+     * bodies, HTML comments and inline base64 data URIs) but skips html_to_text(),
+     * so the returned value still carries the original tags and attributes. Used by
+     * the raw_html read path of get_module_content (issue #69).
+     *
+     * @param string $html Raw HTML content.
+     * @return string Cleaned HTML markup, trimmed; '' when nothing remains.
+     */
+    public static function html_to_safe_fragment(string $html): string {
+        // Drop style/script bodies entirely so their CSS/JS never leaks into the output.
+        $cleaned = preg_replace('~<style\b[^>]*>.*?</style>~is', '', $html);
+        $cleaned = preg_replace('~<script\b[^>]*>.*?</script>~is', '', $cleaned);
+        // Strip HTML comments (including the opening/closing markers).
+        $cleaned = preg_replace('~<!--.*?-->~s', '', $cleaned);
+        // Inline base64 payloads are opaque and can be megabytes large.
+        $cleaned = preg_replace(
+            '~data:[^;\'"\s]*;base64,[A-Za-z0-9+/=\r\n]+~i',
+            '[data]',
+            $cleaned
+        );
+
+        return trim((string) $cleaned);
+    }
+
+    /**
      * Check whether a filename has an extension this helper can extract text from.
      *
      * @param string $filename Original file name including its extension.

@@ -1129,4 +1129,162 @@ Body text", (string) $mdmod['content']);
         );
         $this->assertStringContainsString('Body', (string) $allowedmod['content']);
     }
+
+    /**
+     * content_helper::html_to_safe_fragment() keeps markup but strips dangerous bodies.
+     */
+    public function test_content_helper_html_to_safe_fragment_keeps_markup(): void {
+        $html = '<p>Text <img src="@@PLUGINFILE@@/x.png" alt="X"></p>'
+            . '<script>alert(1)</script>'
+            . '<style>p{color:red}</style>'
+            . '<!-- hidden -->'
+            . '<a href="data:image/png;base64,AAAA">link</a>';
+
+        $result = content_helper::html_to_safe_fragment($html);
+
+        $this->assertStringContainsString('<p>Text <img src="@@PLUGINFILE@@/x.png" alt="X"></p>', $result);
+        $this->assertStringNotContainsString('<script', $result);
+        $this->assertStringNotContainsString('alert(1)', $result);
+        $this->assertStringNotContainsString('<style', $result);
+        $this->assertStringNotContainsString('color:red', $result);
+        $this->assertStringNotContainsString('<!--', $result);
+        $this->assertStringNotContainsString('base64', $result);
+        $this->assertStringContainsString('[data]', $result);
+        $this->assertStringContainsString('<a href="[data]">link</a>', $result);
+    }
+
+    /**
+     * content_helper::html_to_safe_fragment() returns '' for empty input.
+     */
+    public function test_content_helper_html_to_safe_fragment_empty(): void {
+        $this->assertSame('', content_helper::html_to_safe_fragment(''));
+        $this->assertSame('', content_helper::html_to_safe_fragment('   '));
+    }
+
+    /**
+     * raw_html returns the page markup with format 'html'.
+     */
+    public function test_get_module_content_raw_html_page(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module('page', [
+            'course' => $course->id,
+            'name' => 'PHTML',
+            'content' => '<div><p>Page <img src="@@PLUGINFILE@@/x.png" alt="X"></p></div>',
+            'contentformat' => FORMAT_HTML,
+        ]);
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $page->cmid], true)
+        );
+        $this->assertTrue($res['success']);
+        $mod = $this->find_content_module($res, (int) $page->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('html', $mod['format']);
+        $this->assertStringContainsString('<div><p>Page ', (string) $mod['content']);
+        $this->assertStringContainsString('src="@@PLUGINFILE@@/x.png"', (string) $mod['content']);
+    }
+
+    /**
+     * raw_html returns the label markup with format 'html'.
+     */
+    public function test_get_module_content_raw_html_label(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $label = $this->getDataGenerator()->create_module('label', [
+            'course' => $course->id,
+            'intro' => '<span class="badge">Label</span> <b>text</b>',
+            'introformat' => FORMAT_HTML,
+        ]);
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $label->cmid], true)
+        );
+        $this->assertTrue($res['success']);
+        $mod = $this->find_content_module($res, (int) $label->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('html', $mod['format']);
+        $this->assertStringContainsString('<span class="badge">Label</span>', (string) $mod['content']);
+    }
+
+    /**
+     * raw_html renders book chapters as <h2>/<h3> headings with HTML bodies.
+     */
+    public function test_get_module_content_raw_html_book(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $book = $this->create_book_with_chapter($course);
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $book->cmid], true)
+        );
+        $this->assertTrue($res['success']);
+        $mod = $this->find_content_module($res, (int) $book->cmid);
+        $this->assertNotNull($mod);
+        $this->assertSame('html', $mod['format']);
+        $this->assertStringContainsString('<h2>Ch1</h2>', (string) $mod['content']);
+        $this->assertStringContainsString('<p>Body</p>', (string) $mod['content']);
+    }
+
+    /**
+     * raw_html strips script/style bodies and keeps inline markup.
+     */
+    public function test_get_module_content_raw_html_strips_script_and_style(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module('page', [
+            'course' => $course->id,
+            'name' => 'PSCRIPT',
+            'content' => '<p>Safe</p><script>alert(1)</script><style>p{color:red}</style>',
+            'contentformat' => FORMAT_HTML,
+        ]);
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $page->cmid], true)
+        );
+        $mod = $this->find_content_module($res, (int) $page->cmid);
+        $this->assertNotNull($mod);
+        $this->assertStringContainsString('<p>Safe</p>', (string) $mod['content']);
+        $this->assertStringNotContainsString('alert(1)', (string) $mod['content']);
+        $this->assertStringNotContainsString('color:red', (string) $mod['content']);
+    }
+
+    /**
+     * Default call (raw_html=false) keeps the Markdown/text output unchanged.
+     */
+    public function test_get_module_content_default_format_unchanged(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->create_page_module($course);
+        $book = $this->create_book_with_chapter($course);
+
+        $res = external_api::clean_returnvalue(
+            get_module_content::execute_returns(),
+            get_module_content::execute((int) $course->id, [(int) $page->cmid, (int) $book->cmid])
+        );
+        $this->assertTrue($res['success']);
+        $pagemod = $this->find_content_module($res, (int) $page->cmid);
+        $bookmod = $this->find_content_module($res, (int) $book->cmid);
+        $this->assertNotNull($pagemod);
+        $this->assertNotNull($bookmod);
+        $this->assertSame('markdown', $pagemod['format']);
+        $this->assertStringContainsString('Page text', (string) $pagemod['content']);
+        $this->assertStringNotContainsString('<p>', (string) $pagemod['content']);
+        $this->assertSame('markdown', $bookmod['format']);
+        $this->assertStringContainsString('## Ch1', (string) $bookmod['content']);
+    }
 }
