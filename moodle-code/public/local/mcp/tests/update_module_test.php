@@ -539,4 +539,171 @@ final class update_module_test extends externallib_testcase {
         $this->assertSame('', trim((string) $page->intro), 'An explicit empty intro must clear the stored intro.');
         $this->assertSame('', trim((string) $page->content), 'An explicit empty content must clear the stored content.');
     }
+
+    /**
+     * Updating a book must keep chapter ids, chapter files and @@PLUGINFILE@@ markup (#69 step 5).
+     */
+    public function test_update_book_preserves_chapter_files_and_pluginfile(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'book');
+        $bookid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+
+        $first = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, 'Book', '', '', [
+                ['title' => 'Chapter 1', 'content' => '<p><img src="@@PLUGINFILE@@/pic.png" alt="P"></p>', 'subchapter' => 0],
+                ['title' => 'Chapter 2', 'content' => '<p>Second</p>', 'subchapter' => 0],
+            ])
+        );
+        $this->assertTrue($first['success']);
+
+        $rowsbefore = array_values($DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC'));
+        $this->assertCount(2, $rowsbefore);
+        $chapterid1 = (int) $rowsbefore[0]->id;
+        $chapterid2 = (int) $rowsbefore[1]->id;
+
+        // Chapter files live in mod_book/chapter/<chapterid> (itemid = chapter id).
+        $context = context_module::instance($cmid);
+        $fs = get_file_storage();
+        $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_book',
+            'filearea' => 'chapter',
+            'itemid' => $chapterid1,
+            'filepath' => '/',
+            'filename' => 'pic.png',
+        ], 'PICTURE');
+
+        $updated = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, 'Book', '', '', [
+                ['title' => 'Chapter 1 edited',
+                    'content' => '<p><img src="@@PLUGINFILE@@/pic.png" alt="P">Edited</p>', 'subchapter' => 0],
+                ['title' => 'Chapter 2 edited', 'content' => '<p>Second edited</p>', 'subchapter' => 0],
+                ['title' => 'Chapter 3', 'content' => '<p>Third</p>', 'subchapter' => 1],
+            ])
+        );
+        $this->assertTrue($updated['success']);
+
+        $rowsafter = array_values($DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC'));
+        $this->assertCount(3, $rowsafter);
+        $this->assertSame($chapterid1, (int) $rowsafter[0]->id, 'Existing chapter id must be preserved.');
+        $this->assertSame($chapterid2, (int) $rowsafter[1]->id, 'Existing chapter id must be preserved.');
+        $this->assertSame('Chapter 1 edited', $rowsafter[0]->title);
+        $this->assertStringContainsString('@@PLUGINFILE@@/pic.png', (string) $rowsafter[0]->content);
+
+        $file = $fs->get_file($context->id, 'mod_book', 'chapter', $chapterid1, '/', 'pic.png');
+        $this->assertNotFalse($file, 'Chapter file must survive an update.');
+    }
+
+    /**
+     * Surplus chapters are deleted together with their own files, kept files survive (#69 step 5).
+     */
+    public function test_update_book_deletes_surplus_chapter_files_only(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'book');
+        $bookid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid]);
+
+        external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, 'Book', '', '', [
+                ['title' => 'One', 'content' => '<p>One</p>', 'subchapter' => 0],
+                ['title' => 'Two', 'content' => '<p>Two</p>', 'subchapter' => 0],
+            ])
+        );
+        $rows = array_values($DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC'));
+        $this->assertCount(2, $rows);
+        $keepid = (int) $rows[0]->id;
+        $dropid = (int) $rows[1]->id;
+
+        $context = context_module::instance($cmid);
+        $fs = get_file_storage();
+        foreach (['keep.png' => $keepid, 'drop.png' => $dropid] as $filename => $itemid) {
+            $fs->create_file_from_string([
+                'contextid' => $context->id,
+                'component' => 'mod_book',
+                'filearea' => 'chapter',
+                'itemid' => $itemid,
+                'filepath' => '/',
+                'filename' => $filename,
+            ], 'DATA-' . $filename);
+        }
+
+        $shrunk = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, 'Book', '', '', [
+                ['title' => 'One', 'content' => '<p>One</p>', 'subchapter' => 0],
+            ])
+        );
+        $this->assertTrue($shrunk['success']);
+
+        $rowsafter = array_values($DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC'));
+        $this->assertCount(1, $rowsafter);
+        $this->assertSame($keepid, (int) $rowsafter[0]->id);
+        $this->assertNotFalse(
+            $fs->get_file($context->id, 'mod_book', 'chapter', $keepid, '/', 'keep.png'),
+            'File of a kept chapter must survive.'
+        );
+        $this->assertFalse(
+            $fs->get_file($context->id, 'mod_book', 'chapter', $dropid, '/', 'drop.png'),
+            'File of a deleted chapter must be removed.'
+        );
+    }
+
+    /**
+     * Updating a page must not delete its mod_page content/intro files (#69 step 5).
+     */
+    public function test_update_page_preserves_module_files(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->create_course();
+        $cmid = $this->create_module($course, 'page', [
+            'intro' => '<p>Intro</p>',
+            'content' => '<p><img src="@@PLUGINFILE@@/page.png" alt="P"></p>',
+        ]);
+
+        $context = context_module::instance($cmid);
+        $fs = get_file_storage();
+        $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_page',
+            'filearea' => 'content',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'page.png',
+        ], 'PAGE');
+        $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_page',
+            'filearea' => 'intro',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'intro.png',
+        ], 'INTRO');
+
+        $result = external_api::clean_returnvalue(
+            update_module::execute_returns(),
+            update_module::execute($cmid, content: '<p>Updated <img src="@@PLUGINFILE@@/page.png" alt="P"></p>')
+        );
+        $this->assertTrue($result['success']);
+
+        $this->assertNotFalse(
+            $fs->get_file($context->id, 'mod_page', 'content', 0, '/', 'page.png'),
+            'mod_page content file must not be touched by update_module().'
+        );
+        $this->assertNotFalse(
+            $fs->get_file($context->id, 'mod_page', 'intro', 0, '/', 'intro.png'),
+            'mod_page intro file must not be touched by update_module().'
+        );
+    }
 }

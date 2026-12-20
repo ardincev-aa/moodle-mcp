@@ -510,9 +510,9 @@ XML;
 
 
     /**
-     * Replace mode must re-synchronise the chapter set in place: every replaced chapter fires a
-     * chapter_deleted event and every new chapter a chapter_created event, while the course
-     * module id stays the same.
+     * Replace mode must re-synchronise the chapter set in place: kept chapters fire a
+     * chapter_updated event, added chapters a chapter_created event, surplus chapters a
+     * chapter_deleted event, while the course module id stays the same.
      */
     public function test_populate_course_book_replace_syncs_chapters_and_events(): void {
         global $DB;
@@ -582,12 +582,16 @@ XML;
         }
         $this->assertSame(['Ch1', 'Ch2', 'Ch3'], $titles);
 
-        // Both old chapters were deleted and all three new chapters were created.
+        // In-place sync: the two old chapters are updated (ids preserved), the third is
+        // created, and nothing is deleted because the chapter set only grew.
         $deleted = [];
+        $updatedevents = [];
         $createdevents = [];
         foreach ($events as $event) {
             if ($event instanceof \mod_book\event\chapter_deleted) {
                 $deleted[] = (int) $event->objectid;
+            } else if ($event instanceof \mod_book\event\chapter_updated) {
+                $updatedevents[] = (int) $event->objectid;
             } else if ($event instanceof \mod_book\event\chapter_created) {
                 $createdevents[] = (int) $event->objectid;
             }
@@ -597,13 +601,14 @@ XML;
             $oldids[] = (int) $oldchapter->id;
         }
         sort($oldids);
-        sort($deleted);
+        sort($updatedevents);
         $this->assertSame(
             $oldids,
-            $deleted,
-            'chapter_deleted events must cover exactly the replaced chapters.'
+            $updatedevents,
+            'chapter_updated events must cover exactly the kept chapters.'
         );
-        $this->assertCount(3, $createdevents, 'Each new chapter must fire a chapter_created event.');
+        $this->assertSame([], $deleted, 'Growing the chapter set must not delete chapters.');
+        $this->assertCount(1, $createdevents, 'The added chapter must fire a chapter_created event.');
     }
 
 

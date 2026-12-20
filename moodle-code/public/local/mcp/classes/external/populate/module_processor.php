@@ -384,14 +384,20 @@ class module_processor {
             $data->name = $name;
             $data->intro = $intro;
             $data->introformat = FORMAT_HTML;
-            $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => 0];
+            // IGNORE_FILE_MERGE makes update_moduleinfo() keep the existing intro files
+            // untouched (draft itemid 0 would wipe the mod_<name>/intro filearea).
+            $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => IGNORE_FILE_MERGE];
             $data->visible = $visible;
 
             if ($modtype === 'label') {
                 // A label has no content column: its whole text is stored in the intro field.
                 // Label stores all text in intro: content already resolved (null→current, ''→clear).
                 $data->intro = $content;
-                $data->introeditor = ['text' => $data->intro, 'format' => FORMAT_HTML, 'itemid' => 0];
+                $data->introeditor = [
+                    'text' => $data->intro,
+                    'format' => FORMAT_HTML,
+                    'itemid' => IGNORE_FILE_MERGE,
+                ];
             } else if ($modtype === 'page') {
                 // The page_update_instance() function rebuilds the serialised display options from these form
                 // fields, so restore them from the stored displayoptions array instead of dropping them.

@@ -118,10 +118,14 @@ class book_helper {
     }
 
     /**
-     * Replace all chapters of a book and reset the course cache.
+     * Re-synchronise the chapters of a book in place and reset the course cache.
      *
-     * The revision bump is handled by book_update_instance() inside update_moduleinfo();
-     * this method only rewrites the chapter rows and invalidates the coursemodinfo cache.
+     * Existing chapters are matched by position (pagenum) and updated in place so their row
+     * ids — and therefore the mod_book/chapter/<id> files and @@PLUGINFILE@@ links — survive
+     * the update. New chapters are inserted, surplus chapters are deleted together with
+     * their own files. The revision bump is handled by book_update_instance() inside
+     * update_moduleinfo(); this method only rewrites the chapter rows and invalidates the
+     * coursemodinfo cache.
      *
      * @param int $bookid Book instance id.
      * @param int $courseid Course id used to reset the course cache after chapter changes.
@@ -149,33 +153,56 @@ class book_helper {
             $context = \context_module::instance($cm->id);
             $book = $DB->get_record('book', ['id' => $bookid], '*', MUST_EXIST);
 
-            // Remove old chapters: clean filearea and fire chapter_deleted events.
-            $existing = $DB->get_records('book_chapters', ['bookid' => $bookid]);
-            foreach ($existing as $chapter) {
-                get_file_storage()->delete_area_files($context->id, 'mod_book', 'chapter', (int) $chapter->id);
-                \mod_book\event\chapter_deleted::create_from_chapter($book, $context, $chapter)->trigger();
-                $DB->delete_records('book_chapters', ['id' => (int) $chapter->id]);
-            }
+            // Re-synchronise chapters in place by pagenum so existing chapter ids survive the
+            // update. Chapter files live in mod_book/chapter/<chapterid> (itemid = chapter id),
+            // so keeping the row id preserves the files and @@PLUGINFILE@@ references.
+            $existinglist = array_values(
+                $DB->get_records('book_chapters', ['bookid' => $bookid], 'pagenum ASC')
+            );
 
-            // Chapter order is stored in pagenum: the first chapter gets 1.
-            $pagenum = 0;
-            $now = time();
+            // Normalise the incoming chapters: empty titles are skipped (they would break nav).
+            $desired = [];
             foreach ($chapters as $rawchap) {
                 $chaptername = trim((string) ($rawchap['title'] ?? ''));
                 if ($chaptername === '') {
-                    // A chapter without a title would break the book navigation.
                     continue;
                 }
-                $contenttext = (string) ($rawchap['content'] ?? '');
-                $subchapter = max(0, (int) ($rawchap['subchapter'] ?? 0));
+                $desired[] = [
+                    'title' => $chaptername,
+                    'content' => (string) ($rawchap['content'] ?? ''),
+                    'subchapter' => max(0, (int) ($rawchap['subchapter'] ?? 0)),
+                ];
+            }
+
+            // Delta step 1: update existing chapters in place and insert genuinely new ones.
+            $pagenum = 0;
+            $now = time();
+            $kept = 0;
+            $existingcount = count($existinglist);
+            foreach ($desired as $chap) {
+                $pagenum++;
+                if ($kept < $existingcount) {
+                    // Update in place: the row id (and thus the chapter filearea itemid) stays.
+                    $chapter = $existinglist[$kept];
+                    $kept++;
+                    $chapter->pagenum = $pagenum;
+                    $chapter->subchapter = $chap['subchapter'];
+                    $chapter->title = $chap['title'];
+                    $chapter->content = $chap['content'];
+                    $chapter->contentformat = FORMAT_HTML;
+                    $chapter->timemodified = $now;
+                    $DB->update_record('book_chapters', $chapter);
+                    \mod_book\event\chapter_updated::create_from_chapter($book, $context, $chapter)->trigger();
+                    continue;
+                }
 
                 // Column set matching the mod/book book_chapters schema in Moodle 5.3.
                 $newid = $DB->insert_record('book_chapters', [
                     'bookid' => $bookid,
-                    'pagenum' => ++$pagenum,
-                    'subchapter' => $subchapter,
-                    'title' => $chaptername,
-                    'content' => $contenttext,
+                    'pagenum' => $pagenum,
+                    'subchapter' => $chap['subchapter'],
+                    'title' => $chap['title'],
+                    'content' => $chap['content'],
                     'contentformat' => FORMAT_HTML,
                     'hidden' => 0,
                     'timecreated' => $now,
@@ -188,9 +215,9 @@ class book_helper {
                     'id' => (int) $newid,
                     'bookid' => $bookid,
                     'pagenum' => $pagenum,
-                    'subchapter' => $subchapter,
-                    'title' => $chaptername,
-                    'content' => $contenttext,
+                    'subchapter' => $chap['subchapter'],
+                    'title' => $chap['title'],
+                    'content' => $chap['content'],
                     'contentformat' => FORMAT_HTML,
                     'hidden' => 0,
                     'timecreated' => $now,
@@ -198,6 +225,14 @@ class book_helper {
                     'importsrc' => '',
                 ];
                 \mod_book\event\chapter_created::create_from_chapter($book, $context, $newchapter)->trigger();
+            }
+
+            // Delta step 2: delete surplus chapters and clean up only their own files.
+            for ($i = $kept; $i < $existingcount; $i++) {
+                $chapter = $existinglist[$i];
+                get_file_storage()->delete_area_files($context->id, 'mod_book', 'chapter', (int) $chapter->id);
+                \mod_book\event\chapter_deleted::create_from_chapter($book, $context, $chapter)->trigger();
+                $DB->delete_records('book_chapters', ['id' => (int) $chapter->id]);
             }
 
             // Reset the course cache so the replaced chapter set is visible immediately.
