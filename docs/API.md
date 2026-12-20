@@ -60,9 +60,11 @@
 
 **Ответ:** `{"success": true, "courseid": int, "fullname": str, "shortname": str, "idnumber": str, "sections": [{sectionid, section, name, summary, visible (int 0|1), available, modules: [{cmid, modname, name, visible, url, uservisible, supported, char_count_estimate, idnumber, is_system}]}], "warnings"?: [...]}` либо `ToolFailure`.
 
-### 1.6. `get_course_materials(courseid, cmids, max_chars=60000)`
+### 1.6. `get_course_materials(courseid, cmids, max_chars=60000, raw_html=False)`
 
 Пакетное чтение очищенного текста/Markdown модулей (WS `local_mcp_get_module_content`). Поддерживаются `page`, `book`, `label`, `resource`, `quiz`, `assign`, `url`. При превышении `max_chars` текст обрезается маркером `[TRUNCATED: ...]`, пропущенные `cmid` — в `omitted_cmids`. Первый (или единственный) модуль тоже обрезается по остатку `max_chars`: его `content` в `modules[]` возвращается усечённым (`truncated=true`), в `omitted_cmids` попадают только полностью пропущенные модули.
+
+`raw_html=True` (WS `raw_html`, default `false`) возвращает HTML-разметку HTML-тела модулей: `page.content`, `label.intro`, главы `book` — с `format="html"` (`<h2>`/`<h3>` для глав); `resource`/`url`/`quiz`/`assign` не меняются. Разметка проходит `content_helper::html_to_safe_fragment()` (вырезаны `<style>`/`<script>`/комментарии/base64 `data:`-URI). `@@PLUGINFILE@@` сохраняется. При `format="html"` частичная обрезка по `max_chars` **отключается** — не влезающие модули целиком уходят в `omitted_cmids`.
 
 **Ответ:** `{"success": true, "courseid": int, "materials": str, "total_chars": int, "returned_chars": int, "truncated": bool, "omitted_cmids": [int], "modules": [{cmid, modname, name, content, format, truncated, warnings?}], "warnings"?: [...]}` либо `ToolFailure`.
 
@@ -95,7 +97,8 @@
 | `cmid` | `int` (обязателен) | ID модуля курса |
 | `name` | `str \| None`, `min_length=1` | Название (`None` — не менять; пустая строка отклоняется валидатором) |
 | `intro`, `content` | `str \| None`, default `None` | Описание/контент (Markdown → HTML); `None` — не менять, `""` — очистить |
-| `chapters` | `list[{title, content="", subchapter=0}]` | Главы книги (отправляются только при явном задании) |
+| `content_format` | `"markdown" \| "html"`, default `"markdown"` | Формат `content`/глав: `"html"` — санитайзер `nh3.clean()` без Markdown-конвертации (`intro` всегда Markdown→HTML) |
+| `chapters` | `list[{title, content="", subchapter=0, content_format="markdown"}]` | Главы книги (отправляются только при явном задании); `content_format` — формат главы; обновление глав in-place (id глав и их файлы `mod_book/chapter/<id>` сохраняются) |
 | `externalurl` | `str \| None`, default `None` | URL для `mod_url` (`None`/`""` — не менять) |
 | `file_path` / `filename` + `file_content_base64` | `str` | Источник файла `resource` (XOR; `file_path` резолвится от `RESOURCE_ROOT`) |
 | `display` | `int \| None`, 0..6 | Режим отображения `resource`/`url` (`None` — не менять) |
@@ -123,16 +126,16 @@
 |---|---|
 | `CourseSchema` | `shortname` (≥1), `fullname` (≥1), `summary`, `sections[]`, `remove_empty_sections=false` |
 | `CourseSectionSchema` | `sectionnum` (`-1`..`200`, default `-1`), `name`, `summary`, `visible` 0\|1, `modules[]` |
-| `LabelModule` | `type="label"`, `content`, `visible`, `idnumber` |
-| `PageModule` | `type="page"`, `name`, `intro`, `content`, `visible`, `idnumber` |
-| `BookModule` | `type="book"`, `name`, `intro`, `chapters[]` (`title`, `content`, `subchapter` 0\|1), `visible`, `idnumber` |
+| `LabelModule` | `type="label"`, `content`, `content_format` (`"markdown"`/`"html"`, default `"markdown"`), `visible`, `idnumber` |
+| `PageModule` | `type="page"`, `name`, `intro`, `content`, `content_format` (`"markdown"`/`"html"`, default `"markdown"`), `visible`, `idnumber` |
+| `BookModule` | `type="book"`, `name`, `intro`, `chapters[]` (`title`, `content`, `subchapter` 0\|1, `content_format` `"markdown"`/`"html"`, default `"markdown"`), `visible`, `idnumber` |
 | `ResourceModule` | `type="resource"`, `name`, `intro`, `file_path`, `display` 0..6, `visible`, `idnumber` |
 | `UrlModule` | `type="url"`, `name`, `intro`, `externalurl` (http/https, валидируется), `display` 0..6, `visible`, `idnumber` |
 | `QuizModule` | `type="quiz"`, `name`, `intro`, `question_ids[]` **XOR** `xmlcontent`, `maxgrade` (> 0, default 10.0), `visible`, `idnumber` |
 | `AssignModule` | `type="assign"`, `name`, `intro`, `duedate` (≥ 0), `allowsubmissionsfromdate` (≥ 0), `grade` (> 0, default 100.0, округляется до int), `submissiontypes` (`onlinetext`/`file`/`onlinetext,file`), `visible`, `idnumber` |
 
 - `idnumber` во всех 7 моделях модулей — `str | None`, ≤ 100 символов.
-- Тексты (`summary`, `intro`, `content`, главы) — Markdown → HTML (`markdown` + `nh3.clean()` по whitelist).
+- Тексты (`summary`, `intro`, `content`, главы) — Markdown → HTML (`markdown` + `nh3.clean()` по whitelist); при `content_format="html"` `content` и главы не конвертируются (только `nh3.clean()`), сохраняя разметку и `@@PLUGINFILE@@`.
 - `visible` — у каждой секции и каждого модуля независимо (0/1, дефолт 1).
 - `sectionnum=-1` — секция ищется по точному имени `name` и создаётся в конце курса.
 
@@ -152,7 +155,7 @@
 | `local_mcp_upload_draft_file` | пусто (`''`); `moodle/user:manageownfiles` в `context_user` | `filename`, `contentbase64` (≤ 15 МБ), `draftitemid` (0 — новая зона) | `success`, `draftitemid`, `filename`, `filesize`, `warnings[]` |
 | `local_mcp_update_module` | пусто (`''`); `moodle/course:manageactivities` в `module_updater` | `cmid`, `name`, `intro`, `content`, `chapters[]`, `externalurl`, `draftitemid`, `display`, `idnumber`, `visible` | `success`, `cmid`, `action` (`updated`), `warnings[]`; ошибки: `updatemodnotfound`, `updatemodunsupported`, `updatemodidnumbertoolong` |
 
-Особенности `local_mcp_update_module`: параметры `name`/`intro`/`content`/`externalurl`/`display`/`visible` принимают `null` (`VALUE_DEFAULT`): отсутствующее значение → поле остаётся из БД, явная пустая строка `intro`/`content` → очистка поля; `visible` применяется, только если передан и отличается от текущего (`set_coursemodule_visible()`).
+Особенности `local_mcp_update_module`: параметры `name`/`intro`/`content`/`externalurl`/`display`/`visible` принимают `null` (`VALUE_DEFAULT`): отсутствующее значение → поле остаётся из БД, явная пустая строка `intro`/`content` → очистка поля; `visible` применяется, только если передан и отличается от текущего (`set_coursemodule_visible()`). Файлы модулей не затрагиваются: `introeditor['itemid'] = IGNORE_FILE_MERGE` (filearea `mod_<name>/intro` сохраняется), главы `book` обновляются in-place.
 
 Особенности `local_mcp_populate_course`: повтор непустого `idnumber` **внутри входящего payload** — первый модуль остаётся, последующие дубли пропускаются с warning `populateidnumberdup` (#58); изменение `summary` секции сохраняется, пустой `summary` очищает поле (#63).
 
@@ -164,7 +167,7 @@ Capability на уровне функции не декларируется: `ex
 |---|---|---|
 | `local_mcp_find_courses` | `query: string`, `categoryid: int` (0 = все), `offset: int` (>= 0), `limit: int` (1..200, по умолчанию 50) | `success`, `courses[]`: `{id, shortname (raw), fullname (formatted), categoryid, categoryname, visible}`, `total`, `has_more`, `warnings[]`; `SITEID` исключён |
 | `local_mcp_get_course_structure` | `courseid: int`, `include_system: bool` (default `false`) | `fullname/shortname/idnumber`, `sections[]`: `{sectionid, section, name, summary, visible, available, modules[]}`; модуль: `{cmid, modname, name, idnumber, visible, uservisible, is_system, url, supported, char_count_estimate}` + `warnings[]` |
-| `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]` | `modules[]`: `{cmid, modname, name, content, format, truncated, warnings[]}` + `warnings[]`; PHP отдаёт полный текст (`truncated=false`), обрезка батча по `max_chars` — на MCP-сервере |
+| `local_mcp_get_module_content` | `courseid: int`, `cmids[]: int[]`, `raw_html: bool` (default `false`) | `modules[]`: `{cmid, modname, name, content, format (text\|markdown\|html), truncated, warnings[]}` + `warnings[]`; PHP отдаёт полный текст (`truncated=false`), обрезка батча по `max_chars` — на MCP-сервере; `raw_html=true` → `page`/`label`/главы `book` как HTML (`format="html"`, главы `<h2>`/`<h3>`) |
 
 Особенности `find_courses`: SQL-фильтрация через DML API (`sql_like` + `sql_compare_text`, `count_records_sql`), `ORDER BY c.fullname ASC, c.id ASC`, без `moodle/course:viewhiddencourses` — `c.visible = 1`. `total`/`has_more` считаются до помодульной фильтрации course-level overrides, поэтому при них могут переоценивать фактический список.
 

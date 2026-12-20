@@ -2,6 +2,34 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.12.0] - 2026-12-20
+
+Минорный релиз (#69): сохранение HTML-вёрстки и изображений `@@PLUGINFILE@@` при записи и чтении
+(`raw_html` / `content_format="html"`), in-place синхронизация глав книги без потери файлов.
+Обратная совместимость сохранена дефолтами `raw_html=False`, `content_format="markdown"`.
+
+### Добавлено
+- **Запись HTML (`course_schema.py`, `course_tools.py`):** `ContentFormat = Literal["markdown", "html"]` и `render_content(text, content_format="markdown")`; поля `content_format` у `PageModule`, `LabelModule`, `BookChapterSchema` и `UpdateModuleSchema`. При `content_format="html"` контент/главы уходят как есть (санитайзер `nh3.clean()`), `intro`/`summary` остаются Markdown→HTML. Whitelist санитайзера расширен блочной разметкой (`div`, `span`, `figure`, `figcaption`, `table`, `sup`, `sub`, `s`, `u`, `small`, `mark`, `dl/dt/dd`, `kbd`, `samp`) и атрибутами `img` (`src`, `alt`, `title`, `width`, `height`, `class`, `id`, `loading`), `a`, `table`/`th`/`td`; `@@PLUGINFILE@@` сохраняется как относительный URL, `javascript:`/`data:`/`<script>`/`on*` вырезаются.
+- **Чтение HTML (`get_module_content` + MCP-сервер):** параметр `raw_html` (WS `local_mcp_get_module_content`, `MoodleClient.get_module_content`, MCP-tool `get_course_materials`). При `raw_html=true` `page`/`label`/главы `book` возвращаются HTML-разметкой (`content_helper::html_to_safe_fragment()`), `format='html'` (заголовки глав — `<h2>`/`<h3>`). При `format='html'` частичная обрезка по `max_chars` отключается — не влезающие модули целиком уходят в `omitted_cmids`.
+- **PHP `content_helper::html_to_safe_fragment()`:** regex-чистка `<style>`/`<script>`/комментариев/base64 `data:`-URI без `html_to_text()` — возвращает HTML-разметку.
+
+### Исправлено
+- **Файлы глав книги (`populate/book_helper.php:sync_book_chapters()`):** синхронизация стала in-place по `pagenum` — существующие `book_chapters.id` сохраняются (вместе с файлами `mod_book/chapter/<id>` и ссылками `@@PLUGINFILE@@`), лишние главы удаляются только со своими файлами, новые вставляются; события `chapter_updated`/`chapter_created`/`chapter_deleted`.
+- **Файлы `intro` при `update_module` (`populate/module_processor.php`):** `introeditor['itemid'] = IGNORE_FILE_MERGE` вместо `0` — `update_moduleinfo()` больше не вытирает filearea `mod_<name>/intro` (раньше `file_save_draft_area_files(0, ...)` удалял файлы).
+- **Обрезка HTML в MCP-сервере (`server.py:_build_materials_text()`):** модуль с `format='html'` не режется частично.
+
+### Версии
+- PHP-плагин `local_mcp`: `$plugin->version = 2026122003`, `$plugin->release = '0.12.0'`.
+- Python MCP-сервер: `0.12.0` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
+### Тесты
+- PHPUnit: `test_get_module_content_raw_html_page/label/book`, `test_get_module_content_raw_html_strips_script_and_style`, `test_get_module_content_default_format_unchanged` (`content_test.php`); `test_update_book_preserves_chapter_files_and_pluginfile`, `test_update_book_deletes_surplus_chapter_files_only`, `test_update_page_preserves_module_files` (`update_module_test.php`); `test_content_helper_html_to_safe_fragment_keeps_markup/empty`; обновлён `test_populate_course_book_replace_syncs_chapters_and_events` (in-place события).
+- pytest: `test_sanitize_html_fragment_preserves_img_and_pluginfile`, `test_sanitize_strips_script_onerror_javascript_data`, `test_section_to_payload_html_content_format`, `test_update_module_html_content_format_sends_raw_html`, `test_update_module_default_markdown_regression`, `test_client_get_module_content_raw_html_param`, `test_get_course_materials_raw_html_passes_flag`, `test_build_materials_text_no_partial_truncation_for_html`.
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: `OK (168 tests, 1061 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2); `phpcs --standard=moodle` по изменённым файлам — 0 ошибок; `php -l` по всему плагину — без ошибок.
+- Python: `ruff check .` — All checks passed; `pytest` — 215 passed; `uv lock --check` — OK; `check_versions.py` — `OK (0.12.0)`.
+
 ## [0.11.1] - 2026-12-20
 
 Патч-релиз: ужесточение контроля доступа к сервису `mcp`, hardening CLI/аудита,

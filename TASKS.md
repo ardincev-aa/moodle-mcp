@@ -41,7 +41,7 @@
   - **Зависимости:** нет
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest` (тесты: `test_client_get_module_content_raw_html_param`, `test_get_course_materials_raw_html_passes_flag`, `test_build_materials_text_no_partial_truncation_for_html` — в `tests/test_materials.py`, `tests/test_transport.py`)
 
-- [ ] **Шаг 3:** PHP — `content_helper::html_to_safe_fragment()`
+- [x] **Шаг 3:** PHP — `content_helper::html_to_safe_fragment()`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/content_helper.php` (372 строки)
   - **Точка правки:** `content_helper::html_to_clean_text()` (60–75) → рядом новый метод
@@ -53,7 +53,7 @@
   - **Зависимости:** нет
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/content_helper.php` → `phpcbf`/`phpcs --standard=moodle` → PHPUnit (сюит `local_mcp_testsuite`); тест в `tests/content_test.php`
 
-- [ ] **Шаг 4:** PHP — `get_module_content` параметр `raw_html` + `format='html'`
+- [x] **Шаг 4:** PHP — `get_module_content` параметр `raw_html` + `format='html'`
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/get_module_content.php` (779 строк) + `tests/content_test.php` (1132 строки, тест)
   - **Точка правки:** `execute_parameters()` (61–71); `module_content_structure()` (95–106); `execute()` (115–330); `read_book_chapters()` (498–525)
@@ -69,7 +69,7 @@
   - **Зависимости:** шаг 3
   - **Проверка:** `php -l` → `phpcbf`/`phpcs --standard=moodle` → `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`; тесты: `test_get_module_content_raw_html_page/label/book_*`, `test_get_module_content_raw_html_strips_script_and_style`, `test_get_module_content_default_format_unchanged`
 
-- [ ] **Шаг 5:** PHP — не удалять файлы `mod_book`/`chapter` при обновлении глав
+- [x] **Шаг 5:** PHP — не удалять файлы `mod_book`/`chapter` при обновлении глав
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/classes/external/populate/book_helper.php` (215 строк) + `tests/populate_course_test.php` / `tests/update_module_test.php` (тесты)
   - **Точка правки:** `book_helper::sync_book_chapters()` (132–214); также `module_processor::update_module()` — проверить, что файлы `mod_page` (`content`/`intro`) не трогаются
@@ -83,7 +83,7 @@
   - **Зависимости:** нет
   - **Проверка:** `php -l` → `phpcbf`/`phpcs --standard=moodle` → PHPUnit (сюит `local_mcp_testsuite`); тест: `test_update_book_preserves_chapter_files_and_pluginfile`
 
-- [ ] **Шаг 6:** Docs — версия `0.12.0`, CHANGELOG, API.md, инструкция оркестратора, гигиена заметок
+- [x] **Шаг 6:** Docs — версия `0.12.0`, CHANGELOG, API.md, инструкция оркестратора, гигиена заметок
   - **Слой:** Docs
   - **Файлы:** `moodle-code/public/local/mcp/version.php` (31 строка), `mcp-server/pyproject.toml`, `mcp-server/src/moodle_mcp/__init__.py` (3 строки), `mcp-server/uv.lock`, `CHANGELOG.md`, `docs/API.md`, `docs/tasks-archive.md`, `.clinerules/moodle-api-notes.md`, `NOTES.md`
   - **Точка правки:** `version.php` `$plugin->version`/`release`; `__init__.py` `__version__`
