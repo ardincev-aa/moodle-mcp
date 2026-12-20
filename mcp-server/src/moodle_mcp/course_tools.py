@@ -22,11 +22,13 @@ from pydantic import BaseModel, Field, field_validator
 from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id
 from moodle_mcp.course_schema import (
     BookChapterSchema,
+    ContentFormat,
     CourseModule,
     CourseSchema,
     QuizModule,
     ResourceModule,
     markdown_to_html,
+    render_content,
     section_to_payload,
 )
 from moodle_mcp.moodle_client import (
@@ -354,6 +356,7 @@ class UpdateModuleSchema(BaseModel):
     display: int | None = Field(default=None, ge=0, le=6)
     idnumber: str | None = Field(default=None, max_length=100)
     visible: int | None = Field(default=None, ge=0, le=1)
+    content_format: ContentFormat = "markdown"
 
     @field_validator("externalurl")
     @classmethod
@@ -420,7 +423,7 @@ def _update_module_impl(
     if "intro" in schema.model_fields_set and schema.intro is not None:
         payload["intro"] = markdown_to_html(schema.intro)
     if "content" in schema.model_fields_set and schema.content is not None:
-        payload["content"] = markdown_to_html(schema.content)
+        payload["content"] = render_content(schema.content, schema.content_format)
     if "externalurl" in schema.model_fields_set and schema.externalurl is not None:
         payload["externalurl"] = schema.externalurl
     if "display" in schema.model_fields_set and schema.display is not None:
@@ -432,7 +435,7 @@ def _update_module_impl(
         for idx, chapter in enumerate(schema.chapters):
             base = f"chapters[{idx}]"
             payload[f"{base}[title]"] = chapter.title
-            payload[f"{base}[content]"] = markdown_to_html(chapter.content)
+            payload[f"{base}[content]"] = render_content(chapter.content, chapter.content_format)
             payload[f"{base}[subchapter]"] = int(chapter.subchapter)
 
     upload_warnings: list[object] = []

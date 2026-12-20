@@ -44,8 +44,37 @@ ALLOWED_TAGS = {
     "th",
     "td",
     "hr",
+    "img",
+    "div",
+    "span",
+    "figure",
+    "figcaption",
+    "sup",
+    "sub",
+    "s",
+    "u",
+    "small",
+    "mark",
+    "dl",
+    "dt",
+    "dd",
+    "kbd",
+    "samp",
 }
-ALLOWED_ATTRS = {"a": {"href", "title"}}
+ALLOWED_ATTRS: dict[str, set[str]] = {
+    "img": {"src", "alt", "title", "width", "height", "class", "id", "loading"},
+    "a": {"href", "title", "target", "class"},
+    "div": {"class", "id"},
+    "span": {"class", "id"},
+    "figure": {"class", "id"},
+    "figcaption": {"class", "id"},
+    "table": {"class"},
+    "th": {"scope", "colspan", "rowspan", "class"},
+    "td": {"colspan", "rowspan", "class"},
+}
+# nh3 сам навешивает rel="noopener noreferrer" на <a> (link_rel по умолчанию);
+# явный 'rel' в whitelist конфликтует с этим (ValueError) — поэтому 'rel' здесь нет.
+ContentFormat = Literal["markdown", "html"]
 
 
 def _normalize_markdown(md: str) -> str:
@@ -86,12 +115,26 @@ def sanitize_html_fragment(text: str) -> str:
     return nh3.clean(text, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRS)
 
 
+def render_content(text: str, content_format: ContentFormat = "markdown") -> str:
+    """Рендерит текст контента модуля/главы с учётом формата.
+
+    @param text исходный текст (Markdown или HTML);
+    @param content_format 'markdown' — конвертация Markdown->HTML с очисткой;
+        'html' — только очистка HTML-фрагмента (разметка сохраняется);
+    @return очищенный HTML.
+    """
+    if content_format == "html":
+        return sanitize_html_fragment(text)
+    return markdown_to_html(text)
+
+
 class BookChapterSchema(BaseModel):
     """Глава книги (book chapter)."""
 
     title: str
     content: str = ""
     subchapter: int = Field(0, ge=0, le=1)
+    content_format: ContentFormat = "markdown"
 
 
 class LabelModule(BaseModel):
@@ -101,6 +144,7 @@ class LabelModule(BaseModel):
     content: str = ""
     visible: int = Field(1, ge=0, le=1)
     idnumber: str | None = Field(default=None, max_length=100)
+    content_format: ContentFormat = "markdown"
 
 
 class PageModule(BaseModel):
@@ -112,6 +156,7 @@ class PageModule(BaseModel):
     content: str = ""
     visible: int = Field(1, ge=0, le=1)
     idnumber: str | None = Field(default=None, max_length=100)
+    content_format: ContentFormat = "markdown"
 
 
 class BookModule(BaseModel):
@@ -277,7 +322,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
     modules: list[dict[str, object]] = []
     for module in section.modules:
         if isinstance(module, LabelModule):
-            text = markdown_to_html(module.content)
+            text = render_content(module.content, module.content_format)
             name = _label_name(text)
             modules.append(
                 {
@@ -295,7 +340,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                     "modname": "page",
                     "name": module.name,
                     "intro": markdown_to_html(module.intro),
-                    "content": markdown_to_html(module.content),
+                    "content": render_content(module.content, module.content_format),
                     "visible": int(module.visible),
                     "idnumber": module.idnumber or "",
                 }
@@ -304,7 +349,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
             chapters = [
                 {
                     "title": ch.title,
-                    "content": markdown_to_html(ch.content),
+                    "content": render_content(ch.content, ch.content_format),
                     "subchapter": int(ch.subchapter),
                 }
                 for ch in module.chapters
