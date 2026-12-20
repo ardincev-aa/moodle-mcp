@@ -105,7 +105,7 @@ class role_manager {
      * Create (if missing) the mcp_service role and assign its 35 capabilities.
      *
      * @param bool $resetextra When true, all previously granted role
-     *                          capabilities are deleted before the 34 are assigned.
+     *                          capabilities are deleted before the 35 are assigned.
      * @return int Role id.
      */
     public static function ensure_role(bool $resetextra = false): int {
@@ -231,10 +231,14 @@ class role_manager {
             $newuser->firstname = 'MCP';
             $newuser->lastname = 'Service';
             $newuser->email = 'mcp_service@example.com';
-            $newuser->lang = 'ru';
-            if (!array_key_exists($newuser->lang, get_string_manager()->get_list_of_translations())) {
-                $newuser->lang = current_language();
+            // Use the site default language rather than a hardcoded value so the service
+            // user is valid on every installation; fall back to the current language when
+            // the configured default is empty or not an installed language pack.
+            $sitelang = !empty($CFG->lang) ? (string) $CFG->lang : current_language();
+            if (!array_key_exists($sitelang, get_string_manager()->get_list_of_translations())) {
+                $sitelang = current_language();
             }
+            $newuser->lang = $sitelang;
             $newuser->confirmed = 1;
             $newuser->mnethostid = $CFG->mnet_localhost_id;
             $newuser->auth = 'manual';

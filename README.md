@@ -17,7 +17,7 @@ MCP-сервер и плагин для **Moodle 5.3+**: сборка и вал�
 - **`cleanup_empty_sections`** — удаление пустых видимых секций (`dry_run=true` — только отчёт); секция 0 и скрытые не трогаются.
 - **`upload_course_resource`** — загрузка файла (≤ 15 МБ) в draft-зону и создание/обновление модуля `resource`; источник — `file_path` **или** `file_content_base64` + `filename`.
 - **`update_module`** — точечное обновление одного модуля по `cmid` (`page`/`book`/`url`/`resource`/`label`): `name`/`intro`/`content`/главы, `externalurl`/`display`, файл ресурса, `idnumber` (≤100), `visible` (0|1).
-- **Автонастройка сервисного аккаунта:** UI-мастер *Site administration -> Plugins -> Local plugins -> MCP service account setup* (`/local/mcp/setup.php`) и CLI `php public/local/mcp/cli/setup_service_user.php` (`--check`, `--rotate-token`, `--iprestriction`, `--validuntil`) включают веб-сервисы/REST, создают/синхронизируют роль `mcp_service` (34 capability), сервисного пользователя, авторизуют его в сервисе `mcp` и выпускают постоянный токен (показывается один раз).
+- **Автонастройка сервисного аккаунта:** UI-мастер *Site administration -> Plugins -> Local plugins -> MCP service account setup* (`/local/mcp/setup.php`) и CLI `php public/local/mcp/cli/setup_service_user.php` (`--check`, `--rotate-token`, `--iprestriction`, `--validuntil`) включают веб-сервисы/REST, создают/синхронизируют роль `mcp_service` (35 capability), сервисного пользователя, авторизуют его в сервисе `mcp` и выпускают постоянный токен (показывается один раз).
 
 ## Архитектура
 

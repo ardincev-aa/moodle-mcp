@@ -36,9 +36,10 @@ function xmldb_local_mcp_upgrade($oldversion) {
     $result = true;
 
     if ($oldversion < 2026121700) {
-        if ($DB->record_exists('role', ['shortname' => \local_mcp\setup\role_manager::ROLE_SHORTNAME])) {
-            \local_mcp\setup\role_manager::ensure_role();
-        }
+        // The ensure_role() call is idempotent: it creates the role when missing and
+        // re-syncs its capability set, so an accidentally deleted mcp_service role is
+        // restored on upgrade.
+        \local_mcp\setup\role_manager::ensure_role();
         upgrade_plugin_savepoint(true, 2026121700, 'local', 'mcp');
     }
 
