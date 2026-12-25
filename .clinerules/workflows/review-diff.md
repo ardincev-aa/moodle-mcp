@@ -8,7 +8,11 @@
 - потеря `global $CFG;` / `global $DB;` в изменённой функции — **[CRITICAL]** (скрипт сверяет только имена; `global` проверяй поиском `global $` в изменённой функции).
 - `list_methods` завершился с ненулевым кодом (ошибка парсинга или дубль метода) — немедленный **[CRITICAL]**.
 
-## 2. Соответствие правилам кода (`.clinerules/db-and-workflow.md` §1.1)
+## 2. Соответствие правилам кода и безопасности
+- Прочитай `.clinerules/security.md`; это единый источник security-инвариантов для ревью. Проверяй diff по нему, а не только по краткому чек-листу ниже.
+- Для PHP, UI и административных действий проверь XSS/HTML escaping, `require_sesskey()`, `require_capability()`, валидацию ввода, безопасные временные файлы, отсутствие утечки секретов, XML `LIBXML_NONET`, безопасный запуск внешних команд.
+- Для Python и инфраструктуры проверь обработку секретов, доверенные входные данные, shell/process invocation и безопасные дефолты.
+- Общие правила кода: `.clinerules/db-and-workflow.md` §1.1.
 - **PHP-плагин (`moodle-code/public/local/mcp/`):** наличие `defined('MOODLE_INTERNAL') || die();`, использование `core_external\external_api` и `qformat_xml` (без прямых SQL-запросов в `mdl_question*`), отсутствие хардкода токенов/паролей.
 - **Стиль кода (`moodlehq/moodle-cs`):** для каждого изменённого `.php`-файла плагина прогнать `docker compose exec -T -w /var/www/moodle moodle phpcs --standard=moodle public/local/mcp/<файл>`. **[CRITICAL]**: любые ошибки `phpcs` в **новом** `.php`-файле (exit code != 0) либо **новые** ошибки `phpcs` на изменённых строках существующего файла. Легаси-ошибки `phpcs` на нетронутых строках — не [CRITICAL] (фиксируются отдельной задачей). На ревью запускать только `phpcs` (read-only); `phpcbf` НЕ запускать (он перезаписывает файл).
 - **Python MCP-сервер (`mcp-server/`):** строгие type hints (нет `Any`), нет подавления ошибок через голый `try/except`, валидация XML, конфиги через `pydantic-settings` / `os.environ`.
