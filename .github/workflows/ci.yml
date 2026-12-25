@@ -5,12 +5,26 @@ on:
     paths:
       - "mcp-server/**"
       - "moodle-code/public/local/mcp/**"
-      - ".github/workflows/ci.yml"
+      - ".github/workflows/**"
+      - ".github/scripts/**"
+      - ".clinerules/**"
+      - "AGENTS.md"
+      - "mcp-server/Dockerfile"
+      - "moodle-code/Dockerfile"
+      - "docker-compose*.yml"
+      - "staging/**"
   pull_request:
     paths:
       - "mcp-server/**"
       - "moodle-code/public/local/mcp/**"
-      - ".github/workflows/ci.yml"
+      - ".github/workflows/**"
+      - ".github/scripts/**"
+      - ".clinerules/**"
+      - "AGENTS.md"
+      - "mcp-server/Dockerfile"
+      - "moodle-code/Dockerfile"
+      - "docker-compose*.yml"
+      - "staging/**"
 permissions:
   contents: read
 concurrency:
