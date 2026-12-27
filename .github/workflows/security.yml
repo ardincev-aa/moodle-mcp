@@ -36,4 +36,4 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/security-bin" gitleaks
           echo "$RUNNER_TEMP/security-bin" >> "$GITHUB_PATH"
       - name: Run security baseline (report only)
-        run: python3 .github/scripts/security_baseline.py
+        run: python3 .github/scripts/security_baseline.py --public-summary
