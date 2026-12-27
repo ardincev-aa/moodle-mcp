@@ -9,10 +9,10 @@
  *
  * Использование (php на хосте не нужен — через уже собранный образ):
  *   docker run --rm -v "$PWD":/work -w /work --entrypoint php moodle-mcp-moodle \
- *       .clinerules/tools/list_methods.php moodle-code/public/local/mcp/classes/external/populate_course.php
+ *       tools/structural-check/list_methods.php moodle-code/public/local/mcp/classes/external/populate_course.php
  *
  * Либо внутри контейнера с примонтированным репозиторием:
- *   php .clinerules/tools/list_methods.php <path>
+ *   php tools/structural-check/list_methods.php <path>
  */
 
 if ($argc < 2) {

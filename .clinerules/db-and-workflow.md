@@ -136,14 +136,14 @@ git add <точные пути изменённых файлов> && git commit 
 - Облачные сессии (`/plan-tasks`, `/full-review`) работают с трекером по целевому Issue `#N`: детали и `gh`-команды — в `plan-tasks.md` / `full-review.md`.
 
 ## 13. Структурная целостность
-До и после правки получи список методов и сверь (скрипты лежат в `.clinerules/tools/`).
+До и после правки получи список методов и сверь (скрипты лежат в `tools/structural-check/`).
 
 Основной раннер (хостовый, работает для PHP и Python сразу):
-- PHP: `python3 .clinerules/tools/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php`
-- Python: `python3 .clinerules/tools/list_methods.py mcp-server/src/moodle_mcp/server.py`
+- PHP: `python3 tools/structural-check/list_methods.py moodle-code/public/local/mcp/classes/external/populate_course.php`
+- Python: `python3 tools/structural-check/list_methods.py mcp-server/src/moodle_mcp/server.py`
 
 Альтернатива на чистом PHP (через уже собранный образ, `php` на хосте не нужен):
-`docker run --rm -v "$PWD":/work -w /work --entrypoint php moodle-mcp-moodle .clinerules/tools/list_methods.php moodle-code/public/local/mcp/classes/external/populate_course.php`
+`docker run --rm -v "$PWD":/work -w /work --entrypoint php moodle-mcp-moodle tools/structural-check/list_methods.php moodle-code/public/local/mcp/classes/external/populate_course.php`
 
 - Список после = список до + добавленные шагом. Дубль ПОЛНОГО имени в одной области (`Class::method` / Python `Class.method`) или исчезновение существующего метода — немедленно остановись и попроси пользователя вернуть рабочее дерево к последнему безопасному состоянию через механизм отката текущей платформы (в Cline — Checkpoint); не пытайся возвращать код правками руками.
 - Формат вывода: полные имена с областью видимости (PHP `Class::method`, Python `Class.method`; функции модуля — голое имя). Две одноимённые `__init__` в разных классах — НЕ дубль. При смене формата baseline «до» пересними.
