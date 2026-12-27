@@ -88,11 +88,23 @@ def summarize(name, rc, data):
     return result
 
 
+def public_summary(summary):
+    # Публичный CI: только агрегаты, без путей, правил, CVE и имен пакетов.
+    fields = ("tool", "exit", "status", "scanned", "errors", "findings",
+              "dependencies", "skipped")
+    return {"commit": summary["commit"], "scope": summary["scope"],
+            "results": [{k: r[k] for k in fields if k in r}
+                        for r in summary["results"]]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--staged", action="store_true",
                         help="Только Gitleaks по staged diff; findings блокируют коммит")
+    parser.add_argument("--public-summary", action="store_true",
+                        help="Только агрегаты в stdout; подробная сводка остаётся локально")
     args = parser.parse_args()
+    public = args.public_summary or os.environ.get("GITHUB_ACTIONS") == "true"
 
     os.umask(0o077)
     base = Path.home() / ".local/state/moodle-mcp/security"
@@ -158,7 +170,7 @@ def main():
     # Только поля allowlist, без сообщений сканеров, Secret/Match и code snippets.
     output = json.dumps(summary, ensure_ascii=False, indent=2)
     (out / "summary.json").write_text(output + "\n", encoding="utf-8")
-    print(output)
+    print(json.dumps(public_summary(summary), ensure_ascii=False, indent=2) if public else output)
     if any(r["status"] == "BLOCKED" for r in results):
         return 2
     if args.staged and any(r["status"] == "FINDINGS" for r in results):
