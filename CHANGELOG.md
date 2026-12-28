@@ -2,6 +2,33 @@
 
 Все значимые изменения проекта документируются в этом файле.
 
+## [0.12.1] - 2026-12-28
+
+Патч-релиз (#79): единый структурный контракт Moodle XML для PHP `local_mcp_import_xml`
+и Python `validate_quiz_xml`. Дополнительно закрыты находки full-review: регистр имён
+тегов, извлечение PDF, сохранение ограничений токена и отказ от транспорта SSE.
+Сигнатуры WS и MCP-инструментов не менялись.
+
+### Исправлено
+- **#79 — структура Moodle XML (`classes/local/quiz_xml_structure.php`, `import_xml.php`, `quiz_xml.py`):** документ принимается только если корень — ровно `quiz` (регистр значим), без namespace URI и префикса; `<question>` (включая `type="category"`) — только прямые дети `<quiz>`; минимум один импортируемый вопрос. PHP: `invalidxml` / `noquestions`; Python: `QuizXmlError` → MCP `quizvalidationfailed`. Семантика `truefalse`/`shortanswer`/CJK на PHP не переносилась.
+- **Регистр имён тегов при импорте (`import_xml.php`):** поиск вопросов и категорий больше не использует `strtolower`; категории читаются xpath `/quiz/question[@type="category"]`.
+- **Извлечение PDF (`content_helper::extract_pdf_text()`):** входной путь проверяется через `realpath()`; временный каталог запроса удаляется в `finally`.
+- **Ограничения существующего токена (`role_manager::ensure_service_user()`, CLI, `setup.php`):** `null` сохраняет текущие `iprestriction`/`validuntil`, явная пустая строка/`0` очищает их без ротации. CLI пишет `--token-file` с `umask(0077)` и `LOCK_EX`. Страница настройки подставляет сохранённый `iprestriction`.
+
+### Изменено
+- **Транспорт MCP-сервера (`server.py`):** поддерживаются `stdio` и `streamable-http`; `sse` снят.
+
+### Добавлено
+- **Общие фикстуры структуры:** `moodle-code/public/local/mcp/tests/fixtures/quiz_xml/` (валидные и отказные кейсы, включая `invalid_prefixed_question.xml`) и PHPUnit/pytest на одном наборе.
+
+### Версии
+- PHP-плагин `local_mcp`: `$plugin->version = 2026122800`, `$plugin->release = '0.12.1'`.
+- Python MCP-сервер: `0.12.1` (`pyproject.toml`, `uv.lock`, `moodle_mcp.__version__`).
+
+### Гейты
+- PHPUnit `local_mcp_testsuite`: `OK (173 tests, 1146 assertions)` — PostgreSQL 17.12 (dev, Moodle 5.3.2) и MySQL 8.4.13 (staging, Moodle 5.3.2); `phpcs --standard=moodle` (`version.php`) — 0 ошибок; `php -l` по всему плагину — без ошибок.
+- Python: `ruff check .` — All checks passed; `mypy src` — Success (9 files); `pytest` — 227 passed; `uv lock --check` — OK; `check_versions.py` — `OK (0.12.1)`.
+
 ## [0.12.0] - 2026-12-20
 
 Минорный релиз (#69): сохранение HTML-вёрстки и изображений `@@PLUGINFILE@@` при записи и чтении
