@@ -1,0 +1,92 @@
+name: Build verified release bundle
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      tag:
+        required: false
+        type: string
+        default: ""
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Verify source commit and component versions
+        env:
+          VERIFIED_SHA: ${{ inputs.sha }}
+          EXPECTED_TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$VERIFIED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          if [ -n "$EXPECTED_TAG" ]; then
+            tag=$(python3 .github/scripts/release_guard.py version --tag "$EXPECTED_TAG")
+          else
+            tag=$(python3 .github/scripts/release_guard.py version)
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Test release guards (isolated Git repository)
+        run: python3 -m unittest discover -s .github/scripts -p test_release_guard.py
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: false
+
+      - name: Build plugin ZIP and Python packages
+        env:
+          VERIFIED_SHA: ${{ inputs.sha }}
+        run: |
+          mkdir -p bundle/dist
+          git archive --format=zip --prefix=mcp/ "$VERIFIED_SHA:moodle-code/public/local/mcp" \
+            -o "bundle/local_mcp_${RELEASE_TAG}.zip"
+          uv build --project mcp-server --out-dir "$PWD/bundle/dist"
+          test -s "bundle/local_mcp_${RELEASE_TAG}.zip"
+          test "$(find bundle/dist -name '*.whl' -type f | wc -l)" -eq 1
+          test "$(find bundle/dist -name '*.tar.gz' -type f | wc -l)" -eq 1
+
+      - name: Build Docker image without pushing
+        env:
+          VERIFIED_SHA: ${{ inputs.sha }}
+        run: |
+          docker build --label "org.opencontainers.image.revision=$VERIFIED_SHA" \
+            --tag "moodle-mcp-build:$VERIFIED_SHA" ./mcp-server
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+            "moodle-mcp-build:$VERIFIED_SHA")" = "$VERIFIED_SHA"
+          docker save "moodle-mcp-build:$VERIFIED_SHA" | gzip > bundle/image.tar.gz
+
+      - name: Prepare manifest and release notes
+        env:
+          VERIFIED_SHA: ${{ inputs.sha }}
+        run: |
+          printf '%s\n' "$VERIFIED_SHA" > bundle/verified-sha
+          printf '%s\n' "$RELEASE_TAG" > bundle/release-tag
+          awk '/^## /{count++} count==1' CHANGELOG.md > bundle/release-notes.md
+          test -s bundle/release-notes.md
+          (cd bundle && sha256sum local_mcp_*.zip dist/* image.tar.gz verified-sha release-tag release-notes.md > SHA256SUMS)
+
+      - name: Upload temporary build bundle (no release or registry write)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-bundle-${{ inputs.sha }}
+          path: bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true

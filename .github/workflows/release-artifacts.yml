@@ -6,107 +6,115 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.7.0)"
+        description: "Existing release tag (vX.Y.Z)"
         required: true
-        default: "v0.7.0"
+        type: string
 
-# Serialize all publishers: in addition to preventing duplicate uploads for one
-# tag, this protects the mutable Docker "latest" tag across concurrent releases.
+# Preserve the single publisher introduced in PR #71.
 concurrency:
   group: release-publisher-${{ github.repository }}
   cancel-in-progress: false
 
-# Default to read-only. Write access is granted only to the publishing job.
+defaults:
+  run:
+    shell: bash
+
 permissions:
   actions: read
   contents: read
 
 jobs:
   ci-gate:
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     name: CI gate (ci.yml must be green)
-    permissions:
-      actions: read
-      contents: read
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.gate.outputs.sha }}
+      tag: ${{ steps.gate.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.inputs.tag || github.ref_name }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: Check version consistency (pyproject.toml vs version.php)
-        run: python3 .github/scripts/check_versions.py
-
-      - name: Check CI conclusion for the target commit
+      - name: Resolve tag once and verify main push CI
+        id: gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          EVENT_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          SHA=$(git rev-parse HEAD)
-          CONCLUSION=$(gh api \
-            "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${SHA}&per_page=1" \
-            --jq '.workflow_runs[0].conclusion // "none"')
-          echo "CI conclusion for ${SHA}: ${CONCLUSION}"
-          if [ "${CONCLUSION}" != "success" ]; then
-            echo "::error::CI (ci.yml) is not green for ${SHA} (conclusion=${CONCLUSION})"
-            exit 1
+          sha=$(python3 .github/scripts/release_guard.py resolve origin "$TAG")
+          if [ "$EVENT_NAME" = release ]; then
+            test "$sha" = "$EVENT_SHA"
           fi
+          python3 .github/scripts/release_guard.py verify-ci "$GITHUB_REPOSITORY" "$sha"
+          printf 'sha=%s\ntag=%s\n' "$sha" "$TAG" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: ci-gate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-build.yml
+    with:
+      sha: ${{ needs.ci-gate.outputs.sha }}
+      tag: ${{ needs.ci-gate.outputs.tag }}
 
   release-assets:
-    needs: [ci-gate]
+    needs: [ci-gate, build]
     permissions:
+      actions: read
       contents: write
       packages: write
     runs-on: ubuntu-latest
+    env:
+      VERIFIED_SHA: ${{ needs.ci-gate.outputs.sha }}
+      TAG: ${{ needs.ci-gate.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.inputs.tag || github.ref_name }}
+          ref: ${{ needs.ci-gate.outputs.sha }}
+          persist-credentials: false
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-
-      - name: Build Moodle plugin ZIP
-        env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        run: |
-          git archive --format=zip --prefix=mcp/ "${TAG}:moodle-code/public/local/mcp" -o "local_mcp_${TAG}.zip"
-
-      - name: Build Python wheel and sdist
-        run: |
-          uv build --project mcp-server --out-dir dist
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          name: release-bundle-${{ needs.ci-gate.outputs.sha }}
+          path: bundle
 
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v6
-        env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        with:
-          context: ./mcp-server
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/moodle-mcp:${{ env.TAG }}
-            ghcr.io/${{ github.repository_owner }}/moodle-mcp:latest
-
-      - name: Upload assets to GitHub Release
+      - name: Verify bundle, versions, CI and existing release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release upload "${TAG}" "local_mcp_${TAG}.zip" dist/* --clobber
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          test "$(cat bundle/verified-sha)" = "$VERIFIED_SHA"
+          test "$(cat bundle/release-tag)" = "$TAG"
+          (cd bundle && sha256sum --check SHA256SUMS)
+          python3 .github/scripts/release_guard.py version --tag "$TAG"
+          python3 .github/scripts/release_guard.py verify-ci "$GITHUB_REPOSITORY" "$VERIFIED_SHA"
+          python3 .github/scripts/release_guard.py verify-tag origin "$TAG" "$VERIFIED_SHA"
+          gh release view "$TAG" --json tagName,isDraft --jq 'select(.isDraft == false) | .tagName' | grep -Fx "$TAG"
+          docker load < bundle/image.tar.gz
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+            "moodle-mcp-build:$VERIFIED_SHA")" = "$VERIFIED_SHA"
 
-      - name: Update GitHub Release notes from CHANGELOG.md
+      - name: Publish verified artifacts (never rebuild from tag)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          awk '/^## /{count++} count==1' CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then
-            echo "::error::CHANGELOG.md has no '## ' release section to use as release notes"
-            exit 1
-          fi
-          gh release edit "${TAG}" --notes-file release-notes.md
+          verify_tag() {
+            python3 .github/scripts/release_guard.py verify-tag origin "$TAG" "$VERIFIED_SHA"
+          }
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/moodle-mcp"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker tag "moodle-mcp-build:$VERIFIED_SHA" "$registry:$TAG"
+          docker tag "moodle-mcp-build:$VERIFIED_SHA" "$registry:latest"
+          verify_tag
+          docker push "$registry:$TAG"
+          verify_tag
+          gh release upload "$TAG" "bundle/local_mcp_${TAG}.zip" bundle/dist/* --clobber
+          verify_tag
+          gh release edit "$TAG" --notes-file bundle/release-notes.md
+          verify_tag
+          docker push "$registry:latest"
