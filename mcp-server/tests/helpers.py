@@ -7,12 +7,28 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from urllib.parse import parse_qsl
 
 import httpx
 
 from moodle_mcp.moodle_client import Settings
 from moodle_mcp.server import BearerAuthMiddleware
+
+QUIZ_XML_STRUCTURE_FIXTURES_DIR = (
+    Path(__file__).resolve().parent.parent.parent
+    / "moodle-code/public/local/mcp/tests/fixtures/quiz_xml"
+)
+
+
+def read_structure_fixture(filename: str) -> str:
+    """Load shared Moodle XML structure fixture (issue #79), same path as PHP plugin tests."""
+    path = QUIZ_XML_STRUCTURE_FIXTURES_DIR / filename
+    if not path.is_file():
+        msg = f"Missing structure fixture: {filename}"
+        raise FileNotFoundError(msg)
+    return path.read_text(encoding="utf-8")
+
 
 VALID_XML = (
     "<quiz>"

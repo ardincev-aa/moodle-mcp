@@ -60,7 +60,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run pytest`
 
-- [ ] **Шаг 5:** pytest на общих фикстурах структуры
+- [x] **Шаг 5:** pytest на общих фикстурах структуры
   - **Слой:** Python
   - **Файлы:** `mcp-server/tests/test_quiz.py` (627 строк); при необходимости путь к фикстурам в `mcp-server/tests/helpers.py` (265 строк)
   - **Точка правки:** `test_validate_wrong_root_tag()` / `test_validate_broken_syntax()` — якорь; строки 52–67 — подсказка; новые тесты рядом
