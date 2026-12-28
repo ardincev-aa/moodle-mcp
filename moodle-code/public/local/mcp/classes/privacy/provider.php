@@ -19,8 +19,8 @@ namespace local_mcp\privacy;
 use core_privacy\local\metadata\null_provider;
 
 /**
- * Privacy provider: the plugin does not store personal data itself - it only
- * imports question content into the course question bank.
+ * Privacy provider: the plugin does not store personal data in its own tables.
+ * It reads and writes Moodle course data through web services.
  *
  * @package    local_mcp
  * @copyright  2026 onwards

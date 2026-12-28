@@ -105,14 +105,13 @@ def validate_quiz_xml(xmlcontent: str) -> QuizInfo:
     except ET.ParseError as exc:  # битый синтаксис — невалидный вход.
         raise QuizXmlError(f"Битый XML (ParseError): {exc}") from exc
 
-    tag = root.tag.removeprefix("{").split("}", 1)[-1] if root.tag.startswith("{") else root.tag
-    if tag != QUIZ_ROOT_TAG:
-        raise QuizXmlError(
-            f"Некорректный корневой тег <{tag}>: для Moodle XML ожидался <{QUIZ_ROOT_TAG}>."
-        )
+    _assert_quiz_document_structure(root)
 
     questions = [
-        q for q in root.iter("question") if q.get("type", "").strip() != CATEGORY_QUESTION_TYPE
+        q
+        for q in root
+        if _is_acceptable_structure_tag(q, "question")
+        and q.get("type", "").strip() != CATEGORY_QUESTION_TYPE
     ]
     if not questions:
         raise QuizXmlError(
@@ -275,6 +274,57 @@ def _check_shortanswer(question: ET.Element, warnings: list[str]) -> None:
             warnings.append(
                 f"вопрос shortanswer '{label}': у варианта ответа '{text}' пустой feedback"
             )
+
+
+def _is_acceptable_structure_tag(element: ET.Element, expected: str) -> bool:
+    """Тег без namespace/префикса; локальное имя совпадает с ``expected`` (регистр значим)."""
+    tag = element.tag
+    return isinstance(tag, str) and tag == expected
+
+
+def _is_question_like_tag(tag: str) -> bool:
+    """Узел похож на ``<question>`` с учётом namespace или префикса (для отказа структуры)."""
+    if tag == "question":
+        return True
+    if tag.startswith("{"):
+        return tag.rsplit("}", 1)[-1] == "question"
+    if ":" in tag:
+        return tag.split(":", 1)[-1] == "question"
+    return False
+
+
+def _tag_for_error_message(tag: str) -> str:
+    """Краткая подпись тега для текста ошибки (без скобок)."""
+    if tag.startswith("{"):
+        return tag.rsplit("}", 1)[-1]
+    if ":" in tag:
+        return tag.split(":", 1)[-1]
+    return tag
+
+
+def _assert_quiz_document_structure(root: ET.Element) -> None:
+    """Структурный контракт Moodle XML: корень ``quiz``, вопросы — только прямые дети."""
+    if not _is_acceptable_structure_tag(root, QUIZ_ROOT_TAG):
+        raw = root.tag if isinstance(root.tag, str) else str(root.tag)
+        label = _tag_for_error_message(raw) if isinstance(raw, str) else raw
+        raise QuizXmlError(
+            f"Некорректный корневой тег <{label}>: для Moodle XML ожидался <{QUIZ_ROOT_TAG}>."
+        )
+
+    def walk(parent: ET.Element) -> None:
+        for child in parent:
+            if (
+                isinstance(child.tag, str)
+                and _is_question_like_tag(child.tag)
+                and (parent is not root or not _is_acceptable_structure_tag(child, "question"))
+            ):
+                raise QuizXmlError(
+                    "Некорректная структура Moodle XML: элемент <question> должен быть "
+                    "прямым потомком <quiz> без пространства имён и префикса."
+                )
+            walk(child)
+
+    walk(root)
 
 
 def _local_tag_name(element: ET.Element) -> str:

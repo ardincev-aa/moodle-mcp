@@ -290,10 +290,15 @@ class content_helper {
     public static function extract_pdf_text(string $filepath): array {
         // Pdftotext needs an explicit output path; write it into the per-request directory
         // under an unpredictable name so a predictable sibling of the source file is never used.
-        $outputpath = make_request_directory() . '/pdftotext-' . uniqid('', true) . '.txt';
+        $requestdir = make_request_directory();
+        $outputpath = $requestdir . '/pdftotext-' . uniqid('', true) . '.txt';
 
         try {
-            $cmd = 'pdftotext -enc UTF-8 ' . escapeshellarg($filepath) . ' '
+            $inputpath = realpath($filepath);
+            if ($inputpath === false) {
+                return ['text' => '', 'warning' => 'pdftotextfailed'];
+            }
+            $cmd = 'pdftotext -enc UTF-8 ' . escapeshellarg($inputpath) . ' '
                 . escapeshellarg($outputpath) . ' 2>&1';
 
             $stdout = [];
@@ -316,6 +321,9 @@ class content_helper {
             return ['text' => (string) $text, 'warning' => null];
         } finally {
             @unlink($outputpath);
+            if (is_dir($requestdir)) {
+                @rmdir($requestdir);
+            }
         }
     }
 

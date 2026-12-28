@@ -64,6 +64,20 @@ final class quiz_test extends externallib_testcase {
 XML;
     }
 
+    /**
+     * Load shared Moodle XML structure fixture from tests/fixtures/quiz_xml/.
+     *
+     * @param string $filename Basename inside the fixtures directory.
+     * @return string
+     */
+    private function read_structure_fixture(string $filename): string {
+        $path = __DIR__ . '/fixtures/quiz_xml/' . $filename;
+        $this->assertFileExists($path, "Missing structure fixture: {$filename}");
+        $contents = file_get_contents($path);
+        $this->assertIsString($contents);
+        return $contents;
+    }
+
 
     /**
      * Test importing valid XML, deduplicating identical questions, and creating a quiz from them.
@@ -478,6 +492,72 @@ XML;
         $this->assertFalse((bool) $result['success']);
         $this->assertSame(0, (int) $result['imported']);
         $this->assertSame('noquestions', $result['warnings'][0]['warningcode']);
+    }
+
+    /**
+     * Shared structure fixtures (issue #79) must be rejected with the expected warning codes.
+     */
+    public function test_import_xml_structure_invalid_fixtures(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $invalidcases = [
+            'invalid_root_html.xml' => 'invalidxml',
+            'invalid_root_Quiz.xml' => 'invalidxml',
+            'invalid_xmlns_default.xml' => 'invalidxml',
+            'invalid_prefixed_root.xml' => 'invalidxml',
+            'invalid_prefixed_question.xml' => 'invalidxml',
+            'invalid_nested_question.xml' => 'invalidxml',
+            'invalid_empty_quiz.xml' => 'noquestions',
+            'invalid_category_only.xml' => 'noquestions',
+            'invalid_broken.xml' => 'invalidxml',
+        ];
+
+        foreach ($invalidcases as $fixture => $expectedcode) {
+            $xml = $this->read_structure_fixture($fixture);
+            $result = external_api::clean_returnvalue(
+                import_xml::execute_returns(),
+                import_xml::execute((int) $course->id, $xml)
+            );
+            $this->assertFalse((bool) $result['success'], "Fixture {$fixture} must be rejected.");
+            $this->assertSame(0, (int) $result['imported'], "Fixture {$fixture} must not import questions.");
+            $this->assertNotEmpty($result['warnings'], "Fixture {$fixture} must return a warning.");
+            $this->assertSame(
+                $expectedcode,
+                $result['warnings'][0]['warningcode'],
+                "Fixture {$fixture} warningcode mismatch."
+            );
+        }
+    }
+
+    /**
+     * Valid shared structure fixtures must import at least one real question.
+     */
+    public function test_import_xml_structure_valid_fixtures(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $validcases = [
+            'valid_two_questions.xml' => 2,
+            'valid_category_then_question.xml' => 1,
+        ];
+
+        foreach ($validcases as $fixture => $expectedimported) {
+            $course = $this->getDataGenerator()->create_course();
+            $xml = $this->read_structure_fixture($fixture);
+            $result = external_api::clean_returnvalue(
+                import_xml::execute_returns(),
+                import_xml::execute((int) $course->id, $xml, 'Structure fixture')
+            );
+            $this->assertTrue((bool) $result['success'], "Fixture {$fixture} must import successfully.");
+            $this->assertSame(
+                $expectedimported,
+                (int) $result['imported'],
+                "Fixture {$fixture} imported count mismatch."
+            );
+            $this->assertNotEmpty($result['questionids'], "Fixture {$fixture} must return question ids.");
+        }
     }
 
     /**

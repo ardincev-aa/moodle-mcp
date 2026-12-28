@@ -208,7 +208,7 @@ def test_parse_transport_args_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_parse_transport_args_cli_overrides_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """CLI-флаги приоритетнее переменных окружения."""
-    monkeypatch.setenv("MCP_TRANSPORT", "sse")
+    monkeypatch.setenv("MCP_TRANSPORT", "stdio")
     monkeypatch.setenv("MCP_HOST", "0.0.0.0")
     monkeypatch.setenv("MCP_PORT", "9000")
 
@@ -238,6 +238,10 @@ def test_parse_transport_args_rejects_unknown_transport(
         parse_transport_args(["--transport", "grpc"])
 
     monkeypatch.setenv("MCP_TRANSPORT", "grpc")
+    with pytest.raises(ValueError, match="Неизвестный транспорт"):
+        parse_transport_args([])
+
+    monkeypatch.setenv("MCP_TRANSPORT", "sse")
     with pytest.raises(ValueError, match="Неизвестный транспорт"):
         parse_transport_args([])
 

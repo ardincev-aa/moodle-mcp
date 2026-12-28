@@ -1,4 +1,4 @@
-FROM moodlehq/moodle-php-apache:8.3
+FROM moodlehq/moodle-php-apache:8.3@sha256:ef0eb964e9490b1f5d2a0d1afd22182ad46aca2713c7960ca05a87815cef4287
 RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
 
 # Composer and moodle-cs are pinned: the composer phar is verified by its sha256 checksum.

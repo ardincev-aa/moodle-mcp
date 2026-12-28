@@ -25,6 +25,7 @@ from helpers import (
     _input_schema,
     make_settings,
     moodle_transport,
+    read_structure_fixture,
 )
 from moodle_mcp.quiz_builder import (
     MAX_QUESTIONS_PER_REQUEST,
@@ -65,6 +66,40 @@ def test_validate_broken_syntax() -> None:
     result = tool_validate_quiz_xml("<quiz><unclosed></quiz>")
     assert result["valid"] is False
     assert "ParseError" in result["error"]
+
+
+STRUCTURE_INVALID_FIXTURES = (
+    "invalid_root_html.xml",
+    "invalid_root_Quiz.xml",
+    "invalid_xmlns_default.xml",
+    "invalid_prefixed_root.xml",
+    "invalid_prefixed_question.xml",
+    "invalid_nested_question.xml",
+    "invalid_empty_quiz.xml",
+    "invalid_category_only.xml",
+    "invalid_broken.xml",
+)
+
+
+@pytest.mark.parametrize("fixture", STRUCTURE_INVALID_FIXTURES)
+def test_validate_structure_invalid_shared_fixtures(fixture: str) -> None:
+    """Shared quiz_xml fixtures (issue #79) must be rejected — same set as PHPUnit step 3."""
+    result = tool_validate_quiz_xml(read_structure_fixture(fixture))
+    assert result["valid"] is False
+    assert result.get("error")
+
+
+STRUCTURE_VALID_FIXTURES: tuple[tuple[str, int], ...] = (
+    ("valid_two_questions.xml", 2),
+    ("valid_category_then_question.xml", 1),
+)
+
+
+@pytest.mark.parametrize(("fixture", "expected_count"), STRUCTURE_VALID_FIXTURES)
+def test_validate_structure_valid_shared_fixtures(fixture: str, expected_count: int) -> None:
+    result = tool_validate_quiz_xml(read_structure_fixture(fixture))
+    assert result["valid"] is True
+    assert result["question_count"] == expected_count
 
 
 def test_validate_warns_on_unescaped_angle_brackets() -> None:

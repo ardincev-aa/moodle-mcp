@@ -1657,4 +1657,25 @@ final class course_query_test extends externallib_testcase {
             'A user with mod/book:read must see the book in the structure.'
         );
     }
+
+    /**
+     * Unenrolled users without moodle/course:view cannot read the course structure.
+     */
+    public function test_get_course_structure_accessdenied_for_unenrolled_user(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $this->create_page_module($course);
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        $res = external_api::clean_returnvalue(
+            get_course_structure::execute_returns(),
+            get_course_structure::execute((int) $course->id)
+        );
+        $this->assertFalse((bool) $res['success']);
+        $this->assertSame('structureerroraccessdenied', $res['warnings'][0]['warningcode']);
+    }
 }

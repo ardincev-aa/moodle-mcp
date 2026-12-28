@@ -27,6 +27,8 @@ require_once($CFG->libdir . '/adminlib.php');
 
 use local_mcp\setup\role_manager;
 
+global $DB;
+
 require_login();
 $context = context_system::instance();
 require_capability('moodle/site:config', $context);
@@ -78,6 +80,18 @@ if (data_submitted() && confirm_sesskey()) {
 }
 
 $diagnostics = role_manager::run_diagnostics();
+if ($iprestriction === '' && !data_submitted()) {
+    $tokenuserid = $diagnostics['user_and_token']['userid'];
+    if ($tokenuserid !== null) {
+        $storedtoken = $DB->get_record('external_tokens', [
+            'userid' => $tokenuserid,
+            'tokentype' => EXTERNAL_TOKEN_PERMANENT,
+        ], 'iprestriction', IGNORE_MISSING);
+        if ($storedtoken) {
+            $iprestriction = (string) $storedtoken->iprestriction;
+        }
+    }
+}
 
 echo $OUTPUT->header();
 

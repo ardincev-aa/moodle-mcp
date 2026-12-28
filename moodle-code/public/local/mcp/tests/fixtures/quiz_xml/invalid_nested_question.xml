@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz>
+  <question type="multichoice">
+    <name><text>Outer</text></name>
+    <questiontext format="html"><text><![CDATA[Outer?]]></text></questiontext>
+    <defaultgrade>1</defaultgrade>
+    <single>true</single>
+    <question type="multichoice">
+      <name><text>Inner</text></name>
+      <questiontext format="html"><text><![CDATA[Inner?]]></text></questiontext>
+      <defaultgrade>1</defaultgrade>
+      <single>true</single>
+      <answer fraction="100"><text><![CDATA[x]]></text></answer>
+    </question>
+    <answer fraction="100"><text><![CDATA[a]]></text></answer>
+  </question>
+</quiz>

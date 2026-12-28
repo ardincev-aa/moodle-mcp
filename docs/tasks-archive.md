@@ -4,6 +4,17 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-28 → Согласовать контракт валидации Moodle XML в PHP и Python (#79)
+
+- **Шаг 1 (Docs, [CLOUD]):** В `docs/API.md` §1.2 и §2.1 зафиксирован структурный контракт: корень `quiz`, без namespace/префикса, `<question>` только прямые дети; PHP `invalidxml`/`noquestions`; Python `quizvalidationfailed`. Каталог `tests/fixtures/quiz_xml/` (валидные и отказные XML + README).
+- **Шаг 2 (PHP, [CLOUD]):** `quiz_xml_structure::validate()` после `LIBXML_NONET` и до поиска курса; `import_xml::execute()` отклоняет неверную структуру с `invalidxml`. Сигнатура WS не менялась.
+- **Шаг 3 (PHP):** PHPUnit читает общие фикстуры; invalid → `success=false`; valid импортируются. Регресс `emptyxml`, битый XML, category-only сохранён.
+- **Шаг 4 (Python, [CLOUD]):** `validate_quiz_xml()` принимает только корень `quiz` без `{uri}`/префикса; вопросы считаются среди прямых детей; `root.iter("question")` для структуры не используется. Семантика truefalse/shortanswer/CJK сохранена.
+- **Шаг 5 (Python):** pytest на тех же фикстурах `tests/fixtures/quiz_xml/`; существующие семантические тесты не ослаблялись.
+- **Шаг 6 (Docs, [CLOUD]):** `docs/ARCHITECTURE.md` согласован с контрактом; PHPUnit на PostgreSQL и MySQL 8.4; live smoke `valid_two_questions.xml` на обеих СУБД.
+- **Релиз v0.12.1:** версии `2026122800`/`0.12.1` (`version.php`, `pyproject.toml`, `__init__.py`, `uv.lock`); CHANGELOG `[0.12.1]`; `TASKS.md` очищен.
+- **Гейты релиза:** PHPUnit `local_mcp_testsuite` — `OK (173 tests, 1146 assertions)` (PostgreSQL 17.12 dev и MySQL 8.4.13 staging); `phpcs --standard=moodle` (`version.php`) — 0 ошибок; `php -l` — без ошибок; Python — `ruff` All checks passed, `mypy` Success (9 files), `pytest` 227 passed, `uv lock --check` OK, `check_versions.py` OK (0.12.1).
+
 ## 2026-12-28 → Перенос инструментов структурной проверки из Workspace Rules
 
 - **Шаг 1 (Docs, [CLOUD]):** Снят исходный baseline: три штатных запуска завершились с кодом 0; stdout, stderr и коды выхода сохранены раздельно.

@@ -30,14 +30,14 @@
 
 ### 2.1. Python MCP-сервер (`mcp-server/`)
 
-SDK `mcp` (`MCPServer`), асинхронный HTTP-клиент `httpx`, конфигурация `pydantic-settings` (`Settings`: `MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`). Транспорт настраивается `parse_transport_args()` (`stdio` по умолчанию, `streamable-http`, `sse`; лимит тела `MCP_MAX_REQUEST_BODY_SIZE`, по умолчанию 25 МиБ — под файлы ≤ 15 МБ в base64).
+SDK `mcp` (`MCPServer`), асинхронный HTTP-клиент `httpx`, конфигурация `pydantic-settings` (`Settings`: `MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`). Транспорт настраивается `parse_transport_args()` (`stdio` по умолчанию, `streamable-http`; лимит тела `MCP_MAX_REQUEST_BODY_SIZE`, по умолчанию 25 МиБ — под файлы ≤ 15 МБ в base64).
 
 **MCP-инструменты (11):**
 
 | Инструмент | Назначение |
 |---|---|
 | `generate_quiz_xml` | Сборка `<quiz>` XML из структурированных вопросов (`multichoice`, `truefalse`, `shortanswer`). `fraction`/подписи выставляет сервер (инверсия feedback структурно невозможна), лимит 30 вопросов, CDATA с безопасным разрывом `]]>`, санитайзер HTML (`ALLOWED_HTML_TAGS`, «голый» `&`, плейсхолдеры `<порт>`). Постобработка тем же валидатором, что `validate_quiz_xml`. |
-| `validate_quiz_xml` | Синтаксис (`xml.etree.ElementTree`), корень `<quiz>`, наличие `<question type="...">`; семантика: `truefalse` — пара `100`/`0` и отсутствие инверсии feedback; `shortanswer` — `<usecase>` 0\|1 и ответ с `fraction="100"`; CJK рядом с кириллицей/латиницей; warnings: пустой feedback, смешение алфавитов в слове, неэкранированные `<...>` вне whitelist. |
+| `validate_quiz_xml` | Well-formed XML (`xml.etree.ElementTree`); **структурный контракт** как в `docs/API.md` §1.2: локальное имя корня ровно `quiz` (без namespace/префикса); `<question>` — только прямые дети `<quiz>`; минимум один вопрос с `type` ≠ `category`. Отказ структуры — `QuizXmlError` → `valid: false`. **Семантика** (после структуры): `truefalse` — пара `100`/`0` и отсутствие инверсии feedback; `shortanswer` — `<usecase>` 0\|1 и ответ с `fraction="100"`; CJK рядом с кириллицей/латиницей; warnings: пустой feedback, смешение алфавитов в слове, неэкранированные `<...>` вне whitelist. |
 | `import_quiz_xml` | POST `local_mcp_import_xml` (`courseid`, `xmlcontent`, `categoryname`). |
 | `create_quiz` | Создание `mod_quiz` и привязка вопросов; `intro` санитизируется `course_schema.sanitize_html_fragment()` (`nh3.clean()` по whitelist). |
 | `list_course_materials` | Дерево `sections[] -> modules[]` без контента (`supported`, `char_count_estimate`, `visible`, `idnumber`, `is_system`, `url`); `qbank` скрыт по умолчанию (`include_system=true`). |
@@ -66,10 +66,10 @@ SDK `mcp` (`MCPServer`), асинхронный HTTP-клиент `httpx`, ко�
 
 **Ключевые особенности реализации:**
 1. **Банк вопросов (`mod_qbank`, `CONTEXT_MODULE`):** экземпляр банка — `core_question\local\bank\question_bank_helper::get_default_open_instance_system_type($course, true)`, работа в контексте `context_module::instance($cm->id)`; права — `require_capability('moodle/question:add')`.
-2. **Импорт только через `qformat_xml`:** вывод импортера буферизуется (`set_display_progress(false)` + `ob_start()/ob_get_clean()`), иначе HTML-логи ломают JSON-ответ WS; XML разбирается через `DOMDocument::loadXML($xmlcontent, LIBXML_NONET)`.
+2. **Импорт только через `qformat_xml`:** вывод импортера буферизуется (`set_display_progress(false)` + `ob_start()/ob_get_clean()`), иначе HTML-логи ломают JSON-ответ WS; XML — `DOMDocument::loadXML($xmlcontent, LIBXML_NONET)` без внешних сущностей, затем проверка того же структурного контракта, что §1.2 (`quiz_xml_structure::validate()` до поиска курса); коды отказа — `invalidxml` / `noquestions` / `emptyxml`.
 3. **Дедупликация и категории:** плагин заранее проверяет дубликаты в целевой категории (сравнение имён через `collation_key()`), гарантирует существование категории; при нулевом импорте возвращает ошибку/предупреждение, а не `success=true`.
 4. **Privacy API:** `classes/privacy/provider.php` (`null_provider`) — собственных таблиц с персональными данными нет.
-5. **Модульная структура:** `populate\module_processor` (`SUPPORTED_MODS`, `create_module()`, `build_module_info()`, `update_module()`, `reorder_section_modules()`), `populate\book_helper`, `populate\quiz_helper`, `populate\assign_helper`, `local\module_updater` (точечное обновление по `cmid`); `populate_course` — тонкие обёртки. Публичный WS-контракт и warning-коды (`populatedb`, `populateidnumbertoolong`, `populateidnumberdup`, `quizshrinkblocked`) сохранены.
+5. **Модульная структура:** `populate\module_processor` (`SUPPORTED_MODS`, `create_module()`, `build_module_info()`, `update_module()`, `reorder_section_modules()`), `populate\book_helper`, `populate\quiz_helper`, `populate\assign_helper`, `local\module_updater` (точечное обновление по `cmid`); `populate_course` — тонкий WS-слой над `course_populator`. Публичный WS-контракт и warning-коды (`populatedb`, `populateidnumbertoolong`, `populateidnumberdup`, `quizshrinkblocked`) сохранены.
 6. **Автонастройка аккаунта:** `classes/setup/role_manager` (роль `mcp_service` с 35 capability, диагностика из 5 проверок), UI `setup.php` (`admin_externalpage`), CLI `cli/setup_service_user.php`.
 
 **Чтение структуры и материалов:**

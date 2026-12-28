@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz>
+  <question type="multichoice">
+    <name><text>Вопрос 1</text></name>
+    <questiontext format="html">
+      <text><![CDATA[Сколько секунд в минуте?]]></text>
+    </questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <single>true</single>
+    <answer fraction="0" format="html"><text><![CDATA[30]]></text></answer>
+    <answer fraction="100" format="html"><text><![CDATA[60]]></text></answer>
+  </question>
+  <question type="multichoice">
+    <name><text>Вопрос 2</text></name>
+    <questiontext format="html">
+      <text><![CDATA[Сколько минут в часе?]]></text>
+    </questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <single>true</single>
+    <answer fraction="0" format="html"><text><![CDATA[30]]></text></answer>
+    <answer fraction="100" format="html"><text><![CDATA[60]]></text></answer>
+  </question>
+</quiz>
