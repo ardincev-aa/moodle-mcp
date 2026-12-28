@@ -4,6 +4,16 @@
 
 <!-- append-only: новые записи сверху -->
 
+## 2026-12-28 → Перенос инструментов структурной проверки из Workspace Rules
+
+- **Шаг 1 (Docs, [CLOUD]):** Снят исходный baseline: три штатных запуска завершились с кодом 0; stdout, stderr и коды выхода сохранены раздельно.
+- **Шаг 2 (Python CLI):** `list_methods.py` перенесён в `tools/structural-check/`; изменён только путь в примере запуска, вывод самопроверки совпал с исходным.
+- **Шаг 3 (PHP CLI):** `list_methods.php` перенесён в `tools/structural-check/`; изменены только пути в двух примерах запуска, вывод самопроверки совпал с исходным.
+- **Шаг 4 (Docs):** В `.gitignore` добавлено исключение `*.py[cod]`; проверено, что артефакты и кэш игнорируются, а сами раннеры — нет.
+- **Шаг 5 (CI):** В `.github/workflows/ci.yml` добавлен путь `tools/structural-check/**` в фильтры `push` и `pull_request`.
+- **Шаг 6 (Docs):** `.clinerules/db-and-workflow.md` и `/review-diff` переключены на новый путь; все три штатные команды структурной проверки завершились с кодом 0.
+- **Шаг 7 (Docs, [CLOUD]):** Во всех трёх сценариях stdout, stderr и коды выхода до и после переноса совпали побайтово; на диске остались четыре правила и восемь workflow. Интерфейс Cline и фактически приложенный контекст не проверялись.
+
 ## 2026-12-19 → v0.10.3: security-патч по 6 находкам внешнего аудита
 
 - **Шаг 1 (PHP):** #1 — `role_manager::validate_iprestriction()` стал `public static` (разбор через `preg_split('/[\s,;]+/', ...)`, каждый entry через `is_valid_subnet_spec()`/`cleanremoteaddr()`, пустой вход → `''`, некорректный → `invalid_parameter_exception`); `setup.php` — `PARAM_RAW`, try/catch → error-notice без вызова `ensure_service_user()`, поле формы экранируется; lang `setupiprestrictioninvalid`.
