@@ -48,7 +48,7 @@
   - **Зависимости:** шаг 2
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite`
 
-- [ ] **Шаг 4:** Привести `validate_quiz_xml()` к тому же структурному контракту
+- [x] **Шаг 4:** Привести `validate_quiz_xml()` к тому же структурному контракту
   - **Слой:** Python
   - **Файлы:** `mcp-server/src/moodle_mcp/quiz_xml.py` (359 строк)
   - **Точка правки:** `validate_quiz_xml()` — якорь; строки 87–120 — подсказка; локальное имя без снятия namespace: `_local_tag_name()` строки 280–283
