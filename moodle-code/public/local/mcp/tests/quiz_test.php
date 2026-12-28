@@ -507,6 +507,7 @@ XML;
             'invalid_root_Quiz.xml' => 'invalidxml',
             'invalid_xmlns_default.xml' => 'invalidxml',
             'invalid_prefixed_root.xml' => 'invalidxml',
+            'invalid_prefixed_question.xml' => 'invalidxml',
             'invalid_nested_question.xml' => 'invalidxml',
             'invalid_empty_quiz.xml' => 'noquestions',
             'invalid_category_only.xml' => 'noquestions',

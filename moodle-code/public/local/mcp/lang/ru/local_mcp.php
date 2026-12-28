@@ -93,7 +93,7 @@ $string['populateerror_sectionnotfound'] = 'Запрошенный номер с
 $string['populateerror_unsupportedmod'] = 'Этот тип активности не поддерживается веб-сервисом наполнения курса (поддерживаются: label, page, book, quiz, resource, url, assign).';
 $string['populateerror_urlrequired'] = 'Для активности url обязателен внешний URL, он не может быть пустым.';
 
-$string['privacy:metadata'] = 'Плагин local_mcp только импортирует содержимое вопросов в банк вопросов курса и сам по себе не хранит персональные данные.';
+$string['privacy:metadata'] = 'Плагин local_mcp не хранит персональные данные в собственных таблицах. Он читает и записывает данные курсов Moodle через веб-сервисы.';
 $string['quizshrinkblocked'] = 'Отказ уменьшить тест с {$a->existing} до {$a->incoming} вопроса(ов). Передайте allow_shrink=true, чтобы разрешить это.';
 $string['setupauthorisedlabel'] = 'авторизован: {$a}';
 $string['setupcheckrestprotocol'] = 'Протокол REST включён';

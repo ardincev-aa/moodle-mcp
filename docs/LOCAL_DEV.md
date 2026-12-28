@@ -51,7 +51,7 @@ docker compose -f docker-compose.staging.yml exec -T -w /var/www/moodle moodle-s
 ## 3. Проверки Python
 
 ```bash
-cd mcp-server && uv run ruff check . && uv run pytest
+cd mcp-server && uv run ruff check . && uv run mypy src && uv run pytest
 ```
 
 Тесты используют `httpx.MockTransport` и не обращаются к сети.

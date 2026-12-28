@@ -44,6 +44,10 @@ function xmldb_local_mcp_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122002, 'local', 'mcp');
     }
 
+    if ($oldversion < 2026122003) {
+        upgrade_plugin_savepoint(true, 2026122003, 'local', 'mcp');
+    }
+
     // Unconditionally (re)create and re-sync the mcp_service role on every plugin
     // upgrade: ensure_role() is idempotent, so an accidentally deleted role is
     // restored regardless of the version the installation is upgrading from (#65).

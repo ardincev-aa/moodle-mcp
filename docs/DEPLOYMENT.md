@@ -212,7 +212,7 @@ docker run -d --name moodle-mcp --restart unless-stopped \
 | `MOODLE_URL` | да | — | Базовый URL Moodle **без завершающего слэша**; посимвольно равен `$CFG->wwwroot` |
 | `MOODLE_TOKEN` | да | — | Постоянный REST-токен сервиса `mcp` |
 | `MOODLE_SERVICE` | да | `mcp` | Shortname WS-сервиса плагина `local_mcp` |
-| `MCP_TRANSPORT` | нет | `stdio` (`streamable-http` в Dockerfile) | `stdio`, `streamable-http` или `sse` |
+| `MCP_TRANSPORT` | нет | `stdio` (`streamable-http` в Dockerfile) | `stdio` или `streamable-http` |
 | `MCP_HOST` | нет | `127.0.0.1` (`0.0.0.0` в Dockerfile) | Интерфейс привязки для `streamable-http` |
 | `MCP_PORT` | нет | `8000` | Порт для `streamable-http` |
 | `MCP_PATH` | нет | `/mcp` | Путь HTTP-endpoint |

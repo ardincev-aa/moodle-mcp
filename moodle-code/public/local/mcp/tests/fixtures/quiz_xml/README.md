@@ -11,6 +11,7 @@
 | `invalid_root_Quiz.xml` | reject |
 | `invalid_xmlns_default.xml` | reject |
 | `invalid_prefixed_root.xml` | reject |
+| `invalid_prefixed_question.xml` | reject |
 | `invalid_nested_question.xml` | reject |
 | `invalid_empty_quiz.xml` | reject (`noquestions` PHP) |
 | `invalid_category_only.xml` | reject (`noquestions` PHP) |

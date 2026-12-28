@@ -199,8 +199,9 @@ class role_manager {
      * @param string $username Service user name.
      * @param string $serviceshortname Shortname of the external service.
      * @param bool $rotatetoken When true, an existing permanent token is deleted and a new one issued.
-     * @param string $iprestriction Optional IP restriction for the token.
-     * @param int $validuntil Optional token expiry timestamp (0 = never).
+     * @param string|null $iprestriction IP restriction for the token; null keeps the stored value,
+     *                                   an empty string clears it.
+     * @param int|null $validuntil Token expiry timestamp (0 = never); null keeps the stored value.
      * @return array ['username' => string, 'userid' => int, 'roleid' => int, 'serviceid' => int,
      *               'token' => string, 'tokenid' => int|null, 'created' => bool,
      *               'token_rotated' => bool]
@@ -209,8 +210,8 @@ class role_manager {
         string $username = 'mcp_service',
         string $serviceshortname = 'mcp',
         bool $rotatetoken = false,
-        string $iprestriction = '',
-        int $validuntil = 0
+        ?string $iprestriction = null,
+        ?int $validuntil = null
     ): array {
         global $DB, $CFG;
 
@@ -218,7 +219,9 @@ class role_manager {
         require_once($CFG->dirroot . '/webservice/lib.php');
 
         // Reject malformed IP/subnet entries before the value reaches the token record.
-        $iprestriction = self::validate_iprestriction($iprestriction);
+        if ($iprestriction !== null) {
+            $iprestriction = self::validate_iprestriction($iprestriction);
+        }
 
         $sysctx = context_system::instance();
 
@@ -286,8 +289,8 @@ class role_manager {
                 $service,
                 $userid,
                 $sysctx,
-                $validuntil,
-                $iprestriction
+                $validuntil ?? 0,
+                $iprestriction ?? ''
             );
             $token = $DB->get_record('external_tokens', $conditions);
             if ($token) {
@@ -302,14 +305,13 @@ class role_manager {
             }
         } else {
             $tokenstr = $token->token;
-            // An existing permanent token is reused as-is when only rotatetoken=false is
-            // passed, so new iprestriction/validuntil values would be silently ignored.
-            // Sync them onto the stored token when the caller supplies non-default values.
+            // Null means "keep the stored restriction"; an explicit empty string / 0 clears it
+            // without rotating the token.
             $updates = [];
-            if ($iprestriction !== '' && (string) $token->iprestriction !== $iprestriction) {
+            if ($iprestriction !== null && (string) $token->iprestriction !== $iprestriction) {
                 $updates['iprestriction'] = $iprestriction;
             }
-            if ($validuntil > 0 && (int) $token->validuntil !== $validuntil) {
+            if ($validuntil !== null && (int) $token->validuntil !== $validuntil) {
                 $updates['validuntil'] = $validuntil;
             }
             if ($updates !== []) {

@@ -272,10 +272,10 @@ class import_xml extends external_api {
 
             $nodecandidates = iterator_to_array($root->childNodes, false);
             foreach ($nodecandidates as $node) {
-                if (!($node instanceof \DOMElement) || strtolower((string) $node->nodeName) !== 'question') {
+                if (!($node instanceof \DOMElement) || (string) $node->nodeName !== 'question') {
                     continue; // Text nodes and anything else are irrelevant here.
                 }
-                if (strtolower((string) $node->getAttribute('type')) === 'category') {
+                if ((string) $node->getAttribute('type') === 'category') {
                     continue;
                 }
 
@@ -286,8 +286,8 @@ class import_xml extends external_api {
                 $catpath = null;
                 for ($prev = $node->previousSibling; $prev !== null; $prev = $prev->previousSibling) {
                     if (
-                        $prev instanceof \DOMElement && strtolower((string) $prev->nodeName) === 'question'
-                            && strtolower((string) $prev->getAttribute('type')) === 'category'
+                        $prev instanceof \DOMElement && (string) $prev->nodeName === 'question'
+                            && (string) $prev->getAttribute('type') === 'category'
                     ) {
                         $catpath = self::extract_category_name($prev);
                         break; // Only the nearest preceding category element matters.
@@ -467,7 +467,7 @@ class import_xml extends external_api {
      */
     protected static function get_category_elements(\DOMDocument $xdom): array {
         $xpath = new \DOMXPath($xdom);
-        $matches = $xpath->query('//question[@type="category"]');
+        $matches = $xpath->query('/quiz/question[@type="category"]');
         if ($matches === false) {
             // DOMXPath::query() returns false for an invalid expression; DOMNodeList cannot be
             // instantiated directly, so an empty list is the only safe fallback here.
@@ -504,8 +504,8 @@ class import_xml extends external_api {
     protected static function first_question_node(\DOMElement $root): ?\DOMElement {
         foreach ($root->childNodes as $node) {
             if (
-                $node instanceof \DOMElement && strtolower((string) $node->nodeName) === 'question'
-                    && strtolower($node->getAttribute('type')) !== 'category'
+                $node instanceof \DOMElement && (string) $node->nodeName === 'question'
+                    && (string) $node->getAttribute('type') !== 'category'
             ) {
                 return $node;
             }

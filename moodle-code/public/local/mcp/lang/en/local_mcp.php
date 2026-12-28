@@ -93,7 +93,7 @@ $string['populateerror_sectionnotfound'] = 'The requested section number could n
 $string['populateerror_unsupportedmod'] = 'This activity type is not supported by the course population web service (supported: label, page, book, quiz, resource, url, assign).';
 $string['populateerror_urlrequired'] = 'The external URL is required for url activities and cannot be empty.';
 
-$string['privacy:metadata'] = 'The local_mcp plugin only imports question content into the course question bank and does not store any personal data itself.';
+$string['privacy:metadata'] = 'The local_mcp plugin does not store personal data in its own tables. It reads and writes Moodle course data through web services.';
 $string['quizshrinkblocked'] = 'Refusing to shrink the quiz from {$a->existing} to {$a->incoming} question(s). Pass allow_shrink=true to override.';
 $string['setupauthorisedlabel'] = 'authorised: {$a}';
 $string['setupcheckrestprotocol'] = 'REST protocol enabled';

@@ -71,7 +71,7 @@
 | `MOODLE_TOKEN` | — | — | Постоянный REST-токен сервиса `mcp` |
 | `MOODLE_SERVICE` | — | `mcp` | Shortname WS-сервиса плагина `local_mcp` |
 | `RESOURCE_ROOT` | — | — (выкл.) | Каталог, из которого разрешено читать `file_path` |
-| `MCP_TRANSPORT` | `--transport` | `stdio` (`streamable-http` в Dockerfile) | `stdio`, `streamable-http` или `sse` |
+| `MCP_TRANSPORT` | `--transport` | `stdio` (`streamable-http` в Dockerfile) | `stdio` или `streamable-http` |
 | `MCP_HOST` | `--host` | `127.0.0.1` (`0.0.0.0` в Dockerfile) | Интерфейс привязки |
 | `MCP_PORT` | `--port` | `8000` | Порт |
 | `MCP_PATH` | `--path` | `/mcp` | Путь endpoint |

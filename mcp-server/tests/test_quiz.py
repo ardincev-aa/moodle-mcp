@@ -73,6 +73,7 @@ STRUCTURE_INVALID_FIXTURES = (
     "invalid_root_Quiz.xml",
     "invalid_xmlns_default.xml",
     "invalid_prefixed_root.xml",
+    "invalid_prefixed_question.xml",
     "invalid_nested_question.xml",
     "invalid_empty_quiz.xml",
     "invalid_category_only.xml",

@@ -172,6 +172,28 @@ final class setup_test extends \advanced_testcase {
         $updated = $DB->get_record('external_tokens', ['id' => $tokenid], '*', MUST_EXIST);
         $this->assertSame('10.0.0.0/8', (string) $updated->iprestriction);
         $this->assertSame($validuntil, (int) $updated->validuntil);
+
+        // Explicit empty / zero clears the stored restrictions without rotating the token.
+        $cleared = role_manager::ensure_service_user(
+            'mcp_service_sync',
+            'mcp',
+            false,
+            '',
+            0
+        );
+        $this->assertFalse($cleared['token_rotated']);
+        $this->assertSame($first['token'], $cleared['token']);
+        $reset = $DB->get_record('external_tokens', ['id' => $tokenid], '*', MUST_EXIST);
+        $this->assertSame('', (string) $reset->iprestriction);
+        $this->assertSame(0, (int) $reset->validuntil);
+
+        // Null keeps previously stored restrictions.
+        role_manager::ensure_service_user('mcp_service_sync', 'mcp', false, '192.168.0.0/16', time() + 7200);
+        $kept = role_manager::ensure_service_user('mcp_service_sync', 'mcp');
+        $keptrecord = $DB->get_record('external_tokens', ['id' => $tokenid], '*', MUST_EXIST);
+        $this->assertSame($kept['token'], $first['token']);
+        $this->assertSame('192.168.0.0/16', (string) $keptrecord->iprestriction);
+        $this->assertGreaterThan(0, (int) $keptrecord->validuntil);
     }
 
     /**

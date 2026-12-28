@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz xmlns:m="http://example.com/moodle-quiz">
+  <m:question type="multichoice">
+    <name><text>Q</text></name>
+    <questiontext format="html"><text><![CDATA[T?]]></text></questiontext>
+    <defaultgrade>1</defaultgrade>
+    <single>true</single>
+    <answer fraction="100"><text><![CDATA[a]]></text></answer>
+  </m:question>
+</quiz>

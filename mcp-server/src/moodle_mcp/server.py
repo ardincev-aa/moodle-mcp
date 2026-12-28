@@ -933,7 +933,7 @@ def build_or_update_course(
 # 15 МиБ файла → ≈20 МиБ base64 + JSON-конверт; выравнивание с post_max_size=25M.
 DEFAULT_STREAMABLE_HTTP_BODY_SIZE = 26_214_400
 
-_TRANSPORTS = ("stdio", "streamable-http", "sse")
+_TRANSPORTS = ("stdio", "streamable-http")
 
 # Адреса loopback: только на них streamable-http разрешено поднимать без MCP_AUTH_TOKEN.
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -1010,7 +1010,7 @@ def resolve_auth_token(host: str) -> str:
 class TransportConfig(TypedDict):
     """Конфигурация транспорта MCP-сервера (CLI-флаги + env-фолбэк)."""
 
-    transport: Literal["stdio", "streamable-http", "sse"]
+    transport: Literal["stdio", "streamable-http"]
     host: str
     port: int
     streamable_http_path: str
@@ -1031,9 +1031,9 @@ def parse_transport_args(argv: Sequence[str] | None = None) -> TransportConfig:
     parser.add_argument(
         "--transport",
         default=None,
-        help="Тип транспорта: stdio | streamable-http | sse",
+        help="Тип транспорта: stdio | streamable-http",
     )
-    parser.add_argument("--host", default=None, help="Адрес привязки (streamable-http/sse)")
+    parser.add_argument("--host", default=None, help="Адрес привязки (streamable-http)")
     parser.add_argument("--port", type=int, default=None, help="Порт привязки")
     parser.add_argument("--path", default=None, help="Путь streamable-http (по умолчанию /mcp)")
     parser.add_argument(
@@ -1059,7 +1059,7 @@ def parse_transport_args(argv: Sequence[str] | None = None) -> TransportConfig:
         else int(env.get("MCP_MAX_REQUEST_BODY_SIZE", str(DEFAULT_STREAMABLE_HTTP_BODY_SIZE)))
     )
     return TransportConfig(
-        transport=cast("Literal['stdio', 'streamable-http', 'sse']", transport),
+        transport=cast("Literal['stdio', 'streamable-http']", transport),
         host=host,
         port=port,
         streamable_http_path=path,
@@ -1101,8 +1101,7 @@ def main() -> None:
         auth_token = resolve_auth_token(config["host"])
         _run_streamable_http(config, auth_token)
     else:
-        # stdio (и sse): без kwargs — обратная совместимость с прежним поведением.
-        mcp.run(transport=config["transport"])
+        mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

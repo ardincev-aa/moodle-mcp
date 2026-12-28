@@ -40,10 +40,16 @@ class quiz_xml_structure {
             return self::structure_failure();
         }
 
-        $questions = $dom->getElementsByTagName('question');
-        for ($i = 0; $i < $questions->length; $i++) {
-            $node = $questions->item($i);
-            if (!$node instanceof \DOMElement) {
+        $xpath = new \DOMXPath($dom);
+        $nodes = $xpath->query('//*');
+        if ($nodes === false) {
+            return self::structure_failure();
+        }
+        foreach ($nodes as $node) {
+            if (!$node instanceof \DOMElement || $node === $root) {
+                continue;
+            }
+            if (!self::is_question_like($node)) {
                 continue;
             }
             if ($node->parentNode !== $root || !self::is_acceptable_tag($node, 'question')) {
@@ -81,6 +87,25 @@ class quiz_xml_structure {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Whether the element looks like a question node, including namespaced or prefixed names.
+     *
+     * @param \DOMElement $element Candidate node.
+     * @return bool
+     */
+    protected static function is_question_like(\DOMElement $element): bool {
+        $local = (string) $element->localName;
+        if ($local === '') {
+            $local = (string) $element->nodeName;
+        }
+        if ($local === 'question') {
+            return true;
+        }
+        $nodename = (string) $element->nodeName;
+        $colon = strrpos($nodename, ':');
+        return $colon !== false && substr($nodename, $colon + 1) === 'question';
     }
 
     /**

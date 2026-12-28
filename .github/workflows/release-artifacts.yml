@@ -113,7 +113,7 @@ jobs:
           verify_tag
           docker push "$registry:$TAG"
           verify_tag
-          gh release upload "$TAG" "bundle/local_mcp_${TAG}.zip" bundle/dist/* --clobber
+          gh release upload "$TAG" "bundle/local_mcp_${TAG}.zip" bundle/dist/*
           verify_tag
           gh release edit "$TAG" --notes-file bundle/release-notes.md
           verify_tag

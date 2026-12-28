@@ -40,8 +40,8 @@ Options:
   --username       Service user name (default: mcp_service)
   --service        External service shortname (default: mcp)
   --rotate-token   Delete the existing permanent token and issue a new one
-  --iprestriction  Allowed IP address/subnet for the token (default: empty)
-  --validuntil     Token expiry unix timestamp, 0 = never (default: 0)
+  --iprestriction  Allowed IP address/subnet for the token (omit to keep; empty clears)
+  --validuntil     Token expiry unix timestamp, 0 = never (omit to keep)
   --check          Only report the current setup state (no changes)
   --show-token     Print the issued token to stdout (default: masked)
   --token-file     Write the issued token to a file with 0600 permissions
@@ -86,6 +86,17 @@ if ($options['help']) {
 $username = (string) $options['username'];
 $service = (string) $options['service'];
 
+$iprestrictionprovided = false;
+$validuntilprovided = false;
+foreach ($_SERVER['argv'] ?? [] as $arg) {
+    if ($arg === '--iprestriction' || str_starts_with((string) $arg, '--iprestriction=')) {
+        $iprestrictionprovided = true;
+    }
+    if ($arg === '--validuntil' || str_starts_with((string) $arg, '--validuntil=')) {
+        $validuntilprovided = true;
+    }
+}
+
 if ($options['check']) {
     $diag = \local_mcp\setup\role_manager::run_diagnostics($username, $service);
     cli_writeln('Web services enabled: ' . ($diag['enablewebservices'] ? 'OK' : 'FAIL'));
@@ -114,8 +125,8 @@ $result = \local_mcp\setup\role_manager::ensure_service_user(
     $username,
     $service,
     (bool) $options['rotate-token'],
-    (string) $options['iprestriction'],
-    (int) $options['validuntil']
+    $iprestrictionprovided ? (string) $options['iprestriction'] : null,
+    $validuntilprovided ? (int) $options['validuntil'] : null
 );
 cli_writeln("Service user '{$result['username']}' ready (id={$result['userid']}"
     . ($result['created'] ? ', created' : '') . ')');
@@ -130,7 +141,10 @@ cli_writeln('MOODLE_SERVICE=' . $service);
 $tokenfile = (string) $options['token-file'];
 $showtoken = (bool) $options['show-token'];
 if ($tokenfile !== '') {
-    if (file_put_contents($tokenfile, $result['token'] . "\n") === false) {
+    $previousumask = umask(0077);
+    $written = file_put_contents($tokenfile, $result['token'] . "\n", LOCK_EX);
+    umask($previousumask);
+    if ($written === false) {
         cli_error('Could not write the token file: ' . $tokenfile);
     }
     if (!chmod($tokenfile, 0600)) {

@@ -28,7 +28,8 @@
 - Аргументы: `query` (PARAM_TEXT, `''`=все), `categoryid` (PARAM_INT, 0=все), `offset` (PARAM_INT, 0), `limit` (PARAM_INT, 50, clamp 1..200). `SITEID` исключён (`c.id <> :siteid`); фильтр по категории (`c.category = :categoryid` при `categoryid > 0`); поиск по подстроке через `$DB->sql_like($DB->sql_compare_text('c.shortname', 255), :search1, false)` + то же для `c.fullname` с `search1/search2 = '%' . sql_like_escape($search) . '%'`; без `moodle/course:viewhiddencourses` — `c.visible = 1`; `ORDER BY c.fullname ASC, c.id ASC`; `total` = `count_records_sql`, `has_more` = `($offset + count($courses)) < $total`.
 - Формат course-строки без изменений: `id`, `shortname` сырой, `fullname` через `format_string(...,true)`, `categoryid`, `categoryname` через `format_string(...,true)`, `visible` bool.
 - `format_string($text, true, ['context' => $context])` экранирует `&`→`&amp;` и угловые скобки (`<`/`>`); кавычки не трогает (entity-энкодинг только для `<`/`>`).
-- **RAG-пробел:** `lib/dml/moodle_database.php` (`sql_like`, `sql_compare_text`, `sql_like_escape`, `get_records_sql`, `count_records_sql`) не входит в `TARGET_PATHS` — сигнатуры сверяются вручную (см. `docs/tasks-archive.md`, запись v0.8.0).
+- **RAG-пробел:** `lib/dml/moodle_database.php` (`sql_like`, `sql_compare_text`, `sql_like_escape`) не входит в `TARGET_PATHS`.
+- Структура Moodle XML (#79): корень ровно `quiz`, без namespace/префикса; `<question>` только прямые дети; имена тегов без `strtolower`. PHP `quiz_xml_structure::validate` после `LIBXML_NONET`; Python `validate_quiz_xml`. Фикстуры `tests/fixtures/quiz_xml/`.
 
 ## Материалы курса (`local_mcp_get_module_content`)
 - Аргументы `courseid` + `cmids[]` + `raw_html` (PARAM_BOOL, default false; PHP-переменная `$rawhtml` — phpcs запрещает `_` в именах переменных, ключ WS `raw_html`). На `cmid`: `content`, `format` (text|markdown|html), `truncated` (PHP отдаёт полный текст; батч-обрезка — только MCP-сервер), помодульные warnings. Dispatch: `page`/`label`→чищеный текст (`html_to_clean_text`), при `raw_html`→`content_helper::html_to_safe_fragment()` + `format='html'`; `book`→Markdown (`##`/`###`) либо при `raw_html` `<h2>`/`<h3>`+HTML; `resource`→`content_helper::extract_resource_text()`.
@@ -116,5 +117,4 @@
 
 ## Security-API (v0.10.3)
 - `lib/classes/event/webservice_token_created.php`: `validate_data()` требует `relateduserid` + `other['auto']`; `init()` сам задаёт `context = context_system::instance()` — передавать `'context'` в `create()` нельзя (`debugging()` в `event/base.php`); snapshot `external_tokens` НЕ добавлять (секрет токена).
-- `lib/setuplib.php:make_request_directory(bool $exceptiononerror=true, bool $forcecreate=false): string` — изолированный каталог запроса для temp-файлов (+`@unlink` в `finally`), не `/tmp`/`tempnam()`.
-- `lib/moodlelib.php:cleanremoteaddr($addr,$compress=false): ?string`; `address_in_subnet($addr,$subnetstr,$checkallzeros=false): bool` (список через `,`; внутри вызывает `cleanremoteaddr`) — валидация `iprestriction` (single/CIDR/range; CIDR-маска IPv4 0..32, IPv6 0..128).
+- `make_request_directory()` — temp запроса (+`@unlink`/`rmdir` в `finally`). `cleanremoteaddr()` / `address_in_subnet()` — валидация `iprestriction` (CIDR-маска IPv4 0..32, IPv6 0..128).
