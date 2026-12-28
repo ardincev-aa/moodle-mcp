@@ -10,7 +10,7 @@ dependencies = [
     "markdown>=3.7",
     "nh3>=0.2.18",
     "anyio>=4",
-    "uvicorn>=0.30",
+    "uvicorn>=0.58.0",
 ]
 
 [project.scripts]
