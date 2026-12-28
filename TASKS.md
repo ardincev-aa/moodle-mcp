@@ -24,7 +24,7 @@
   - **Зависимости:** нет
   - **Проверка:** `wc -l docs/API.md`; наличие всех перечисленных файлов фикстур; сверка текста контракта с якорями ядра выше
 
-- [ ] **Шаг 2:** Проверять структуру XML в WS `local_mcp_import_xml` по контракту шага 1
+- [x] **Шаг 2:** Проверять структуру XML в WS `local_mcp_import_xml` по контракту шага 1
   - **Слой:** PHP
   - **Файлы:** создать `moodle-code/public/local/mcp/classes/local/quiz_xml_structure.php`; `moodle-code/public/local/mcp/classes/external/import_xml.php` (659 строк)
   - **Точка правки:** новый `\local_mcp\local\quiz_xml_structure::validate(\DOMDocument $dom): ?array`; вызов из `import_xml::execute()` сразу после успешного `loadXML` и до поиска курса — якорь; `import_xml.php` строки 113–122 — подсказка
@@ -36,7 +36,7 @@
   - **Зависимости:** шаг 1
   - **Проверка:** `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/local/quiz_xml_structure.php`; `docker compose exec -T -w /var/www/moodle moodle php -l public/local/mcp/classes/external/import_xml.php`; `phpcbf`/`phpcs --standard=moodle` по этим двум файлам; `docker compose exec -T -w /var/www/moodle moodle find public/local/mcp -name '*.php' -exec php -l {} +`
 
-- [ ] **Шаг 3:** PHPUnit: общие фикстуры структуры и регресс текущего импорта
+- [x] **Шаг 3:** PHPUnit: общие фикстуры структуры и регресс текущего импорта
   - **Слой:** PHP
   - **Файлы:** `moodle-code/public/local/mcp/tests/quiz_test.php` (509 строк); фикстуры шага 1
   - **Точка правки:** `quiz_test::test_import_xml_failures()` и новые методы рядом с `test_import_xml_only_category_fails()` — якорь; строки 130–150 и 456–481 — подсказка
