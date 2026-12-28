@@ -4,7 +4,7 @@
 
 Единый источник общих правил разработки — `.clinerules/db-and-workflow.md`: окружение §0.1, правила кода PHP/Python §1.1, совместимость БД §1, маршрутизация моделей §6–§8, изоляция трекера §12, структурная целостность §13, протокол `TASKS.md`/`NOTES.md` §15–§16.
 **Обязательные security-инварианты** — `.clinerules/security.md`; их нужно читать и соблюдать при любой работе с кодом, конфигурацией, данными или аудите безопасности. При конфликте приоритет: security-инварианты → общие правила разработки → правила конкретного workflow → контракт текущей задачи (`TASKS.md`) → предпочтения пользователя, если они не ослабляют безопасность.
-Воркфлоу — `.clinerules/workflows/`: `/plan-tasks`, `/next-task`, `/fix-bug`, `/review-diff`, `/full-review`, `/infrastructure-review`, `/split-file`, `/release`.
+Воркфлоу — `.clinerules/workflows/`: `/plan-release`, `/plan-tasks`, `/next-task`, `/fix-bug`, `/review-diff`, `/full-review`, `/infrastructure-review`, `/split-file`, `/release`.
 Проверенные факты об API Moodle 5.3 / MCP — `.clinerules/moodle-api-notes.md`.
 
 ## Переносимость между агентами
