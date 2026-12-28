@@ -24,6 +24,7 @@ use core_external\external_value;
 use core_external\external_warnings;
 use core_question\local\bank\question_bank_helper;
 use local_mcp\content_helper;
+use local_mcp\local\quiz_xml_structure;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -119,6 +120,15 @@ class import_xml extends external_api {
         libxml_use_internal_errors($previous);
         if (!$parseok) {
             return self::failure('invalidxml', 'xmlcontent', implode(' ', array_filter($libxmlevents)));
+        }
+
+        $structfail = quiz_xml_structure::validate($dom);
+        if ($structfail !== null) {
+            return self::failure(
+                (string) $structfail['code'],
+                (string) $structfail['item'],
+                (string) $structfail['message']
+            );
         }
 
         // Resolve the course with a controlled failure instead of letting a raw exception escape.
