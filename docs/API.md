@@ -38,7 +38,18 @@
 
 ### 1.2. `validate_quiz_xml(xmlcontent)`
 
-Локальная проверка Moodle XML: синтаксис (`xml.etree.ElementTree`), корень `<quiz>`, наличие `<question type="...">`; семантика `truefalse` (пара `fraction=100/0`, отсутствие инверсии feedback, тексты ответов строго `true`/`false` — иначе warning), `shortanswer` (`<usecase>` 0|1, ответ с `fraction="100"`), CJK рядом с кириллицей/латиницей; warnings: пустой feedback (в т.ч. у каждого варианта ответа `shortanswer`), смешение алфавитов в слове, неэкранированные `<...>` вне whitelist.
+Локальная проверка Moodle XML до сетевого импорта. **Структурный контракт** (общий с WS `local_mcp_import_xml` и импортёром ядра `qformat_xml::readquestions()` → `$xml['quiz']['#']['question']`, разбор через `\core\xml_parser::parse()` с `XML_OPTION_CASE_FOLDING = 0`):
+
+- Документ — well-formed XML; корневой элемент с **локальным именем** ровно `quiz` (регистр значим; `Quiz` / `<html>` — отказ).
+- У корня и у прямых дочерних `question` **нет** `namespaceURI` и **нет** префикса в имени тега (`{uri}quiz`, `xmlns` по умолчанию, `prefix:quiz` — отказ).
+- Элементы `<question>` (включая `type="category"`) — **только прямые дети** `<quiz>`; вложенный `<question>` — отказ.
+- Минимум один прямой ребёнок `<question>` с `type`, отличным от `category` (только категории — отказ).
+
+Отказ по структуре или синтаксису: `QuizXmlError` → MCP `{"valid": false, "error": str}`; при импорте тот же вердикт accept/reject даёт `errorcode='quizvalidationfailed'` (до вызова WS).
+
+**Семантика** (после прохождения структуры): `truefalse` (пара `fraction=100/0`, отсутствие инверсии feedback, тексты ответов строго `true`/`false` — иначе warning), `shortanswer` (`<usecase>` 0|1, ответ с `fraction="100"`), CJK рядом с кириллицей/латиницей; warnings: пустой feedback (в т.ч. у каждого варианта ответа `shortanswer`), смешение алфавитов в слове, неэкранированные `<...>` вне whitelist.
+
+**Общие фикстуры структуры** (accept/reject PHP и Python на шагах 3 и 5): `moodle-code/public/local/mcp/tests/fixtures/quiz_xml/` (каталог исключён из `local_mcp_testsuite`).
 
 **Ответ:** `{"valid": true, "question_count": int, "types": {...}, "warnings"?: [str]}` либо `{"valid": false, "error": str}`.
 
@@ -147,6 +158,8 @@
 | Сервис | Capabilities (`db/services.php`) | Запрос | Ответ |
 |---|---|---|---|
 | `local_mcp_import_xml` | `moodle/question:add` | `courseid`, `xmlcontent`, `categoryname` (опц.) | `success`, `imported`, `skipped`, `categoryid`, `questionids[]`, `warnings[]` |
+
+**Структура `xmlcontent`:** тот же контракт, что в §1.2 (`validate_quiz_xml`): корень `quiz` без namespace/префикса; `<question>` — только прямые дети `<quiz>`; минимум один импортируемый вопрос (`type` ≠ `category`). Разбор: `DOMDocument::loadXML(..., LIBXML_NONET)`; проверка структуры — до поиска курса и `qformat_xml`. Отказы: `success=false`, `warnings[]` с `warningcode` `invalidxml` (битый XML, неверный корень/namespace/вложенность) или `noquestions` (пустой `<quiz>`, только `category`, нет ни одного вопроса для импорта); `warningparam` для структурных ошибок — `xmlcontent`. Тексты warning могут отличаться от Python, вердикт на фикстурах `tests/fixtures/quiz_xml/` совпадает.
 | `local_mcp_create_quiz` | пусто (`''`); права в `execute()`/`create_module()` | `courseid`, `name`, `intro`, `section`, `questionids[]`, `maxgrade` | `quizid`, `cmid`, `addedcount`, `url` (`/mod/quiz/view.php?id=<cmid>`) |
 | `local_mcp_find_or_create_category` | `moodle/category:manage` | `name`, `parentname` (опц.; родитель ищется сравнением имён в PHP — кросс-БД) | `success`, `categoryid`, `created`, `warnings[]` |
 | `local_mcp_ensure_course` | пусто (`''`); `moodle/course:create`/`:update`/`:changecategory` в `execute()` | `shortname`, `fullname`, `categoryid`, `summary` (HTML), `visible` (только при создании) | `success`, `courseid`, `created`, `visible`, `warnings[]` |
