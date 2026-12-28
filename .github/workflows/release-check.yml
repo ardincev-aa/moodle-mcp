@@ -1,0 +1,26 @@
+name: Release build check (no publication)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - ".github/scripts/**"
+      - "mcp-server/**"
+      - "moodle-code/public/local/mcp/**"
+      - "CHANGELOG.md"
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  release-build:
+    uses: ./.github/workflows/release-build.yml
+    with:
+      sha: ${{ github.sha }}
