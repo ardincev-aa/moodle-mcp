@@ -108,6 +108,7 @@ class course_populator {
             if ($stale !== null) {
                 throw new populate_apply_exception($stale);
             }
+            $usedsectionids = [];
             foreach ((array) $sections as $index => $rawsection) {
                 $name = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
                 // Absent/null summary means "keep the stored one" (#64); an explicit empty string
@@ -159,6 +160,15 @@ class course_populator {
                     ));
                 }
                 $section = $sectionresult['section'];
+                $activesectionid = (int) $section->id;
+                if (isset($usedsectionids[$activesectionid])) {
+                    throw new populate_apply_exception(self::failure(
+                        'populatedupsection',
+                        'sections[' . $index . ']',
+                        get_string('populateerror_dupsection', 'local_mcp')
+                    ));
+                }
+                $usedsectionids[$activesectionid] = true;
 
                 // Replace mode: match existing modules by (modname, name) and update them in place.
                 $existingcmlist = [];

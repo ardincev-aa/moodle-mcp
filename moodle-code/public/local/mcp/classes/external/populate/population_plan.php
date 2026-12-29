@@ -95,6 +95,7 @@ class population_plan {
         $usedcmids = [];
         $seensectionnums = [];
         $seensectionids = [];
+        $seenplannednewsectionnames = [];
 
         foreach ($sections as $sindex => $rawsection) {
             $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
@@ -130,6 +131,17 @@ class population_plan {
                 )];
             }
             $resolved = $resolution['section'];
+            if ($resolved === false && $sectionname !== '') {
+                $namekey = content_helper::collation_key($sectionname);
+                if (isset($seenplannednewsectionnames[$namekey])) {
+                    return ['failure' => course_populator::failure(
+                        'populatesectionconflict',
+                        'sections[' . $sindex . ']',
+                        get_string('populateerror_sectionconflict', 'local_mcp')
+                    )];
+                }
+                $seenplannednewsectionnames[$namekey] = true;
+            }
             $plannedsectionid = ($resolved !== false) ? (int) $resolved->id : 0;
             if ($plannedsectionid > 0) {
                 if (isset($seensectionids[$plannedsectionid])) {

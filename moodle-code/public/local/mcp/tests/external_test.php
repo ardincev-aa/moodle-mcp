@@ -895,6 +895,42 @@ XML;
     }
 
     /**
+     * Two new sections with the same planned name fail before any mutation.
+     */
+    public function test_population_plan_rejects_duplicate_planned_new_section_names(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $sectioncountbefore = (int) $DB->count_records('course_sections', ['course' => $courseid]);
+        $modulesbefore = (int) $DB->count_records('course_modules', [
+            'course' => $courseid,
+            'deletioninprogress' => 0,
+        ]);
+        $result = populate_course::execute($courseid, 'replace', [
+            [
+                'sectionnum' => -1,
+                'name' => 'Planned Twin',
+                'modules' => [['modname' => 'page', 'name' => 'A', 'content' => '<p>a</p>']],
+            ],
+            [
+                'sectionnum' => -1,
+                'name' => 'Planned Twin',
+                'modules' => [['modname' => 'page', 'name' => 'B', 'content' => '<p>b</p>']],
+            ],
+        ]);
+        $this->assertFalse($result['success']);
+        $this->assertSame('populatesectionconflict', $result['warnings'][0]['warningcode']);
+        $this->assertSame($sectioncountbefore, (int) $DB->count_records('course_sections', ['course' => $courseid]));
+        $this->assertSame($modulesbefore, (int) $DB->count_records('course_modules', [
+            'course' => $courseid,
+            'deletioninprogress' => 0,
+        ]));
+        $this->assertSame(0, (int) $DB->count_records('page'));
+    }
+
+    /**
      * Duplicate section names are ambiguous and rejected.
      */
     public function test_population_plan_rejects_ambiguous_section_name(): void {
