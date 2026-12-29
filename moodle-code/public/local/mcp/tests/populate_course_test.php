@@ -208,7 +208,7 @@ XML;
             'Replace mode must preserve earlier modules and add the newly requested page.'
         );
 
-        // An unsupported modname is reported as a warning without a hard failure.
+        // An unsupported modname is rejected before mutations (v0.13 preflight).
         $unsupported = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute($courseid, 'append', [[
@@ -216,7 +216,8 @@ XML;
                 'modules' => [['modname' => 'forum', 'name' => 'Forum X']],
             ]])
         );
-        $this->assertTrue($unsupported['success']);
+        $this->assertFalse($unsupported['success']);
+        $this->assertSame('populateunsupportedmod', $unsupported['warnings'][0]['warningcode']);
     }
 
 
@@ -230,7 +231,7 @@ XML;
 
         $course = $this->getDataGenerator()->create_course();
 
-        // A bogus modname triggers the unsupported-module warning; the run still succeeds.
+        // A bogus modname is a controlled failure with populateunsupportedmod.
         $result = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute((int) $course->id, 'append', [[
@@ -238,7 +239,7 @@ XML;
                 'modules' => [['modname' => 'forum', 'name' => 'Unsupported Thing']],
             ]])
         );
-        $this->assertTrue($result['success']);
+        $this->assertFalse($result['success']);
 
         // Collect every warning code and assert it is alphanumeric (matches PARAM_ALPHANUM regex).
         foreach ($result['warnings'] as $warning) {
@@ -2210,9 +2211,8 @@ XML;
             populate_course::execute($courseid, 'replace', $sections)
         );
 
-        $this->assertTrue($result['success']);
+        $this->assertFalse($result['success']);
         $this->assertSame(0, $result['modulescreated']);
-        $this->assertCount(1, $result['warnings']);
         $this->assertSame('populateurlrequired', $result['warnings'][0]['warningcode']);
         $this->assertSame(0, $DB->count_records('url'));
     }
@@ -2415,7 +2415,7 @@ XML;
                 'modules' => [['modname' => 'page', 'name' => 'High Section Page', 'content' => '<p>Body</p>']],
             ]])
         );
-        $this->assertTrue($result['success']);
+        $this->assertFalse($result['success']);
         $this->assertSame(
             0,
             (int) $result['modulescreated'],

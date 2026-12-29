@@ -57,7 +57,7 @@ SDK `mcp` (`MCPServer`), синхронный клиент Moodle REST `httpx.Cl
 **Разграничение прав:**
 - `db/services.php` декларирует capabilities только у `local_mcp_import_xml` (`moodle/question:add`) и `local_mcp_find_or_create_category` (`moodle/category:manage`); у остальных `'capabilities' => ''`, контроль в `execute()`/`create_module()`. Причина: `external_api::validate_context()` требует **все** перечисленные capabilities (логическое И).
 - `create_quiz`: `moodle/course:manageactivities` (execute), `mod/quiz:addinstance` и `moodle/question:useall` (create_module).
-- `populate_course`: `moodle/course:manageactivities` (execute), `mod/<modtype>:addinstance` на каждый модуль (`add_moduleinfo()` сам capability не проверяет), `moodle/question:useall` для вопросов quiz; `required_capability_exception` пробрасывается, а не превращается в warning.
+- `populate_course`: `moodle/course:manageactivities` (execute), `mod/<modtype>:addinstance` на каждый модуль (`add_moduleinfo()` сам capability не проверяет), `moodle/question:useall` для вопросов quiz, `moodle/course:activityvisibility` при смене `cm.visible`; `required_capability_exception` пробрасывается, а не превращается в warning. Один вызов охвачен `start_delegated_transaction()`; `rollback($e)` принимает Throwable и перебрасывает его. Файлы/кеш/события вне SQL-транзакции и предыдущие REST MCP-цикла не обещаются атомарными (`populatepartial`).
 - `ensure_course`: `moodle/course:create` (создание), `:update` (обновление), `:changecategory` (фактический перенос).
 - `delete_empty_sections`: `moodle/course:update`.
 - `upload_draft_file`: `validate_context(context_system)` (токен), `execute()` — `moodle/user:manageownfiles` в `context_user::instance($USER->id)`.

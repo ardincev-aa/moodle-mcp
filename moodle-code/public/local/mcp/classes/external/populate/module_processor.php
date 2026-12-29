@@ -325,11 +325,11 @@ class module_processor {
                     'message' => get_string('populateerror_namerequired', 'local_mcp')];
                 return false;
             }
-            $intro = (string) ($introraw ?? '');
-            $visible = max(0, min(1, (int) ($visibleraw ?? 1)));
+            $intro = $introraw === null ? null : (string) $introraw;
+            $visible = $visibleraw === null ? -1 : max(0, min(1, (int) $visibleraw));
 
             $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
-            $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
+            $maxgrade = ($module['maxgrade'] ?? null) === null ? null : (float) $module['maxgrade'];
 
             return quiz_helper::update_quiz_module(
                 $course,

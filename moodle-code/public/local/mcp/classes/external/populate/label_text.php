@@ -19,8 +19,9 @@ namespace local_mcp\external\populate;
 /**
  * Resolve effective label text from a populate schema module entry.
  *
- * Labels store all visible text in the intro column. Clients may send canonical {@see content}
- * and/or legacy {@see intro}; empty WS defaults must not be treated as an explicit clear.
+ * After validate_parameters(), omitted intro/content are null (VALUE_DEFAULT). A non-null empty
+ * string is an explicit clear. array_key_exists() is not used: keys are always present after WS
+ * validation.
  *
  * @package    local_mcp
  * @copyright  2026 onwards
@@ -30,45 +31,28 @@ class label_text {
     /**
      * Pick the label body text before create/update.
      *
-     * @param array $module Schema fragment with optional content, intro, name keys (null = omitted).
+     * @param array $module Schema fragment: content/intro are null when omitted.
      * @param string|null $current Stored intro when updating; null when creating.
      * @return string Resolved HTML/text for the label intro column.
      */
     public static function resolve(array $module, ?string $current): string {
-        $contentkey = array_key_exists('content', $module);
-        $introkey = array_key_exists('intro', $module);
-        $contentraw = $contentkey ? $module['content'] : null;
-        $introraw = $introkey ? $module['intro'] : null;
+        $contentraw = array_key_exists('content', $module) ? $module['content'] : null;
+        $introraw = array_key_exists('intro', $module) ? $module['intro'] : null;
 
-        if ($contentraw !== null) {
-            $content = trim((string) $contentraw);
-            if ($content !== '') {
-                return $content;
-            }
+        if ($contentraw !== null && trim((string) $contentraw) !== '') {
+            return trim((string) $contentraw);
+        }
+        if ($introraw !== null && trim((string) $introraw) !== '') {
+            return trim((string) $introraw);
         }
 
-        if ($introraw !== null) {
-            $intro = trim((string) $introraw);
-            if ($intro !== '') {
-                return $intro;
-            }
+        $explicitclear = ($contentraw !== null && trim((string) $contentraw) === '')
+            || ($introraw !== null && trim((string) $introraw) === '');
+        if ($explicitclear) {
+            return '';
         }
 
-        if (!$contentkey && !$introkey && $current !== null) {
-            return $current;
-        }
-
-        $contentempty = $contentkey && $contentraw !== null && trim((string) $contentraw) === '';
-        $introempty = $introkey && $introraw !== null && trim((string) $introraw) === '';
-
-        if ($current !== null && $current !== '') {
-            if ($contentempty && $introempty) {
-                // Populated WS defaults for both fields: keep stored text (#77 / F-01).
-                return $current;
-            }
-            if (($contentempty && !$introkey) || ($introempty && !$contentkey)) {
-                return '';
-            }
+        if ($current !== null) {
             return $current;
         }
 

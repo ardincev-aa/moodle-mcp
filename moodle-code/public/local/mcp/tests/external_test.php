@@ -38,6 +38,55 @@ defined('MOODLE_INTERNAL') || die();
 #[\PHPUnit\Framework\Attributes\CoversClass(label_text::class)]
 final class external_test extends \advanced_testcase {
     /**
+     * Two importable multichoice questions for quiz structure tests.
+     *
+     * @return string Moodle quiz XML.
+     */
+    private function sample_two_questions_xml(): string {
+        return <<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz>
+  <question type="multichoice">
+    <name><text>PHPUnit Question 1</text></name>
+    <questiontext format="html"><text><![CDATA[<p>What is 2 + 2?</p>]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <single>true</single>
+    <answer fraction="100" format="html"><text><![CDATA[<p>4</p>]]></text></answer>
+    <answer fraction="0" format="html"><text><![CDATA[<p>5</p>]]></text></answer>
+  </question>
+  <question type="multichoice">
+    <name><text>PHPUnit Question 2</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Capital of France?</p>]]></text></questiontext>
+    <defaultgrade>2.0000000</defaultgrade>
+    <single>true</single>
+    <answer fraction="100" format="html"><text><![CDATA[<p>Paris</p>]]></text></answer>
+    <answer fraction="0" format="html"><text><![CDATA[<p>Berlin</p>]]></text></answer>
+  </question>
+</quiz>
+XML;
+    }
+
+    /**
+     * Three importable multichoice questions for same-length swap tests.
+     *
+     * @return string Moodle quiz XML.
+     */
+    private function sample_three_questions_xml(): string {
+        $two = $this->sample_two_questions_xml();
+        $extra = <<<'XML'
+  <question type="multichoice">
+    <name><text>PHPUnit Question 3</text></name>
+    <questiontext format="html"><text><![CDATA[<p>3?</p>]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <single>true</single>
+    <answer fraction="100" format="html"><text><![CDATA[<p>3</p>]]></text></answer>
+    <answer fraction="0" format="html"><text><![CDATA[<p>4</p>]]></text></answer>
+  </question>
+XML;
+        return str_replace('</quiz>', $extra . "\n</quiz>", $two);
+    }
+
+    /**
      * Non-empty content wins over legacy intro and stored text.
      *
      * @covers \local_mcp\external\populate\label_text::resolve
@@ -80,7 +129,7 @@ final class external_test extends \advanced_testcase {
      */
     public function test_label_text_resolve_ws_defaults_do_not_clear_stored(): void {
         $text = label_text::resolve(
-            ['content' => '', 'intro' => ''],
+            ['content' => null, 'intro' => null],
             '<p>Stored</p>'
         );
         $this->assertSame('<p>Stored</p>', $text);
@@ -106,7 +155,7 @@ final class external_test extends \advanced_testcase {
      */
     public function test_label_text_resolve_new_label_uses_name(): void {
         $text = label_text::resolve(
-            ['name' => 'Heading', 'content' => '', 'intro' => ''],
+            ['name' => 'Heading', 'content' => null, 'intro' => null],
             null
         );
         $this->assertSame('Heading', $text);
@@ -341,5 +390,215 @@ XML;
             $this->assertSame($cmid, (int) $next['modules'][0]['cmid']);
             $this->assertSame($vis, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST));
         }
+    }
+
+    /**
+     * Duplicate explicit section numbers fail before mutation.
+     */
+    public function test_population_plan_rejects_duplicate_section_numbers(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $result = populate_course::execute((int) $course->id, 'replace', [
+            ['sectionnum' => 1, 'modules' => [['modname' => 'page', 'name' => 'A', 'content' => '<p>a</p>']]],
+            ['sectionnum' => 1, 'modules' => [['modname' => 'page', 'name' => 'B', 'content' => '<p>b</p>']]],
+        ]);
+        $this->assertFalse($result['success']);
+        $this->assertSame('populatedupsection', $result['warnings'][0]['warningcode']);
+        $this->assertSame(0, (int) $DB->count_records('course_modules', [
+            'course' => (int) $course->id,
+            'deletioninprogress' => 0,
+        ]));
+    }
+
+    /**
+     * A shrinking quiz in the same request must not leave a newly created neighbour page.
+     */
+    public function test_populate_course_late_quiz_shrink_does_not_keep_new_page(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $xml = $this->sample_two_questions_xml();
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $xml)
+        );
+        $qids = array_map('intval', (array) $importres['questionids']);
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Q',
+                    'questionids' => $qids,
+                    'visible' => 1,
+                ]],
+            ]])
+        );
+        $this->assertTrue($first['success']);
+        $quizcmid = (int) $first['modules'][0]['cmid'];
+        $pagesbefore = (int) $DB->count_records('page');
+
+        try {
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [
+                    ['modname' => 'page', 'name' => 'Neighbour', 'content' => '<p>n</p>', 'visible' => 1],
+                    [
+                        'modname' => 'quiz',
+                        'name' => 'Q',
+                        'questionids' => [$qids[0]],
+                        'visible' => 1,
+                    ],
+                ],
+            ]]);
+            $this->fail('Expected quizshrinkblocked');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('quizshrinkblocked', $e->errorcode);
+        }
+
+        $this->assertTrue($DB->record_exists('course_modules', ['id' => $quizcmid]));
+        $this->assertSame($pagesbefore, (int) $DB->count_records('page'));
+    }
+
+    /**
+     * Real attempts plus a different question list must not become keep/success.
+     */
+    public function test_quiz_plan_attempts_mismatch_is_blocked(): void {
+        global $DB, $USER;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $xml = $this->sample_two_questions_xml();
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $xml)
+        );
+        $qids = array_map('intval', (array) $importres['questionids']);
+        $this->assertCount(2, $qids);
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Att',
+                    'questionids' => $qids,
+                    'visible' => 1,
+                ]],
+            ]])
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $now = time();
+        $DB->insert_record('quiz_attempts', [
+            'quiz' => $quizid,
+            'userid' => (int) $USER->id,
+            'attempt' => 1,
+            'uniqueid' => 0,
+            'layout' => '',
+            'currentpage' => 0,
+            'state' => 'finished',
+            'timestart' => $now,
+            'timefinish' => $now,
+            'timemodified' => $now,
+            'preview' => 0,
+        ]);
+
+        $result = populate_course::execute($courseid, 'replace', [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'quiz',
+                'name' => 'Att',
+                'questionids' => [$qids[1], $qids[0]],
+                'visible' => 1,
+            ]],
+        ]], true);
+        $this->assertFalse($result['success']);
+        $this->assertSame('quizstructureblocked', $result['warnings'][0]['warningcode']);
+        $this->assertSame(2, (int) $DB->count_records('quiz_slots', ['quizid' => $quizid]));
+    }
+
+    /**
+     * Same-length replacement that drops an existing question requires allow_shrink.
+     */
+    public function test_quiz_plan_same_length_loss_requires_allow_shrink(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $xml = $this->sample_three_questions_xml();
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $xml)
+        );
+        $qids = array_map('intval', (array) $importres['questionids']);
+        populate_course::execute($courseid, 'replace', [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'quiz',
+                'name' => 'Swap',
+                'questionids' => [$qids[0], $qids[1]],
+                'visible' => 1,
+            ]],
+        ]]);
+        try {
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Swap',
+                    'questionids' => [$qids[1], $qids[2]],
+                    'visible' => 1,
+                ]],
+            ]]);
+            $this->fail('Expected quizshrinkblocked');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('quizshrinkblocked', $e->errorcode);
+        }
+    }
+
+    /**
+     * Missing activityvisibility blocks a visible change before write.
+     */
+    public function test_quiz_visible_change_requires_activityvisibility(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $created = create_quiz::execute($courseid, 'Viscap', '', 1, [], 10.0, 1);
+        $created = external_api::clean_returnvalue(create_quiz::execute_returns(), $created);
+        $cmid = (int) $created['cmid'];
+
+        $user = $this->getDataGenerator()->create_user();
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        $context = \context_course::instance($courseid);
+        $this->getDataGenerator()->enrol_user($user->id, $courseid, 'editingteacher');
+        assign_capability('moodle/course:activityvisibility', CAP_PREVENT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($user);
+
+        try {
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Viscap',
+                    'visible' => 0,
+                ]],
+            ]]);
+            $this->fail('Expected required_capability_exception');
+        } catch (\required_capability_exception $e) {
+            $this->assertStringContainsString('Hide/show activities', $e->getMessage());
+        }
+        $this->setAdminUser();
+        $this->assertSame(1, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST));
     }
 }

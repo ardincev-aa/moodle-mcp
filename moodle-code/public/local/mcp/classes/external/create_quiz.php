@@ -18,7 +18,6 @@ namespace local_mcp\external;
 
 use local_mcp\external\populate\quiz_plan;
 use local_mcp\external\populate\quiz_slots;
-
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -356,9 +355,9 @@ class create_quiz extends external_api {
      * @param int $courseid Course ID owning the quiz module.
      * @param int $cmid Existing course module id to update in place.
      * @param string $name New quiz title.
-     * @param string $intro Optional description text.
+     * @param string|null $intro Optional description text; null keeps the stored intro.
      * @param array $questionids Question ids to attach after rebuilding the slots.
-     * @param float $maxgrade Maximum activity grade; defaults to 10.0 (the Python schema always serializes a concrete value).
+     * @param float|null $maxgrade Maximum activity grade; null keeps the stored grade.
      * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
      * @param bool $allowshrink When true, permits replacing a populated quiz with fewer questions.
      * @return array {success, quizid, cmid, warnings}
@@ -370,9 +369,9 @@ class create_quiz extends external_api {
         int $courseid,
         int $cmid,
         string $name,
-        string $intro = '',
+        ?string $intro = null,
         array $questionids = [],
-        float $maxgrade = 10.0,
+        ?float $maxgrade = null,
         int $visible = -1,
         bool $allowshrink = false
     ): array {
@@ -451,9 +450,15 @@ class create_quiz extends external_api {
             // Note: get_moduleinfo_data() returns a five-element list: cm, context, module, data, cw.
             [$cm, $context, $module, $data, $cw] = get_moduleinfo_data($cm, $course);
             $data->name = $name;
-            $data->intro = $intro;
+            $keepintro = $intro === null;
+            $introtext = $keepintro ? (string) $data->intro : $intro;
+            $data->intro = $introtext;
             $data->introformat = FORMAT_HTML;
-            $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => 0];
+            $data->introeditor = [
+                'text' => $introtext,
+                'format' => FORMAT_HTML,
+                'itemid' => IGNORE_FILE_MERGE,
+            ];
             // Note: quiz_process_options() reads the form field name "quizpassword" and writes it back
             // to the "password" column, so map the stored column into the expected form key.
             $data->quizpassword = (string) ($data->password ?? '');
@@ -466,6 +471,14 @@ class create_quiz extends external_api {
             self::strip_localised_grade_fields($data);
 
             update_moduleinfo($cm, $data, $course);
+            $cm = get_coursemodule_from_id('quiz', $cmid, $courseid, false, MUST_EXIST);
+            if ((int) $cm->visible !== (int) $data->visible) {
+                return self::update_failure(
+                    'populatequizupdatefailed',
+                    $name,
+                    get_string('populateerror_quizupdatefailed', 'local_mcp')
+                );
+            }
         } catch (\Throwable $e) {
             // Note: dml_exception::$debuginfo holds the raw driver error: without it a dml_write_exception
             // is indistinguishable from a capability or validation failure in the logs.
@@ -486,24 +499,19 @@ class create_quiz extends external_api {
         try {
             if (($slotplan['action'] ?? '') === 'rebuild' && $qids !== []) {
                 quiz_slots::replace($quiz, (int) $cmid, $qids, $warnings);
-            } else if (!empty($slotplan['preserveattempts']) && $qids !== []) {
-                $warnings[] = [
-                    'warningcode' => 'populatequizattempts',
-                    'item' => $name,
-                    'message' => get_string('populateerror_quizattempts', 'local_mcp'),
-                ];
+                \mod_quiz\quiz_settings::create((int) $quiz->id)->get_grade_calculator()->recompute_quiz_sumgrades();
             }
 
-            // Recompute sumgrades with the modern API, then refresh the activity grade item to match.
-            \mod_quiz\quiz_settings::create((int) $quiz->id)->get_grade_calculator()->recompute_quiz_sumgrades();
-            // Apply the requested maximum grade; update_quiz_maximum_grade() no-ops when unchanged.
-            \mod_quiz\quiz_settings::create((int) $quiz->id)->get_grade_calculator()
-                ->update_quiz_maximum_grade(max(0.0, (float) $maxgrade));
-            $quiz = $DB->get_record('quiz', ['id' => (int) $quiz->id]);
-            if ($quiz !== false) {
-                // Note: quiz_grade_item_update() reads the activity grade from the freshly loaded record.
-                $quiz->cmid = (int) $cmid;
-                quiz_grade_item_update($quiz);
+            if ($maxgrade !== null) {
+                \mod_quiz\quiz_settings::create((int) $quiz->id)->get_grade_calculator()
+                    ->update_quiz_maximum_grade(max(0.0, (float) $maxgrade));
+                $quiz = $DB->get_record('quiz', ['id' => (int) $quiz->id]);
+                if ($quiz !== false) {
+                    $quiz->cmid = (int) $cmid;
+                    quiz_grade_item_update($quiz);
+                }
+            } else {
+                $quiz = $DB->get_record('quiz', ['id' => (int) $quiz->id]);
             }
         } catch (\Throwable $e) {
             // The truncation gate is a hard refusal: let it propagate so the caller can reject

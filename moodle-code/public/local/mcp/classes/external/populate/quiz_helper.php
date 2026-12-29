@@ -99,9 +99,9 @@ class quiz_helper {
      * @param object $course Course record.
      * @param object $cm Existing quiz course module record.
      * @param string $name Quiz name.
-     * @param string $intro Quiz intro (HTML).
+     * @param string|null $intro Quiz intro (HTML); null keeps the stored intro.
      * @param array $questionids Question ids to place into the quiz.
-     * @param float $maxgrade Maximum grade of the quiz.
+     * @param float|null $maxgrade Maximum grade of the quiz; null keeps the stored grade.
      * @param int $visible Desired module visibility (0 or 1); -1 keeps the current visibility.
      * @param array &$warnings Warning list, appended on recoverable failures.
      * @param bool $allowshrink When true, permits replacing a quiz with fewer questions.
@@ -111,9 +111,9 @@ class quiz_helper {
         object $course,
         object $cm,
         string $name,
-        string $intro,
+        ?string $intro,
         array $questionids,
-        float $maxgrade,
+        ?float $maxgrade,
         int $visible,
         array &$warnings,
         bool $allowshrink = false
@@ -125,29 +125,28 @@ class quiz_helper {
                 $name,
                 $intro,
                 $questionids,
-                (float) $maxgrade,
+                $maxgrade,
                 $visible,
                 $allowshrink
             );
         } catch (\required_capability_exception $e) {
-            // A capability rejection must abort the request instead of being downgraded to a
-            // warning: otherwise the existing quiz silently keeps its old settings.
             throw $e;
         } catch (\Throwable $e) {
-            if ($e instanceof \moodle_exception && $e->errorcode === 'quizshrinkblocked') {
-                // The truncation gate is a hard refusal: reject the whole request.
+            if ($e instanceof \moodle_exception && in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)) {
                 throw $e;
             }
             debugging('MCPPopulateCourse quiz update delegation failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
             $result = ['success' => false, 'warnings' => []];
         }
 
-        // Surface the warnings of the delegated call in both outcomes: dropping them on failure is
-        // what made a failed in-place quiz update look like a silent loss of the activity.
         $reportedfailure = false;
         foreach ((array) ($result['warnings'] ?? []) as $warning) {
+            $code = (string) ($warning['warningcode'] ?? '');
+            if (in_array($code, ['quizstructureblocked', 'quizshrinkblocked'], true)) {
+                throw new \moodle_exception($code, 'local_mcp');
+            }
             $warnings[] = $warning;
-            if ((string) ($warning['warningcode'] ?? '') === 'populatequizupdatefailed') {
+            if ($code === 'populatequizupdatefailed') {
                 $reportedfailure = true;
             }
         }
@@ -156,8 +155,6 @@ class quiz_helper {
             return ['action' => 'updated', 'cmid' => (int) $cm->id];
         }
 
-        // The caller keeps the untouched cmid in the section sequence, so the existing module is
-        // never dropped from the course page when its in-place update fails.
         debugging('MCPPopulateCourse quiz update failed (cmid ' . (int) $cm->id . ')', DEBUG_DEVELOPER);
         if (!$reportedfailure) {
             $warnings[] = ['warningcode' => 'populatequizupdatefailed', 'item' => $name,

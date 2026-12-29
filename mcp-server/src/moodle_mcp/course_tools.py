@@ -633,10 +633,10 @@ def _build_or_update_course_impl(
                 completed_stages.append("draft_uploads")
             warnings.extend(course.get("warnings") or [])
 
-            completed_stages.append("populate")
             result_data = client.populate_course(
                 courseid, sections_payload, mode=mode, allow_shrink=allow_shrink
             )
+            completed_stages.append("populate")
             # Пробрасываем warnings WS populate_course: без этого предупреждения Moodle
             # (например, о неудачном обновлении quiz в режиме replace) терялись бы в ответе.
             warnings.extend(result_data.get("warnings") or [])

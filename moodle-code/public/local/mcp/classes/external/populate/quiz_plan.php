@@ -20,6 +20,9 @@ use local_mcp\external\create_quiz;
 
 defined('MOODLE_INTERNAL') || die();
 
+require_once($CFG->libdir . '/questionlib.php');
+require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+
 /**
  * Quiz structure inspection and guards for populate / create_quiz.
  *
@@ -55,6 +58,7 @@ class quiz_plan {
      * @param array $qids Raw question id list from the schema.
      * @param bool $allowshrink When true, permits slot changes that drop questions.
      * @return array Keys: action (keep|rebuild|blocked), optional errorcode/message for blocked.
+     * @throws \moodle_exception quizshrinkblocked when existing questions would be dropped.
      */
     public static function inspect(int $cmid, array $qids, bool $allowshrink): array {
         global $DB;
@@ -64,11 +68,7 @@ class quiz_plan {
             $quizid = (int) $cm->instance;
         } catch (\Throwable $e) {
             debugging('MCPQuizPlan inspect lookup failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
-            return [
-                'action' => 'blocked',
-                'errorcode' => 'quizstructureblocked',
-                'message' => get_string('quizstructureblocked', 'local_mcp'),
-            ];
+            return self::blocked();
         }
 
         $incoming = create_quiz::sanitize_question_ids($qids);
@@ -79,48 +79,65 @@ class quiz_plan {
             $slots = $structure->get_slots();
         } catch (\Throwable $e) {
             debugging('MCPQuizPlan inspect structure failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
-            return [
-                'action' => 'blocked',
-                'errorcode' => 'quizstructureblocked',
-                'message' => get_string('quizstructureblocked', 'local_mcp'),
-            ];
+            return self::blocked();
         }
 
         $existingqids = [];
-        foreach ($slots as $slot) {
-            if (!empty($slot->questionid) && (int) $slot->questionid > 0) {
-                $existingqids[] = (int) $slot->questionid;
-                continue;
-            }
-            // Random slots, section headers and other non-fixed slots cannot be rebuilt safely.
-            return [
-                'action' => 'blocked',
-                'errorcode' => 'quizstructureblocked',
-                'message' => get_string('quizstructureblocked', 'local_mcp'),
-            ];
+        $complex = false;
+        $haspinned = false;
+        $hascustommark = false;
+
+        $sectioncount = $DB->count_records('quiz_sections', ['quizid' => $quizid]);
+        if ($sectioncount > 1) {
+            $complex = true;
         }
 
-        // Empty input keeps the current composition (populate idempotent runs).
+        foreach ($slots as $slot) {
+            if (!empty($slot->requireprevious)) {
+                $complex = true;
+            }
+            $slotid = (int) ($slot->id ?? 0);
+            if (
+                $slotid > 0 && $DB->record_exists('question_set_references', [
+                'itemid' => $slotid,
+                'component' => 'mod_quiz',
+                'questionarea' => 'slot',
+                ])
+            ) {
+                $complex = true;
+            }
+            $qid = (int) ($slot->questionid ?? 0);
+            if ($qid <= 0 || !is_numeric($slot->questionid ?? '')) {
+                $complex = true;
+                continue;
+            }
+            $existingqids[] = $qid;
+            $defaultmark = (float) $DB->get_field('question', 'defaultmark', ['id' => $qid]);
+            if ((float) ($slot->maxmark ?? $defaultmark) !== $defaultmark) {
+                $hascustommark = true;
+            }
+            $ref = $DB->get_record('question_references', [
+                'component' => 'mod_quiz',
+                'questionarea' => 'slot',
+                'itemid' => $slotid,
+            ]);
+            if ($ref && $ref->version !== null && (string) $ref->version !== '') {
+                $haspinned = true;
+            }
+        }
+
         if ($incoming === []) {
-            return ['action' => 'keep', 'preserveattempts' => $hasattempts];
+            return ['action' => 'keep', 'preserveattempts' => $hasattempts, 'complex' => $complex];
         }
 
         foreach ($incoming as $qid) {
             if (!$DB->record_exists('question', ['id' => $qid])) {
-                return [
-                    'action' => 'blocked',
-                    'errorcode' => 'quizstructureblocked',
-                    'message' => get_string('quizstructureblocked', 'local_mcp'),
-                ];
+                return self::blocked();
             }
             try {
                 question_require_capability_on($qid, 'use');
             } catch (\Throwable $e) {
-                return [
-                    'action' => 'blocked',
-                    'errorcode' => 'quizstructureblocked',
-                    'message' => get_string('quizstructureblocked', 'local_mcp'),
-                ];
+                return self::blocked();
             }
         }
 
@@ -128,30 +145,39 @@ class quiz_plan {
             return ['action' => 'keep', 'preserveattempts' => $hasattempts];
         }
 
+        $lost = array_values(array_diff($existingqids, $incoming));
+        if ($lost !== [] && !$allowshrink) {
+            throw new \moodle_exception(
+                'quizshrinkblocked',
+                'local_mcp',
+                '',
+                (object) ['existing' => count($existingqids), 'incoming' => count($incoming)]
+            );
+        }
+
         if ($hasattempts) {
-            // Metadata may still change; slots are frozen when attempt data exists.
-            return ['action' => 'keep', 'preserveattempts' => true];
+            return self::blocked();
         }
 
-        $existingcount = count($existingqids);
-        $incomingcount = count($incoming);
-
-        try {
-            self::check_count($existingcount, $incoming, $allowshrink);
-        } catch (\moodle_exception $e) {
-            throw $e;
+        if ($complex || $haspinned || $hascustommark) {
+            return self::blocked();
         }
 
-        $losesquestions = $incomingcount < $existingcount
-            || ($incomingcount === $existingcount && $existingqids !== $incoming);
-        if ($losesquestions && !$allowshrink) {
-            return [
-                'action' => 'blocked',
-                'errorcode' => 'quizstructureblocked',
-                'message' => get_string('quizstructureblocked', 'local_mcp'),
-            ];
-        }
+        self::check_count(count($existingqids), $incoming, $allowshrink);
 
         return ['action' => 'rebuild', 'preserveattempts' => false];
+    }
+
+    /**
+     * Blocked classification payload.
+     *
+     * @return array
+     */
+    protected static function blocked(): array {
+        return [
+            'action' => 'blocked',
+            'errorcode' => 'quizstructureblocked',
+            'message' => get_string('quizstructureblocked', 'local_mcp'),
+        ];
     }
 }

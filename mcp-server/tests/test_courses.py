@@ -591,7 +591,7 @@ def test_build_or_update_course_populate_failure_skips_section_cleanup() -> None
     )
     assert result["success"] is False
     assert "local_mcp_delete_empty_sections" not in calls
-    assert result.get("completed_stages") == ["category", "course", "populate"]
+    assert result.get("completed_stages") == ["category", "course"]
     assert result.get("courseid") == 55
     assert result.get("categoryid") == 3
 

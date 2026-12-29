@@ -104,146 +104,145 @@ class course_populator {
         $transaction = $DB->start_delegated_transaction();
         try {
             foreach ((array) $sections as $index => $rawsection) {
-            $name = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
-            // Absent/null summary means "keep the stored one" (#64); an explicit empty string
-            // still clears the stored summary (#63).
-            $summary = isset($rawsection['summary']) ? (string) $rawsection['summary'] : null;
-            $visible = isset($rawsection['visible']) ? max(0, min(1, (int) $rawsection['visible'])) : 1;
-            $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
+                $name = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
+                // Absent/null summary means "keep the stored one" (#64); an explicit empty string
+                // still clears the stored summary (#63).
+                $summary = isset($rawsection['summary']) ? (string) $rawsection['summary'] : null;
+                $visible = isset($rawsection['visible']) ? max(0, min(1, (int) $rawsection['visible'])) : 1;
+                $modules = isset($rawsection['modules']) && is_array($rawsection['modules']) ? $rawsection['modules'] : [];
 
-            $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
-            if ($sectionnum > self::MAX_SECTION_NUM) {
-                // Section number beyond the allowed maximum: skip and warn instead of creating
-                // dozens of empty sections through the core API.
-                $warnings[] = ['warningcode' => 'populatesectionnotfound', 'item' => 'sections[' . $index . ']',
-                    'message' => get_string('populateerror_sectionnotfound', 'local_mcp')];
-                continue;
-            }
-            $sectionresult = self::resolve_and_prepare_section(
-                $sectionnum,
-                $name,
-                $summary,
-                $visible,
-                $index,
-                $courseid,
-                $course,
-                $allsections,
-                $warnings
-            );
-            if ($sectionresult['failure'] !== null) {
-                $transaction->rollback($sectionresult['failure']);
-                return $sectionresult['failure'];
-            }
-            if ($sectionresult['section'] === null) {
-                // Missing explicit section number: the warning was already collected by the helper.
-                continue;
-            }
-            $section = $sectionresult['section'];
-
-            // Replace mode: match existing modules by (modname, name) and update them in place.
-            $existingcmlist = [];
-            // Final cmid per schema module in this section, used to reorder the sequence afterwards.
-            // Reset on every section so one section never reorders another.
-            $orderedcmids = [];
-            // Fresh modinfo snapshot of this section; only built in replace mode.
-            $freshmodinfo = null;
-            if ($mode === 'replace') {
-                // Resolve the current module list from a fresh snapshot so newly created sections are included too.
-                try {
-                    $freshmodinfo = get_fast_modinfo($course);
-                    $sectioncminfo = isset($freshmodinfo->get_sections()[(int) $section->section])
-                        ? $freshmodinfo->get_sections()[(int) $section->section] : [];
-                } catch (\moodle_exception $e) {
-                    debugging('MCPPopulateCourse modinfo fetch failure (course ' . $courseid . '): ' .
-                        $e->getMessage(), DEBUG_DEVELOPER);
-                    $failure = self::failure(
-                        'populatedb',
+                $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
+                if ($sectionnum > self::MAX_SECTION_NUM) {
+                    throw new populate_apply_exception(self::failure(
+                        'populatesectionnotfound',
                         'sections[' . $index . ']',
-                        get_string('populateerror_db', 'local_mcp')
-                    );
-                    $transaction->rollback($failure);
-                    return $failure;
+                        get_string('populateerror_sectionnotfound', 'local_mcp')
+                    ));
                 }
-
-                // Build a FIFO map keyed by "modname|name" so duplicate names are matched in order.
-                $existingcmlist = self::index_existing_modules($freshmodinfo, (array) $sectioncminfo);
-                // Keep the unmanaged modules (qbank, forum, ...) in the section sequence: the reorder
-                // step rewrites the whole sequence, so they must be seeded before schema modules.
-                $orderedcmids = self::preserved_module_cmids($freshmodinfo, (array) $sectioncminfo);
-            }
-
-            // Create or update the requested modules in schema order.
-            foreach ($modules as $mindex => $module) {
-                if (isset($duplicateidnumberpositions[$index][$mindex])) {
-                    // The idnumber was already claimed by an earlier module of this request.
-                    continue;
-                }
-                $bindingkey = $index . ':' . $mindex;
-                $modulebinding = $bindings[$bindingkey] ?? null;
-                $failure = self::process_module(
-                    $course,
-                    (object) $section,
-                    is_array($module) ? $module : [],
-                    $mode,
-                    $allowshrink,
-                    $existingcmlist,
-                    $orderedcmids,
-                    $modulereport,
-                    $warnings,
-                    $modulescreated,
-                    $modulesupdated,
+                $sectionresult = self::resolve_and_prepare_section(
+                    $sectionnum,
+                    $name,
+                    $summary,
+                    $visible,
                     $index,
-                    $mindex,
-                    $idnumberindex,
-                    $modulebinding
+                    $courseid,
+                    $course,
+                    $allsections,
+                    $warnings
                 );
-                if ($failure !== null) {
-                    $transaction->rollback($failure);
-                    return $failure;
+                if ($sectionresult['failure'] !== null) {
+                    throw new populate_apply_exception($sectionresult['failure']);
                 }
-            }
+                if ($sectionresult['section'] === null) {
+                    throw new populate_apply_exception(self::failure(
+                        'populatesectionnotfound',
+                        'sections[' . $index . ']',
+                        get_string('populateerror_sectionnotfound', 'local_mcp')
+                    ));
+                }
+                $section = $sectionresult['section'];
 
-            // Replace mode: keep schema-unmatched modules in the section sequence (v0.13 — no implicit delete).
-            if ($mode === 'replace') {
-                self::preserve_leftover_modules(
-                    $existingcmlist,
-                    $orderedcmids,
-                    $claimedidnumbers
-                );
-
-                // Reorder the section so modules follow the schema order.
-                if (!empty($orderedcmids)) {
+                // Replace mode: match existing modules by (modname, name) and update them in place.
+                $existingcmlist = [];
+                // Final cmid per schema module in this section, used to reorder the sequence afterwards.
+                // Reset on every section so one section never reorders another.
+                $orderedcmids = [];
+                // Fresh modinfo snapshot of this section; only built in replace mode.
+                $freshmodinfo = null;
+                if ($mode === 'replace') {
+                    // Resolve the current module list from a fresh snapshot so newly created sections are included too.
                     try {
-                        module_processor::reorder_section_modules((int) $section->id, $orderedcmids);
-                    } catch (\Throwable $e) {
-                        debugging('MCPPopulateCourse module reorder failure (section ' . (int) $section->section .
-                            '): ' . $e->getMessage(), DEBUG_DEVELOPER);
-                        // Ordering is cosmetic: report it as a warning instead of failing the whole run.
-                        $warnings[] = ['warningcode' => 'populatereorderfailed', 'item' => 'sections[' . $index . ']',
-                            'message' => get_string('populateerror_reorderfailed', 'local_mcp')];
+                        $freshmodinfo = get_fast_modinfo($course);
+                        $sectioncminfo = isset($freshmodinfo->get_sections()[(int) $section->section])
+                        ? $freshmodinfo->get_sections()[(int) $section->section] : [];
+                    } catch (\moodle_exception $e) {
+                        debugging('MCPPopulateCourse modinfo fetch failure (course ' . $courseid . '): ' .
+                        $e->getMessage(), DEBUG_DEVELOPER);
+                        throw new populate_apply_exception(self::failure(
+                            'populatedb',
+                            'sections[' . $index . ']',
+                            get_string('populateerror_db', 'local_mcp')
+                        ));
+                    }
+
+                    // Build a FIFO map keyed by "modname|name" so duplicate names are matched in order.
+                    $existingcmlist = self::index_existing_modules($freshmodinfo, (array) $sectioncminfo);
+                    // Keep the unmanaged modules (qbank, forum, ...) in the section sequence: the reorder
+                    // step rewrites the whole sequence, so they must be seeded before schema modules.
+                    $orderedcmids = self::preserved_module_cmids($freshmodinfo, (array) $sectioncminfo);
+                }
+
+                // Create or update the requested modules in schema order.
+                foreach ($modules as $mindex => $module) {
+                    if (isset($duplicateidnumberpositions[$index][$mindex])) {
+                        // The idnumber was already claimed by an earlier module of this request.
+                        continue;
+                    }
+                    $bindingkey = $index . ':' . $mindex;
+                    $modulebinding = $bindings[$bindingkey] ?? null;
+                    $failure = self::process_module(
+                        $course,
+                        (object) $section,
+                        is_array($module) ? $module : [],
+                        $mode,
+                        $allowshrink,
+                        $existingcmlist,
+                        $orderedcmids,
+                        $modulereport,
+                        $warnings,
+                        $modulescreated,
+                        $modulesupdated,
+                        $index,
+                        $mindex,
+                        $idnumberindex,
+                        $modulebinding
+                    );
+                    if ($failure !== null) {
+                        throw new populate_apply_exception($failure);
                     }
                 }
-            }
 
-            // Reaching this point means the section carried by the request was resolved and processed.
-            $sectionsprocessed++;
-        }
+                // Replace mode: keep schema-unmatched modules in the section sequence (v0.13 — no implicit delete).
+                if ($mode === 'replace') {
+                    self::preserve_leftover_modules(
+                        $existingcmlist,
+                        $orderedcmids,
+                        $claimedidnumbers
+                    );
+
+                    // Reorder the section so modules follow the schema order.
+                    if (!empty($orderedcmids)) {
+                        try {
+                            module_processor::reorder_section_modules((int) $section->id, $orderedcmids);
+                        } catch (\Throwable $e) {
+                            debugging('MCPPopulateCourse module reorder failure (section ' . (int) $section->section .
+                            '): ' . $e->getMessage(), DEBUG_DEVELOPER);
+                            throw new populate_apply_exception(self::failure(
+                                'populatereorderfailed',
+                                'sections[' . $index . ']',
+                                get_string('populateerror_reorderfailed', 'local_mcp')
+                            ));
+                        }
+                    }
+                }
+
+                // Reaching this point means the section carried by the request was resolved and processed.
+                $sectionsprocessed++;
+            }
 
             $transaction->allow_commit();
+        } catch (populate_apply_exception $e) {
+            return self::finish_failed_transaction($transaction, $e);
         } catch (\required_capability_exception $e) {
-            $transaction->rollback($e);
+            self::rollback_quietly($transaction, $e);
             throw $e;
         } catch (\moodle_exception $e) {
-            if ($e->errorcode === 'quizshrinkblocked') {
-                $transaction->rollback($e);
-                throw $e;
-            }
-            if ($e->errorcode === 'quizstructureblocked') {
-                $transaction->rollback($e);
+            if (in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)) {
+                self::rollback_quietly($transaction, $e);
                 throw $e;
             }
             debugging('MCPPopulateCourse transaction failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
-            $transaction->rollback($e);
+            self::rollback_quietly($transaction, $e);
             return self::failure(
                 'populatepartial',
                 'sections',
@@ -251,7 +250,7 @@ class course_populator {
             );
         } catch (\Throwable $e) {
             debugging('MCPPopulateCourse transaction failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
-            $transaction->rollback($e);
+            self::rollback_quietly($transaction, $e);
             return self::failure(
                 'populatepartial',
                 'sections',
@@ -791,7 +790,10 @@ class course_populator {
                     // A capability rejection must abort the request, not be reported as a DB error.
                     throw $e;
                 } catch (\Throwable $e) {
-                    if ($e instanceof \moodle_exception && in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)) {
+                    if (
+                        $e instanceof \moodle_exception
+                        && in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)
+                    ) {
                         throw $e;
                     }
                     debugging('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
@@ -810,9 +812,11 @@ class course_populator {
                     $modulereport[] = ['modname' => $modname, 'name' => $modulename,
                         'action' => 'updated', 'cmid' => (int) $updated['cmid']];
                 } else {
-                    // Update failed: keep the untouched module in the section sequence so the
-                    // reorder step does not silently drop it from the course page.
-                    $orderedcmids[] = (int) $matchedcm->id;
+                    return self::failure(
+                        'populatepartial',
+                        'sections[' . $index . '][modules][' . $mindex . ']',
+                        get_string('populateerror_partial', 'local_mcp')
+                    );
                 }
             } else {
                 try {
@@ -836,6 +840,12 @@ class course_populator {
                     $orderedcmids[] = (int) $created['cmid'];
                     $modulereport[] = ['modname' => $modname, 'name' => $modulename,
                         'action' => 'created', 'cmid' => (int) $created['cmid']];
+                } else {
+                    return self::failure(
+                        'populatepartial',
+                        'sections[' . $index . '][modules][' . $mindex . ']',
+                        get_string('populateerror_partial', 'local_mcp')
+                    );
                 }
             }
         } catch (\required_capability_exception $e) {
@@ -1088,6 +1098,45 @@ class course_populator {
         }
 
         return ['section' => $section, 'failure' => null];
+    }
+
+    /**
+     * Rollback a delegated transaction without losing the original Throwable.
+     *
+     * rollback() always rethrows. A disposed transaction must not be rolled back again.
+     *
+     * @param \moodle_transaction $transaction Delegated transaction from start_delegated_transaction().
+     * @param \Throwable $error Original failure.
+     */
+    protected static function rollback_quietly(\moodle_transaction $transaction, \Throwable $error): void {
+        if ($transaction->is_disposed()) {
+            return;
+        }
+        try {
+            $transaction->rollback($error);
+        } catch (\Throwable $caught) {
+            if ($caught !== $error) {
+                debugging(
+                    'MCPPopulateCourse rollback: ' . get_class($caught) . ': ' . $caught->getMessage(),
+                    DEBUG_DEVELOPER
+                );
+            }
+        }
+    }
+
+    /**
+     * Roll back then return the original controlled payload (never commit after apply failure).
+     *
+     * @param \moodle_transaction $transaction Open delegated transaction.
+     * @param populate_apply_exception $error Apply failure with payload.
+     * @return array Controlled failure payload.
+     */
+    protected static function finish_failed_transaction(
+        \moodle_transaction $transaction,
+        populate_apply_exception $error
+    ): array {
+        self::rollback_quietly($transaction, $error);
+        return $error->get_payload();
     }
 
     /**

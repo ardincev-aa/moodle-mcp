@@ -19,6 +19,7 @@ namespace local_mcp\external\populate;
 defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+require_once($CFG->libdir . '/questionlib.php');
 
 /**
  * Quiz slot rebuild helpers extracted from create_quiz::update_quiz().
@@ -31,11 +32,14 @@ class quiz_slots {
     /**
      * Replace every slot of a quiz with the requested questions (when rebuild is allowed).
      *
+     * Any failure attaching a required question aborts the whole rebuild. quiz_add_quiz_question()
+     * stores version=null (always latest); callers must refuse rebuild of pinned slots in inspect().
+     *
      * @param object $quiz Quiz row (id required; cmid set by caller for quiz_add_quiz_question).
      * @param int $cmid Course module id.
      * @param array $qids Sanitized positive question ids in order.
-     * @param array &$warnings Warning list, appended on recoverable per-question failures.
-     * @throws \moodle_exception When the final slot layout does not match the request.
+     * @param array &$warnings Unused; kept for call-site compatibility.
+     * @throws \moodle_exception When a question cannot be added or the final layout mismatches.
      */
     public static function replace(object $quiz, int $cmid, array $qids, array &$warnings): void {
         $quizid = (int) $quiz->id;
@@ -49,28 +53,10 @@ class quiz_slots {
 
         $quiz->cmid = $cmid;
         foreach ($qids as $qid) {
-            try {
-                question_require_capability_on($qid, 'use');
-                $result = quiz_add_quiz_question($qid, $quiz);
-                if ($result === false) {
-                    throw new \moodle_exception(
-                        'quizstructureblocked',
-                        'local_mcp',
-                        '',
-                        null,
-                        get_string('quizstructureblocked', 'local_mcp')
-                    );
-                }
-            } catch (\moodle_exception | \coding_exception $e) {
-                debugging(
-                    'MCPQuizSlots replace could not attach question ' . $qid . ': ' . $e->getMessage(),
-                    DEBUG_DEVELOPER
-                );
-                $warnings[] = [
-                    'warningcode' => 'createquizerrorquestionadd',
-                    'item' => 'questionids[' . $qid . ']',
-                    'message' => get_string('createquizerror_questionadd', 'local_mcp'),
-                ];
+            question_require_capability_on($qid, 'use');
+            $result = quiz_add_quiz_question($qid, $quiz);
+            if ($result === false) {
+                throw new \moodle_exception('quizstructureblocked', 'local_mcp');
             }
         }
 
@@ -85,13 +71,7 @@ class quiz_slots {
         }
 
         if ($finalqids !== $qids) {
-            throw new \moodle_exception(
-                'quizstructureblocked',
-                'local_mcp',
-                '',
-                null,
-                get_string('quizstructureblocked', 'local_mcp')
-            );
+            throw new \moodle_exception('quizstructureblocked', 'local_mcp');
         }
     }
 }

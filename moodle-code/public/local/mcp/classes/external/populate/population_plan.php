@@ -17,8 +17,11 @@
 namespace local_mcp\external\populate;
 
 use local_mcp\content_helper;
+use local_mcp\external\create_quiz;
 
 defined('MOODLE_INTERNAL') || die();
+
+require_once($CFG->libdir . '/questionlib.php');
 
 /**
  * Pre-flight validation and module binding plan for populate_course.
@@ -45,6 +48,9 @@ class population_plan {
     /**
      * Build a full mutation plan after validating the schema against the current course snapshot.
      *
+     * MCP locking is not used: a concurrent Moodle UI edit can still change the course after this
+     * snapshot. Bindings are re-checked at apply time and must not be re-selected by name.
+     *
      * @param object $course Course record.
      * @param array $sections Validated section definitions.
      * @param array $allsections All course_sections records of the course.
@@ -59,35 +65,53 @@ class population_plan {
         string $mode,
         bool $allowshrink
     ): array {
+        global $DB;
+
         $warnings = [];
         $collected = self::collect($sections, $warnings);
         $claimedidnumbers = $collected['claimedidnumbers'];
         $duplicatepositions = $collected['duplicateidnumberpositions'];
 
+        $coursecontext = \context_course::instance((int) $course->id);
         $idnumberindex = [];
         $modinfo = null;
-        if ($mode === 'replace') {
-            try {
-                $modinfo = get_fast_modinfo($course);
+        try {
+            $modinfo = get_fast_modinfo($course);
+            if ($mode === 'replace') {
                 $idnumberindex = course_populator::index_course_modules_by_idnumber($modinfo);
-            } catch (\moodle_exception $e) {
-                debugging('MCPPopulationPlan idnumber index failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
-                return ['failure' => course_populator::failure(
-                    'populatedb',
-                    'sections',
-                    get_string('populateerror_db', 'local_mcp')
-                )];
             }
+        } catch (\moodle_exception $e) {
+            debugging('MCPPopulationPlan idnumber index failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            return ['failure' => course_populator::failure(
+                'populatedb',
+                'sections',
+                get_string('populateerror_db', 'local_mcp')
+            )];
         }
 
         $bindings = [];
-        // Per-section FIFO maps for name/label matching (replace mode).
         $sectionexisting = [];
+        $usedcmids = [];
+        $seensectionnums = [];
 
         foreach ($sections as $sindex => $rawsection) {
             $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
             if ($sectionnum > course_populator::MAX_SECTION_NUM) {
-                continue;
+                return ['failure' => course_populator::failure(
+                    'populatesectionnotfound',
+                    'sections[' . $sindex . ']',
+                    get_string('populateerror_sectionnotfound', 'local_mcp')
+                )];
+            }
+            if ($sectionnum >= 0) {
+                if (isset($seensectionnums[$sectionnum])) {
+                    return ['failure' => course_populator::failure(
+                        'populatedupsection',
+                        'sections[' . $sindex . ']',
+                        get_string('populateerror_dupsection', 'local_mcp')
+                    )];
+                }
+                $seensectionnums[$sectionnum] = true;
             }
 
             $resolved = course_populator::resolve_section(
@@ -95,10 +119,6 @@ class population_plan {
                 isset($rawsection['name']) ? (string) $rawsection['name'] : '',
                 $allsections
             );
-            if ($resolved === false && $sectionnum >= 0 && $sectionnum !== 0) {
-                // Creation may happen at apply time; skip binding for not-yet-existing explicit sections.
-                continue;
-            }
 
             $modules = isset($rawsection['modules']) && is_array($rawsection['modules'])
                 ? $rawsection['modules'] : [];
@@ -112,7 +132,11 @@ class population_plan {
 
             foreach ($modules as $mindex => $module) {
                 if (!is_array($module)) {
-                    continue;
+                    return ['failure' => course_populator::failure(
+                        'populateunsupportedmod',
+                        'sections[' . $sindex . '][modules][' . $mindex . ']',
+                        get_string('populateerror_unsupportedmod', 'local_mcp')
+                    )];
                 }
                 if (isset($duplicatepositions[$sindex][$mindex])) {
                     continue;
@@ -120,8 +144,11 @@ class population_plan {
 
                 $modname = mb_strtolower(trim((string) ($module['modname'] ?? '')));
                 if ($modname === '' || !in_array($modname, module_processor::SUPPORTED_MODS, true)) {
-                    // Unsupported types are reported at apply time (warning), not during planning.
-                    continue;
+                    return ['failure' => course_populator::failure(
+                        'populateunsupportedmod',
+                        'sections[' . $sindex . '][modules][' . $mindex . ']',
+                        get_string('populateerror_unsupportedmod', 'local_mcp')
+                    )];
                 }
 
                 if ($modname !== 'label') {
@@ -133,6 +160,14 @@ class population_plan {
                             get_string('populateerror_namerequired', 'local_mcp')
                         )];
                     }
+                }
+
+                if ($modname === 'url' && trim((string) ($module['externalurl'] ?? '')) === '') {
+                    return ['failure' => course_populator::failure(
+                        'populateurlrequired',
+                        'sections[' . $sindex . '][modules][' . $mindex . ']',
+                        get_string('populateerror_urlrequired', 'local_mcp')
+                    )];
                 }
 
                 $bindingkey = $sindex . ':' . $mindex;
@@ -149,34 +184,72 @@ class population_plan {
                     );
                     if ($matchedcm !== null) {
                         $plannedcmid = (int) $matchedcm->id;
+                        if (isset($usedcmids[$plannedcmid])) {
+                            return ['failure' => course_populator::failure(
+                                'populatecmidconflict',
+                                'sections[' . $sindex . '][modules][' . $mindex . ']',
+                                get_string('populateerror_cmidconflict', 'local_mcp')
+                            )];
+                        }
+                        $usedcmids[$plannedcmid] = true;
                     }
                 }
 
-                if ($modname === 'quiz' && $plannedcmid !== null) {
-                    try {
-                        $inspect = quiz_plan::inspect(
-                            $plannedcmid,
-                            (array) ($module['questionids'] ?? []),
-                            $allowshrink
+                $iscreate = $plannedcmid === null;
+                if ($iscreate) {
+                    require_capability('mod/' . $modname . ':addinstance', $coursecontext);
+                } else if ($modname === 'quiz') {
+                    require_capability('mod/quiz:manage', \context_module::instance($plannedcmid));
+                }
+
+                $visibleraw = $module['visible'] ?? null;
+                if ($visibleraw !== null && $plannedcmid !== null && $modinfo !== null) {
+                    $currentvisible = (int) $modinfo->get_cm($plannedcmid)->visible;
+                    $targetvisible = max(0, min(1, (int) $visibleraw));
+                    if ($targetvisible !== $currentvisible) {
+                        require_capability(
+                            'moodle/course:activityvisibility',
+                            \context_module::instance($plannedcmid)
                         );
-                    } catch (\moodle_exception $e) {
-                        if ($e->errorcode === 'quizshrinkblocked') {
-                            throw $e;
+                    }
+                }
+
+                if ($modname === 'quiz') {
+                    $qids = (array) ($module['questionids'] ?? []);
+                    if ($plannedcmid !== null) {
+                        try {
+                            $inspect = quiz_plan::inspect($plannedcmid, $qids, $allowshrink);
+                        } catch (\moodle_exception $e) {
+                            if ($e->errorcode === 'quizshrinkblocked') {
+                                throw $e;
+                            }
+                            return ['failure' => course_populator::failure(
+                                'quizstructureblocked',
+                                'sections[' . $sindex . '][modules][' . $mindex . ']',
+                                get_string('quizstructureblocked', 'local_mcp')
+                            )];
                         }
-                        return ['failure' => course_populator::failure(
-                            'quizstructureblocked',
-                            'sections[' . $sindex . '][modules][' . $mindex . ']',
-                            get_string('quizstructureblocked', 'local_mcp')
-                        )];
+                        if (($inspect['action'] ?? '') === 'blocked') {
+                            return ['failure' => course_populator::failure(
+                                'quizstructureblocked',
+                                'sections[' . $sindex . '][modules][' . $mindex . ']',
+                                (string) ($inspect['message'] ?? get_string('quizstructureblocked', 'local_mcp'))
+                            )];
+                        }
+                        $quizaction = (string) $inspect['action'];
+                    } else {
+                        $sanitized = create_quiz::sanitize_question_ids($qids);
+                        foreach ($sanitized as $qid) {
+                            if (!$DB->record_exists('question', ['id' => $qid])) {
+                                return ['failure' => course_populator::failure(
+                                    'quizstructureblocked',
+                                    'sections[' . $sindex . '][modules][' . $mindex . ']',
+                                    get_string('quizstructureblocked', 'local_mcp')
+                                )];
+                            }
+                            question_require_capability_on($qid, 'use');
+                        }
                     }
-                    if (($inspect['action'] ?? '') === 'blocked') {
-                        return ['failure' => course_populator::failure(
-                            'quizstructureblocked',
-                            'sections[' . $sindex . '][modules][' . $mindex . ']',
-                            (string) ($inspect['message'] ?? get_string('quizstructureblocked', 'local_mcp'))
-                        )];
-                    }
-                    $quizaction = (string) $inspect['action'];
                 }
 
                 $bindings[$bindingkey] = [

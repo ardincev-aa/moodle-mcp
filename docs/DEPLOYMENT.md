@@ -132,7 +132,7 @@ server {
 
    | Группа | Capability |
    |---|---|
-   | Управление курсами и категориями | `moodle/course:create`, `moodle/course:update`, `moodle/course:changecategory`, `moodle/course:manageactivities`, `moodle/course:movesections`, `moodle/course:sectionvisibility`, `moodle/category:manage`, `moodle/category:viewhiddencategories` |
+    | Управление курсами и категориями | `moodle/course:create`, `moodle/course:update`, `moodle/course:changecategory`, `moodle/course:manageactivities`, `moodle/course:movesections`, `moodle/course:sectionvisibility`, `moodle/course:activityvisibility`, `moodle/category:manage`, `moodle/category:viewhiddencategories` |
    | Создание модулей | `mod/label:addinstance`, `mod/page:addinstance`, `mod/book:addinstance`, `mod/quiz:addinstance`, `mod/resource:addinstance`, `mod/url:addinstance`, `mod/assign:addinstance` |
    | Банк вопросов и тесты | `moodle/question:add`, `moodle/question:useall`, `moodle/question:viewall`, `moodle/question:managecategory`, `mod/quiz:manage`, `mod/quiz:viewreports` |
    | Чтение курсов и материалов | `moodle/course:view`, `moodle/course:viewhiddencourses`, `moodle/course:viewhiddenactivities`, `moodle/course:viewhiddensections`, `moodle/course:ignoreavailabilityrestrictions`, `mod/page:view`, `mod/book:read`, `mod/quiz:view`, `mod/resource:view`, `mod/url:view`, `mod/assign:view`, `mod/qbank:view` |
@@ -143,6 +143,7 @@ server {
    - `moodle/course:viewhiddenactivities` обязательна для импорта вопросов: системный банк `mod_qbank` создаётся скрытым, а `import_xml::execute()` валидирует его контекст;
    - `booktool/importhtml:import` не требуется: главы книг создаются плагином напрямую через API `book_chapters`;
    - `mod/*:view` перечислены явно, т.к. роль `user` не содержит `mod/quiz:view`, `mod/assign:view`, `mod/qbank:view`.
+   - `moodle/course:activityvisibility` нужна для смены `cm.visible` у quiz (F-02). Существующая роль `mcp_service` дополняется при `upgrade.php` → `role_manager::ensure_role()` (без `resetextra`, дополнительные назначения сохраняются). Повтор мастера/CLI `--check` показывает missing=0 после апгрейда.
   4. Включите сервис **`mcp`** (shortname `mcp`, компонент `local_mcp`, содержит все функции `local_mcp_*`) и добавьте сервисного пользователя в **Authorised users**.
   5. Выпустите постоянный токен (*Site administration -> Server -> Web services -> Manage tokens* либо через мастер/CLI).
 
