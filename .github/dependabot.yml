@@ -12,7 +12,7 @@ updates:
     directory: "/moodle-code"
     schedule:
       interval: weekly
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: "/mcp-server"
     schedule:
       interval: weekly
