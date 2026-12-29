@@ -13,11 +13,12 @@ from __future__ import annotations
 import base64
 import re
 from pathlib import Path
-from typing import Literal, NotRequired, Self, TypedDict, cast
+from typing import Literal, NotRequired, Self, cast
 from urllib.parse import urlparse
 
 import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing_extensions import TypedDict
 
 WS_FUNCTION = "local_mcp_import_xml"
 WS_FUNCTION_CREATE_QUIZ = "local_mcp_create_quiz"

@@ -10,6 +10,7 @@ dependencies = [
     "markdown>=3.11.5",
     "nh3>=0.2.18",
     "anyio>=4",
+    "typing-extensions>=4.12",
     "uvicorn>=0.58.0",
 ]
 
