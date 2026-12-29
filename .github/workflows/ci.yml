@@ -27,19 +27,6 @@ jobs:
         with:
           enable-cache: true
           python-version: "3.14"
-      - name: Resolve Python 3.14 lock changes for review
-        run: |
-          cp uv.lock "$RUNNER_TEMP/previous.lock"
-          uv lock
-          python3 - <<'PY'
-          import difflib, json, os, pathlib
-          old = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "previous.lock").read_text().splitlines()
-          new = pathlib.Path("uv.lock").read_text().splitlines()
-          for op, i, j, a, b in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
-              if op != "equal":
-                  print("LOCK_CHANGE " + json.dumps([i,j,new[a:b]]))
-          PY
-          git hash-object uv.lock
       - name: Check uv.lock before syncing
         run: uv lock --check
       - name: Sync dependencies
