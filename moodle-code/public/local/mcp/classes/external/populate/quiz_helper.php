@@ -87,7 +87,13 @@ class quiz_helper {
             return false;
         }
 
-        return ['cmid' => (int) ($result['cmid'] ?? 0), 'instance' => (int) ($result['quizid'] ?? 0)];
+        $quizid = (int) ($result['quizid'] ?? 0);
+        $planned = \local_mcp\external\create_quiz::sanitize_question_ids($questionids);
+        if ($quizid <= 0 || !quiz_plan::slots_match_plan($quizid, $planned)) {
+            throw new \moodle_exception('quizstructureblocked', 'local_mcp');
+        }
+
+        return ['cmid' => (int) ($result['cmid'] ?? 0), 'instance' => $quizid];
     }
 
     /**

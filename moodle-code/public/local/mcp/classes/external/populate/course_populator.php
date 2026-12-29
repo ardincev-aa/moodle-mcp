@@ -93,6 +93,7 @@ class course_populator {
         $duplicateidnumberpositions = $prepared['duplicateidnumberpositions'];
         $idnumberindex = $prepared['idnumberindex'];
         $bindings = $prepared['bindings'];
+        $sectionbindings = $prepared['sectionbindings'] ?? [];
 
         $modulescreated = 0;
         $modulesupdated = 0;
@@ -103,6 +104,10 @@ class course_populator {
 
         $transaction = $DB->start_delegated_transaction();
         try {
+            $stale = population_plan::recheck_bindings($course, $bindings, $sectionbindings);
+            if ($stale !== null) {
+                throw new populate_apply_exception($stale);
+            }
             foreach ((array) $sections as $index => $rawsection) {
                 $name = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
                 // Absent/null summary means "keep the stored one" (#64); an explicit empty string
@@ -119,6 +124,7 @@ class course_populator {
                         get_string('populateerror_sectionnotfound', 'local_mcp')
                     ));
                 }
+                $plannedsectionid = $sectionbindings[$index]['sectionid'] ?? null;
                 $sectionresult = self::resolve_and_prepare_section(
                     $sectionnum,
                     $name,
@@ -128,8 +134,20 @@ class course_populator {
                     $courseid,
                     $course,
                     $allsections,
-                    $warnings
+                    $warnings,
+                    $plannedsectionid !== null ? (int) $plannedsectionid : null
                 );
+                if (
+                    $plannedsectionid !== null
+                    && $sectionresult['section'] !== null
+                    && (int) $sectionresult['section']->id !== (int) $plannedsectionid
+                ) {
+                    throw new populate_apply_exception(self::failure(
+                        'populatepartial',
+                        'sections[' . $index . ']',
+                        get_string('populateerror_partial', 'local_mcp')
+                    ));
+                }
                 if ($sectionresult['failure'] !== null) {
                     throw new populate_apply_exception($sectionresult['failure']);
                 }
@@ -522,11 +540,37 @@ class course_populator {
 
         if (class_exists(\core_courseformat\local\cmactions::class)) {
             $cmactions = new \core_courseformat\local\cmactions($course);
-            $cmactions->move_end_section($cmid, (int) $section->id);
+            $moved = $cmactions->move_end_section($cmid, (int) $section->id);
+            if ($moved !== true) {
+                throw new populate_apply_exception(self::failure(
+                    'populatepartial',
+                    'cmid:' . $cmid,
+                    get_string('populateerror_partial', 'local_mcp')
+                ));
+            }
         } else {
             $cmrecord = get_coursemodule_from_id('', $cmid, 0, false, MUST_EXIST);
             moveto_module($cmrecord, $section);
         }
+
+        $livedsection = (int) $DB->get_field('course_modules', 'section', ['id' => $cmid], MUST_EXIST);
+        if ($livedsection !== (int) $section->id) {
+            throw new populate_apply_exception(self::failure(
+                'populatepartial',
+                'cmid:' . $cmid,
+                get_string('populateerror_partial', 'local_mcp')
+            ));
+        }
+        $sequence = (string) $DB->get_field('course_sections', 'sequence', ['id' => (int) $section->id], MUST_EXIST);
+        $sequenceids = array_filter(array_map('intval', explode(',', $sequence)));
+        if (!in_array($cmid, $sequenceids, true)) {
+            throw new populate_apply_exception(self::failure(
+                'populatepartial',
+                'cmid:' . $cmid,
+                get_string('populateerror_partial', 'local_mcp')
+            ));
+        }
+
         try {
             $idnumberindex = self::index_course_modules_by_idnumber(get_fast_modinfo($course));
         } catch (\moodle_exception $e) {
@@ -824,7 +868,15 @@ class course_populator {
                 } catch (\required_capability_exception $e) {
                     // A capability rejection must abort the request, not be reported as a DB error.
                     throw $e;
+                } catch (populate_apply_exception $e) {
+                    throw $e;
                 } catch (\Throwable $e) {
+                    if (
+                        $e instanceof \moodle_exception
+                        && in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)
+                    ) {
+                        throw $e;
+                    }
                     debugging('MCPPopulateCourse module handling failure in sections[' . $index . '][' . $mindex .
                         ']: ' . $e->getMessage(), DEBUG_DEVELOPER);
                     return self::failure(
@@ -851,6 +903,8 @@ class course_populator {
         } catch (\required_capability_exception $e) {
             // A capability rejection must abort the whole request (issue #12), not be downgraded to
             // a "DB error" failure that silently loses the affected module.
+            throw $e;
+        } catch (populate_apply_exception $e) {
             throw $e;
         } catch (\moodle_exception $e) {
             if (in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)) {
@@ -930,26 +984,55 @@ class course_populator {
      * @return object|false Resolved section record, or false when no section matches.
      */
     public static function resolve_section(int $sectionnum, string $name, array $allsections): object|false {
-        // 1) Name match (collation key): stable across section renumbering and DB collation parity.
+        $checked = self::resolve_section_checked($sectionnum, $name, $allsections);
+        if (($checked['error'] ?? '') !== '') {
+            return false;
+        }
+        return $checked['section'];
+    }
+
+    /**
+     * Resolve a section and report ambiguous or conflicting matches.
+     *
+     * @param int $sectionnum Requested section number (-1 = resolve by name or create).
+     * @param string $name Section name for collation matching.
+     * @param array $allsections All course_sections records keyed by id.
+     * @return array {section: object|false, error: string} error is '', ambiguous, conflict or notfound.
+     */
+    public static function resolve_section_checked(int $sectionnum, string $name, array $allsections): array {
+        $namematches = [];
         if ($name !== '') {
             $needle = content_helper::collation_key($name);
             foreach ($allsections as $s) {
                 if (content_helper::collation_key((string) $s->name) === $needle) {
-                    return clone $s;
+                    $namematches[] = $s;
                 }
+            }
+            if (count($namematches) > 1) {
+                return ['section' => false, 'error' => 'ambiguous'];
             }
         }
 
-        // 2) Fallback: exact numeric match (explicit section number).
+        $numbermatch = false;
         if ($sectionnum >= 0) {
             foreach ($allsections as $s) {
                 if ((int) $s->section === $sectionnum) {
-                    return clone $s;
+                    $numbermatch = $s;
+                    break;
                 }
             }
         }
 
-        return false;
+        if ($namematches !== [] && $numbermatch !== false && (int) $namematches[0]->id !== (int) $numbermatch->id) {
+            return ['section' => false, 'error' => 'conflict'];
+        }
+        if ($namematches !== []) {
+            return ['section' => clone $namematches[0], 'error' => ''];
+        }
+        if ($numbermatch !== false) {
+            return ['section' => clone $numbermatch, 'error' => ''];
+        }
+        return ['section' => false, 'error' => 'notfound'];
     }
 
     /**
@@ -971,6 +1054,7 @@ class course_populator {
      * @param object $course Course record, needed by course_update_section().
      * @param array &$allsections Section records, reloaded on return.
      * @param array &$warnings Warning list, appended when the section cannot be created.
+     * @param int|null $plannedsectionid Section id locked at planning time; null means create or legacy resolve.
      * @return array {section: ?object, failure: ?array} Section null + failure null means "skip".
      */
     public static function resolve_and_prepare_section(
@@ -982,9 +1066,35 @@ class course_populator {
         int $courseid,
         object $course,
         array &$allsections,
-        array &$warnings
+        array &$warnings,
+        ?int $plannedsectionid = null
     ): array {
-        $section = self::resolve_section($sectionnum, $name, $allsections);
+        if ($plannedsectionid !== null && $plannedsectionid > 0) {
+            $section = false;
+            foreach ($allsections as $candidate) {
+                if ((int) $candidate->id === $plannedsectionid) {
+                    $section = clone $candidate;
+                    break;
+                }
+            }
+            if ($section === false) {
+                return ['section' => null, 'failure' => self::failure(
+                    'populatepartial',
+                    'sections[' . $index . ']',
+                    get_string('populateerror_partial', 'local_mcp')
+                )];
+            }
+        } else {
+            $checked = self::resolve_section_checked($sectionnum, $name, $allsections);
+            if (($checked['error'] ?? '') === 'ambiguous' || ($checked['error'] ?? '') === 'conflict') {
+                return ['section' => null, 'failure' => self::failure(
+                    'populatesectionconflict',
+                    'sections[' . $index . ']',
+                    get_string('populateerror_sectionconflict', 'local_mcp')
+                )];
+            }
+            $section = $checked['section'];
+        }
         $issectionnew = false;
         if ($section === false && $sectionnum >= 0) {
             if ($sectionnum === 0) {

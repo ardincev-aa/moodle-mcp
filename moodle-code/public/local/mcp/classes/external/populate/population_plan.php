@@ -90,9 +90,11 @@ class population_plan {
         }
 
         $bindings = [];
+        $sectionbindings = [];
         $sectionexisting = [];
         $usedcmids = [];
         $seensectionnums = [];
+        $seensectionids = [];
 
         foreach ($sections as $sindex => $rawsection) {
             $sectionnum = (int) ($rawsection['sectionnum'] ?? -1);
@@ -114,11 +116,37 @@ class population_plan {
                 $seensectionnums[$sectionnum] = true;
             }
 
-            $resolved = course_populator::resolve_section(
+            $sectionname = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
+            $resolution = course_populator::resolve_section_checked(
                 $sectionnum,
-                isset($rawsection['name']) ? (string) $rawsection['name'] : '',
+                $sectionname,
                 $allsections
             );
+            if (($resolution['error'] ?? '') === 'ambiguous' || ($resolution['error'] ?? '') === 'conflict') {
+                return ['failure' => course_populator::failure(
+                    'populatesectionconflict',
+                    'sections[' . $sindex . ']',
+                    get_string('populateerror_sectionconflict', 'local_mcp')
+                )];
+            }
+            $resolved = $resolution['section'];
+            $plannedsectionid = ($resolved !== false) ? (int) $resolved->id : 0;
+            if ($plannedsectionid > 0) {
+                if (isset($seensectionids[$plannedsectionid])) {
+                    return ['failure' => course_populator::failure(
+                        'populatedupsection',
+                        'sections[' . $sindex . ']',
+                        get_string('populateerror_dupsection', 'local_mcp')
+                    )];
+                }
+                $seensectionids[$plannedsectionid] = true;
+            }
+            $sectionbindings[$sindex] = [
+                'sectionid' => $plannedsectionid > 0 ? $plannedsectionid : null,
+                'sectionnum' => $sectionnum,
+                'name' => $sectionname,
+                'create' => $resolved === false,
+            ];
 
             $modules = isset($rawsection['modules']) && is_array($rawsection['modules'])
                 ? $rawsection['modules'] : [];
@@ -249,11 +277,19 @@ class population_plan {
                             }
                             question_require_capability_on($qid, 'use');
                         }
+                        if (!quiz_plan::has_unique_bank_entries($sanitized)) {
+                            return ['failure' => course_populator::failure(
+                                'quizstructureblocked',
+                                'sections[' . $sindex . '][modules][' . $mindex . ']',
+                                get_string('quizstructureblocked', 'local_mcp')
+                            )];
+                        }
                     }
                 }
 
                 $bindings[$bindingkey] = [
                     'plannedcmid' => $plannedcmid,
+                    'plannedsectionid' => $plannedsectionid > 0 ? $plannedsectionid : null,
                     'quizaction' => $quizaction,
                 ];
             }
@@ -264,8 +300,68 @@ class population_plan {
             'duplicateidnumberpositions' => $duplicatepositions,
             'idnumberindex' => $idnumberindex,
             'bindings' => $bindings,
+            'sectionbindings' => $sectionbindings,
             'planwarnings' => $warnings,
         ];
+    }
+
+    /**
+     * Re-check planned module and section identities against the live course snapshot.
+     *
+     * A concurrent Moodle UI edit can still change the course: there is no core lock that
+     * serialises populate_course with the course editor. Bindings must not be re-selected.
+     *
+     * @param object $course Course record.
+     * @param array $bindings Module bindings from prepare().
+     * @param array $sectionbindings Section bindings from prepare().
+     * @return array|null Failure payload, or null when every binding is still valid.
+     */
+    public static function recheck_bindings(object $course, array $bindings, array $sectionbindings): ?array {
+        global $DB;
+
+        foreach ($sectionbindings as $sindex => $sectionbinding) {
+            $plannedsectionid = $sectionbinding['sectionid'] ?? null;
+            if ($plannedsectionid === null) {
+                continue;
+            }
+            $live = $DB->get_record('course_sections', [
+                'id' => (int) $plannedsectionid,
+                'course' => (int) $course->id,
+            ]);
+            if ($live === false) {
+                return course_populator::failure(
+                    'populatepartial',
+                    'sections[' . $sindex . ']',
+                    get_string('populateerror_partial', 'local_mcp')
+                );
+            }
+        }
+
+        foreach ($bindings as $bindingkey => $binding) {
+            $plannedcmid = $binding['plannedcmid'] ?? null;
+            if ($plannedcmid === null) {
+                continue;
+            }
+            try {
+                $plannedcm = get_fast_modinfo($course)->get_cm((int) $plannedcmid);
+            } catch (\moodle_exception $e) {
+                debugging('MCPPopulationPlan stale cmid ' . (int) $plannedcmid . ': ' . $e->getMessage(), DEBUG_DEVELOPER);
+                return course_populator::failure(
+                    'populatepartial',
+                    (string) $bindingkey,
+                    get_string('populateerror_partial', 'local_mcp')
+                );
+            }
+            if ((int) $plannedcm->course !== (int) $course->id) {
+                return course_populator::failure(
+                    'populatepartial',
+                    (string) $bindingkey,
+                    get_string('populateerror_partial', 'local_mcp')
+                );
+            }
+        }
+
+        return null;
     }
 
     /**

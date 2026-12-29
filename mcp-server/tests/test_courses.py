@@ -3003,3 +3003,87 @@ def test_populate_course_section_summary_serialization() -> None:
             7, [{"sectionnum": 1, "name": "S", "summary": "", "modules": []}], mode="append"
         )
         assert captured["sections[0][summary]"] == ""
+
+
+def test_quiz_omitted_fields_are_not_serialized_as_write_defaults() -> None:
+    """Пропущенные intro/visible/maxgrade quiz не превращаются в значения записи."""
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [{"modules": [{"type": "quiz", "name": "Q", "question_ids": [1]}]}],
+        }
+    )
+    payload = section_to_payload(schema.sections[0])["modules"][0]
+    assert "intro" not in payload
+    assert "visible" not in payload
+    assert "maxgrade" not in payload
+
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.clear()
+        captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
+        return httpx.Response(200, json={"success": True, "warnings": []})
+
+    with MoodleClient(settings=make_settings(), transport=httpx.MockTransport(handler)) as client:
+        client.populate_course(7, [section_to_payload(schema.sections[0])])
+    assert "sections[0][modules][0][intro]" not in captured
+    assert "sections[0][modules][0][visible]" not in captured
+    assert "sections[0][modules][0][maxgrade]" not in captured
+
+
+def test_quiz_explicit_fields_are_serialized_without_loss() -> None:
+    """Явные intro='', visible=0/1 и maxgrade уходят в REST без потери."""
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.clear()
+        captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
+        return httpx.Response(200, json={"success": True, "warnings": []})
+
+    schema_hidden = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "modules": [
+                        {
+                            "type": "quiz",
+                            "name": "Q",
+                            "intro": "",
+                            "visible": 0,
+                            "maxgrade": 17.5,
+                            "question_ids": [1],
+                        }
+                    ]
+                }
+            ],
+        }
+    )
+    schema_shown = CourseSchema.model_validate(
+        {
+            "shortname": "c-1",
+            "fullname": "Курс",
+            "sections": [
+                {
+                    "modules": [
+                        {
+                            "type": "quiz",
+                            "name": "Q",
+                            "visible": 1,
+                            "question_ids": [1],
+                        }
+                    ]
+                }
+            ],
+        }
+    )
+    with MoodleClient(settings=make_settings(), transport=httpx.MockTransport(handler)) as client:
+        client.populate_course(7, [section_to_payload(schema_hidden.sections[0])])
+        assert captured["sections[0][modules][0][intro]"] == ""
+        assert captured["sections[0][modules][0][visible]"] == "0"
+        assert captured["sections[0][modules][0][maxgrade]"] == "17.5"
+        client.populate_course(7, [section_to_payload(schema_shown.sections[0])])
+        assert captured["sections[0][modules][0][visible]"] == "1"

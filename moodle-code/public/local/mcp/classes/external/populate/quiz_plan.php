@@ -22,6 +22,7 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->libdir . '/questionlib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+require_once($CFG->dirroot . '/mod/quiz/classes/quiz_settings.php');
 
 /**
  * Quiz structure inspection and guards for populate / create_quiz.
@@ -141,6 +142,10 @@ class quiz_plan {
             }
         }
 
+        if (!self::has_unique_bank_entries($incoming)) {
+            return self::blocked();
+        }
+
         if ($existingqids === $incoming) {
             return ['action' => 'keep', 'preserveattempts' => $hasattempts];
         }
@@ -166,6 +171,84 @@ class quiz_plan {
         self::check_count(count($existingqids), $incoming, $allowshrink);
 
         return ['action' => 'rebuild', 'preserveattempts' => false];
+    }
+
+    /**
+     * Whether every question id maps to a distinct question bank entry.
+     *
+     * quiz_add_quiz_question() refuses a second slot for the same entry even when the
+     * question ids themselves differ (two versions of one bank record).
+     *
+     * @param array $qids Sanitized positive question ids.
+     * @return bool
+     */
+    public static function has_unique_bank_entries(array $qids): bool {
+        $seen = [];
+        foreach ($qids as $qid) {
+            $qid = (int) $qid;
+            if ($qid <= 0) {
+                return false;
+            }
+            try {
+                $entry = get_question_bank_entry($qid);
+            } catch (\Throwable $e) {
+                debugging('MCPQuizPlan bank entry lookup failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+                return false;
+            }
+            if (empty($entry->id)) {
+                return false;
+            }
+            $entryid = (int) $entry->id;
+            if (isset($seen[$entryid])) {
+                return false;
+            }
+            $seen[$entryid] = true;
+        }
+        return true;
+    }
+
+    /**
+     * Compare the live quiz slots with the planned question list.
+     *
+     * Count, order and bank-entry identity must match. Slot question ids may resolve to the
+     * latest version because quiz_add_quiz_question() stores version=null.
+     *
+     * @param int $quizid Quiz instance id.
+     * @param array $qids Planned sanitized question ids in order.
+     * @return bool
+     */
+    public static function slots_match_plan(int $quizid, array $qids): bool {
+        try {
+            $slots = array_values(\mod_quiz\quiz_settings::create($quizid)->get_structure()->get_slots());
+        } catch (\Throwable $e) {
+            debugging('MCPQuizPlan slot snapshot failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            return false;
+        }
+        if (count($slots) !== count($qids)) {
+            return false;
+        }
+        foreach ($qids as $index => $qid) {
+            $slot = $slots[$index];
+            try {
+                $plannedentry = get_question_bank_entry((int) $qid);
+            } catch (\Throwable $e) {
+                debugging('MCPQuizPlan planned entry lookup failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+                return false;
+            }
+            $slotentryid = (int) ($slot->questionbankentryid ?? 0);
+            if ($slotentryid <= 0 && !empty($slot->questionid) && is_numeric($slot->questionid)) {
+                try {
+                    $slotentryid = (int) get_question_bank_entry((int) $slot->questionid)->id;
+                } catch (\Throwable $e) {
+                    debugging('MCPQuizPlan slot entry lookup failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+                    return false;
+                }
+            }
+            if ($slotentryid <= 0 || $slotentryid !== (int) $plannedentry->id) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

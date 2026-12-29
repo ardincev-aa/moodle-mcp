@@ -601,4 +601,481 @@ XML;
         $this->setAdminUser();
         $this->assertSame(1, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST));
     }
+
+    /**
+     * Two versions of one bank entry cannot be planned as two fixed quiz slots.
+     */
+    public function test_populate_new_quiz_rejects_two_versions_of_same_bank_entry(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->sample_two_questions_xml())
+        );
+        $qid = (int) $importres['questionids'][0];
+        $question = $DB->get_record('question', ['id' => $qid], '*', MUST_EXIST);
+        $entryid = (int) $DB->get_field('question_versions', 'questionbankentryid', ['questionid' => $qid], MUST_EXIST);
+        $question->category = (int) $DB->get_field(
+            'question_bank_entries',
+            'questioncategoryid',
+            ['id' => $entryid],
+            MUST_EXIST
+        );
+        $v2 = $this->getDataGenerator()->get_plugin_generator('core_question')->update_question($question);
+        $result = populate_course::execute($courseid, 'replace', [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'quiz',
+                'name' => 'Dup entry',
+                'questionids' => [$qid, (int) $v2->id],
+            ]],
+        ]]);
+        $this->assertFalse($result['success']);
+        $this->assertSame('quizstructureblocked', $result['warnings'][0]['warningcode']);
+        $this->assertSame(0, (int) $DB->count_records('quiz'));
+    }
+
+    /**
+     * A required question that cannot be attached aborts populate and leaves no quiz.
+     */
+    public function test_populate_new_quiz_required_question_add_failure_rolls_back(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        // Nested PHPUnit transactions hide delegated rollback from later reads in the same test.
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->sample_two_questions_xml())
+        );
+        $qid = (int) $importres['questionids'][0];
+        $cmbefore = (int) $DB->count_records('course_modules', [
+            'course' => $courseid,
+            'deletioninprogress' => 0,
+        ]);
+        $DB->set_field('question', 'qtype', 'notarealqtype', ['id' => $qid]);
+        try {
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Broken add',
+                    'questionids' => [$qid],
+                ]],
+            ]]);
+            $this->fail('Expected quizstructureblocked');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('quizstructureblocked', $e->errorcode);
+        }
+        $this->assertSame(0, (int) $DB->count_records('quiz'));
+        $this->assertSame($cmbefore, (int) $DB->count_records('course_modules', [
+            'course' => $courseid,
+            'deletioninprogress' => 0,
+        ]));
+        $quizmoduleid = (int) $DB->get_field('modules', 'id', ['name' => 'quiz'], MUST_EXIST);
+        $this->assertFalse($DB->record_exists('course_modules', [
+            'course' => $courseid,
+            'module' => $quizmoduleid,
+            'deletioninprogress' => 0,
+        ]));
+    }
+
+    /**
+     * A normal populate quiz create stores the planned questions in order.
+     */
+    public function test_populate_new_quiz_creates_planned_slots(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->sample_two_questions_xml())
+        );
+        $qids = array_map('intval', (array) $importres['questionids']);
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Normal quiz',
+                    'questionids' => $qids,
+                ]],
+            ]])
+        );
+        $this->assertTrue($result['success']);
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => (int) $result['modules'][0]['cmid']], MUST_EXIST);
+        $slotqids = [];
+        foreach (\mod_quiz\quiz_settings::create($quizid)->get_structure()->get_slots() as $slot) {
+            $slotqids[] = (int) $slot->questionid;
+        }
+        $this->assertSame($qids, $slotqids);
+    }
+
+    /**
+     * Identical replace keeps quiz slot ids.
+     */
+    public function test_populate_identical_quiz_replace_keeps_slotids(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->sample_two_questions_xml())
+        );
+        $qids = array_map('intval', (array) $importres['questionids']);
+        $payload = [[
+            'sectionnum' => 1,
+            'modules' => [[
+                'modname' => 'quiz',
+                'name' => 'Keep slots',
+                'questionids' => $qids,
+                'intro' => '<p>Keep</p>',
+                'maxgrade' => 12.0,
+                'visible' => 1,
+            ]],
+        ]];
+        $first = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $payload)
+        );
+        $this->assertTrue($first['success']);
+        $cmid = (int) $first['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $slotids = array_map('intval', array_keys(\mod_quiz\quiz_settings::create($quizid)->get_structure()->get_slots()));
+        $second = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', $payload)
+        );
+        $this->assertTrue($second['success']);
+        $this->assertSame($cmid, (int) $second['modules'][0]['cmid']);
+        $slotidsagain = array_map('intval', array_keys(\mod_quiz\quiz_settings::create($quizid)->get_structure()->get_slots()));
+        $this->assertSame($slotids, $slotidsagain);
+    }
+
+    /**
+     * Omitted quiz intro/visible/maxgrade keep stored values on replace.
+     */
+    public function test_populate_omitted_quiz_fields_keep_stored_values(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $created = external_api::clean_returnvalue(
+            create_quiz::execute_returns(),
+            create_quiz::execute($courseid, 'Stored quiz', '<p>Keep intro</p>', 1, [], 17.5, 0)
+        );
+        $cmid = (int) $created['cmid'];
+        $quizid = (int) $created['quizid'];
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Stored quiz',
+                ]],
+            ]])
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame($cmid, (int) $result['modules'][0]['cmid']);
+        $this->assertSame(0, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST));
+        $this->assertSame('<p>Keep intro</p>', (string) $DB->get_field('quiz', 'intro', ['id' => $quizid], MUST_EXIST));
+        $this->assertEqualsWithDelta(17.5, (float) $DB->get_field('quiz', 'grade', ['id' => $quizid], MUST_EXIST), 0.001);
+    }
+
+    /**
+     * Explicit empty intro and visible flags are applied; a new quiz still gets defaults.
+     */
+    public function test_populate_explicit_quiz_fields_and_create_defaults(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $created = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Default quiz',
+                ]],
+            ]])
+        );
+        $this->assertTrue($created['success']);
+        $cmid = (int) $created['modules'][0]['cmid'];
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $cmid], MUST_EXIST);
+        $this->assertSame(1, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST));
+        $this->assertEqualsWithDelta(10.0, (float) $DB->get_field('quiz', 'grade', ['id' => $quizid], MUST_EXIST), 0.001);
+
+        $updated = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Default quiz',
+                    'intro' => '',
+                    'visible' => 0,
+                    'maxgrade' => 8.0,
+                ]],
+            ]])
+        );
+        $this->assertTrue($updated['success']);
+        $this->assertSame($cmid, (int) $updated['modules'][0]['cmid']);
+        $this->assertSame(0, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST));
+        $this->assertSame('', (string) $DB->get_field('quiz', 'intro', ['id' => $quizid], MUST_EXIST));
+        $this->assertEqualsWithDelta(8.0, (float) $DB->get_field('quiz', 'grade', ['id' => $quizid], MUST_EXIST), 0.001);
+
+        $shown = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute($courseid, 'replace', [[
+                'sectionnum' => 1,
+                'modules' => [[
+                    'modname' => 'quiz',
+                    'name' => 'Default quiz',
+                    'visible' => 1,
+                ]],
+            ]])
+        );
+        $this->assertTrue($shown['success']);
+        $this->assertSame(1, (int) $DB->get_field('course_modules', 'visible', ['id' => $cmid], MUST_EXIST));
+    }
+
+    /**
+     * Two request sections that resolve to the same section id are rejected.
+     */
+    public function test_population_plan_rejects_two_sectionnums_for_one_sectionid(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['numsections' => 2]);
+        $section = $DB->get_record('course_sections', ['course' => $course->id, 'section' => 1], '*', MUST_EXIST);
+        course_update_section($course, $section, (object) ['name' => 'Alpha']);
+        $result = populate_course::execute((int) $course->id, 'replace', [
+            ['sectionnum' => 1, 'modules' => [['modname' => 'page', 'name' => 'A', 'content' => '<p>a</p>']]],
+            ['sectionnum' => -1, 'name' => 'Alpha', 'modules' => [['modname' => 'page', 'name' => 'B', 'content' => '<p>b</p>']]],
+        ]);
+        $this->assertFalse($result['success']);
+        $this->assertSame('populatedupsection', $result['warnings'][0]['warningcode']);
+        $this->assertSame(0, (int) $DB->count_records('page'));
+    }
+
+    /**
+     * A section name that belongs to another number is a conflict.
+     */
+    public function test_population_plan_rejects_section_name_number_conflict(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['numsections' => 2]);
+        $section1 = $DB->get_record('course_sections', ['course' => $course->id, 'section' => 1], '*', MUST_EXIST);
+        $section2 = $DB->get_record('course_sections', ['course' => $course->id, 'section' => 2], '*', MUST_EXIST);
+        course_update_section($course, $section1, (object) ['name' => 'Alpha']);
+        course_update_section($course, $section2, (object) ['name' => 'Beta']);
+        $result = populate_course::execute((int) $course->id, 'replace', [[
+            'sectionnum' => 1,
+            'name' => 'Beta',
+            'modules' => [['modname' => 'page', 'name' => 'A', 'content' => '<p>a</p>']],
+        ]]);
+        $this->assertFalse($result['success']);
+        $this->assertSame('populatesectionconflict', $result['warnings'][0]['warningcode']);
+        $this->assertSame(0, (int) $DB->count_records('page'));
+    }
+
+    /**
+     * Duplicate section names are ambiguous and rejected.
+     */
+    public function test_population_plan_rejects_ambiguous_section_name(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['numsections' => 2]);
+        $section1 = $DB->get_record('course_sections', ['course' => $course->id, 'section' => 1], '*', MUST_EXIST);
+        $section2 = $DB->get_record('course_sections', ['course' => $course->id, 'section' => 2], '*', MUST_EXIST);
+        course_update_section($course, $section1, (object) ['name' => 'Same']);
+        course_update_section($course, $section2, (object) ['name' => 'Same']);
+        $result = populate_course::execute((int) $course->id, 'replace', [[
+            'sectionnum' => -1,
+            'name' => 'Same',
+            'modules' => [['modname' => 'page', 'name' => 'A', 'content' => '<p>a</p>']],
+        ]]);
+        $this->assertFalse($result['success']);
+        $this->assertSame('populatesectionconflict', $result['warnings'][0]['warningcode']);
+    }
+
+    /**
+     * A planned cmid that disappeared is not rematched by name.
+     */
+    public function test_population_plan_recheck_rejects_missing_planned_cmid(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module('page', [
+            'course' => $course->id,
+            'name' => 'Bound',
+            'content' => '<p>x</p>',
+        ]);
+        $sections = [[
+            'sectionnum' => 0,
+            'modules' => [['modname' => 'page', 'name' => 'Bound', 'content' => '<p>x</p>']],
+        ]];
+        $plan = population_plan::prepare(
+            $course,
+            $sections,
+            course_populator::load_sections((int) $course->id),
+            'replace',
+            false
+        );
+        $this->assertArrayNotHasKey('failure', $plan);
+        course_delete_module((int) $page->cmid);
+        $stale = population_plan::recheck_bindings($course, $plan['bindings'], $plan['sectionbindings']);
+        $this->assertNotNull($stale);
+        $this->assertSame('populatepartial', $stale['warnings'][0]['warningcode']);
+    }
+
+    /**
+     * Moving a matched module keeps cmid and updates section sequence.
+     */
+    public function test_populate_move_preserves_cmid_section_and_sequence(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['numsections' => 2]);
+        $page = $this->getDataGenerator()->create_module('page', [
+            'course' => $course->id,
+            'name' => 'Mover',
+            'idnumber' => 'MOVE1',
+            'content' => '<p>m</p>',
+            'section' => 1,
+        ]);
+        $cmid = (int) $page->cmid;
+        $result = external_api::clean_returnvalue(
+            populate_course::execute_returns(),
+            populate_course::execute((int) $course->id, 'replace', [[
+                'sectionnum' => 2,
+                'modules' => [[
+                    'modname' => 'page',
+                    'name' => 'Mover',
+                    'idnumber' => 'MOVE1',
+                    'content' => '<p>m</p>',
+                ]],
+            ]])
+        );
+        $this->assertTrue($result['success']);
+        $this->assertSame($cmid, (int) $result['modules'][0]['cmid']);
+        $sectionid = (int) $DB->get_field('course_sections', 'id', ['course' => $course->id, 'section' => 2], MUST_EXIST);
+        $this->assertSame($sectionid, (int) $DB->get_field('course_modules', 'section', ['id' => $cmid], MUST_EXIST));
+        $sequence = array_filter(array_map('intval', explode(',', (string) $DB->get_field(
+            'course_sections',
+            'sequence',
+            ['id' => $sectionid],
+            MUST_EXIST
+        ))));
+        $this->assertContains($cmid, $sequence);
+    }
+
+    /**
+     * A failed move aborts instead of reporting success.
+     */
+    public function test_move_matched_module_failure_aborts(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['numsections' => 2]);
+        $page = $this->getDataGenerator()->create_module('page', [
+            'course' => $course->id,
+            'name' => 'Gone',
+            'content' => '<p>g</p>',
+            'section' => 1,
+        ]);
+        $cm = get_fast_modinfo($course)->get_cm((int) $page->cmid);
+        $target = get_fast_modinfo($course)->get_section_info(2);
+        course_delete_module((int) $page->cmid);
+        $index = [];
+        try {
+            course_populator::move_matched_module($course, $target, $cm, $index);
+            $this->fail('Expected move failure');
+        } catch (\Throwable $e) {
+            $this->assertInstanceOf(\Throwable::class, $e);
+        }
+        $this->assertFalse($DB->record_exists('course_modules', ['id' => (int) $page->cmid]));
+    }
+
+    /**
+     * Apply-time quiz failure after a successful first mutation rolls the course back.
+     */
+    public function test_populate_late_apply_failure_rolls_back_first_mutation(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        // Nested PHPUnit transactions hide delegated rollback from later reads in the same test.
+        $this->preventResetByRollback();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $courseid = (int) $course->id;
+        $page = $this->getDataGenerator()->create_module('page', [
+            'course' => $course->id,
+            'name' => 'Keep page',
+            'content' => '<p>original</p>',
+            'section' => 1,
+        ]);
+        $pageid = (int) $page->id;
+        $importres = external_api::clean_returnvalue(
+            import_xml::execute_returns(),
+            import_xml::execute($courseid, $this->sample_two_questions_xml())
+        );
+        $cmcount = (int) $DB->count_records('course_modules', ['course' => $courseid, 'deletioninprogress' => 0]);
+        $qid = (int) $importres['questionids'][0];
+        $DB->set_field('question', 'qtype', 'notarealqtype', ['id' => $qid]);
+        $sections = [[
+            'sectionnum' => 1,
+            'modules' => [
+                [
+                    'modname' => 'page',
+                    'name' => 'Keep page',
+                    'content' => '<p>mutated</p>',
+                ],
+                [
+                    'modname' => 'quiz',
+                    'name' => 'Late quiz',
+                    'questionids' => [$qid],
+                ],
+            ],
+        ]];
+        $plan = population_plan::prepare(
+            $course,
+            $sections,
+            course_populator::load_sections($courseid),
+            'replace',
+            false
+        );
+        $this->assertArrayNotHasKey('failure', $plan);
+
+        try {
+            $result = populate_course::execute($courseid, 'replace', $sections);
+            $this->assertFalse($result['success'] ?? true);
+            $this->fail('Expected quizstructureblocked after the first module mutation');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('quizstructureblocked', $e->errorcode);
+        }
+
+        $this->assertSame('<p>original</p>', (string) $DB->get_field('page', 'content', ['id' => $pageid], MUST_EXIST));
+        $this->assertSame(0, (int) $DB->count_records('quiz'));
+        $this->assertSame($cmcount, (int) $DB->count_records('course_modules', [
+            'course' => $courseid,
+            'deletioninprogress' => 0,
+        ]));
+        $this->assertTrue($DB->record_exists('course_modules', ['id' => (int) $page->cmid]));
+    }
 }

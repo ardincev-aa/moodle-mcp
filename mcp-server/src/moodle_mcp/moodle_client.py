@@ -692,9 +692,16 @@ class MoodleClient:
                 base_m = f"{base_s}[modules][{j}]"
                 payload[f"{base_m}[modname]"] = module["modname"]
                 payload[f"{base_m}[name]"] = module.get("name", "")
-                payload[f"{base_m}[intro]"] = module.get("intro", "")
+                # Quiz omit: missing intro/visible must not become write defaults on update.
+                if module.get("modname") == "quiz":
+                    if "intro" in module:
+                        payload[f"{base_m}[intro]"] = module["intro"]
+                    if "visible" in module:
+                        payload[f"{base_m}[visible]"] = module["visible"]
+                else:
+                    payload[f"{base_m}[intro]"] = module.get("intro", "")
+                    payload[f"{base_m}[visible]"] = module.get("visible", 1)
                 payload[f"{base_m}[content]"] = module.get("content", "")
-                payload[f"{base_m}[visible]"] = module.get("visible", 1)
                 payload[f"{base_m}[idnumber]"] = module.get("idnumber", "")
                 # draftitemid/display актуальны только для resource: PHP читает поля
                 # в ветке modname=resource (populate_course.php), остальные типы их игнорируют.
@@ -708,8 +715,8 @@ class MoodleClient:
                     payload[f"{base_m}[display]"] = module.get("display", 0)
                 # maxgrade актуален только для quiz: PHP читает поле в ветке modname=quiz
                 # (populate_course.php), для остальных типов модулей оно игнорируется.
-                if module.get("modname") == "quiz":
-                    payload[f"{base_m}[maxgrade]"] = module.get("maxgrade", 10.0)
+                if module.get("modname") == "quiz" and "maxgrade" in module:
+                    payload[f"{base_m}[maxgrade]"] = module["maxgrade"]
                 # Поля задания (mod_assign): PHP читает их в ветке modname=assign
                 # (populate_course.php), для остальных типов модулей игнорируются.
                 if module.get("modname") == "assign":
