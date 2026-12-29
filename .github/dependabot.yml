@@ -1,9 +1,14 @@
 version: 2
+multi-ecosystem-groups:
+  maintenance:
+    schedule:
+      interval: weekly
+
 updates:
   - package-ecosystem: github-actions
     directory: "/"
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: maintenance
   - package-ecosystem: docker
     directory: "/mcp-server"
     schedule:
@@ -14,5 +19,5 @@ updates:
       interval: weekly
   - package-ecosystem: uv
     directory: "/mcp-server"
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: maintenance
