@@ -58,6 +58,8 @@ grep "MOODLE_URL" mcp-server/.env
 - Moodle доступен снаружи по `https://example.com`, и `$CFG->wwwroot = 'https://example.com'`.
 - В `.env` MCP-сервера: `MOODLE_URL=https://example.com`.
 - Контейнер `moodle-mcp` в bridge-режиме, публикация порта только на loopback: `ports: ["127.0.0.1:8000:8000"]`.
+Владелец инфраструктуры выбирает лимит запроса на прокси с учётом размера тела после кодирования и настроек MCP. Открытый TCP-порт подтверждает доступность порта. Готовность сервиса проверяйте через MCP-клиент с авторизацией (`initialize`, затем `tools/list`).
+
 - Снаружи MCP-сервер закрыт reverse-proxy (Nginx/Caddy) с TLS и IP-фильтрацией MCP-клиентов:
 
 ```nginx
@@ -91,6 +93,8 @@ server {
 
 ### 3.1 Установка плагина
 
+Устанавливайте PHP-плагин и MCP-сервер из одного релиза. В примерах ниже используется [v0.12.1](https://github.com/ardincev-aa/moodle-mcp/releases/tag/v0.12.1) — архив `local_mcp_v0.12.1.zip` и образ с тегом `v0.12.1`. При обновлении меняйте обе версии вместе. Для фиксации образа можно использовать digest из [журнала публикации](https://github.com/ardincev-aa/moodle-mcp/actions/runs/52582911997) вместо тега.
+
 * **Способ А (веб-интерфейс из релиза — рекомендуется):**
   1. Скачайте `local_mcp_vX.Y.Z.zip` из **Assets** [GitHub Releases](https://github.com/ardincev-aa/moodle-mcp/releases/) (внутри архива корневой каталог `mcp/`).
   2. *Site administration -> Plugins -> Install plugins*, загрузите ZIP и завершите обновление БД.
@@ -107,9 +111,9 @@ server {
 
 ### 3.2 Включение веб-сервисов и сервисный пользователь
 
-Все три способа используют один набор из 34 capability (роль `mcp_service`, `role_manager`).
+Для всех трёх способов права роли `mcp_service` задаёт [role_manager::get_required_capabilities()](../moodle-code/public/local/mcp/classes/setup/role_manager.php).
 
-* **Способ А — UI-мастер (рекомендуется):** *Site administration -> Plugins -> Local plugins -> MCP service account setup* (`/local/mcp/setup.php`, право `moodle/site:config`). Показывает 5 проверок (веб-сервисы, REST, сервис `mcp`, 34 capability роли, пользователь и токен) и предлагает действия: синхронизировать роль, включить веб-сервисы, создать/перевыпустить сервисного пользователя. Токен показывается **однократно** вместе с готовым блоком `.env`.
+* **Способ А — UI-мастер (рекомендуется):** *Site administration -> Plugins -> Local plugins -> MCP service account setup* (`/local/mcp/setup.php`, право `moodle/site:config`). Показывает 5 проверок (веб-сервисы, REST, сервис `mcp`, права роли, пользователь и токен) и предлагает действия: синхронизировать роль, включить веб-сервисы, создать/перевыпустить сервисного пользователя. Токен показывается **однократно** вместе с готовым блоком `.env`.
 * **Способ Б — CLI из плагина:**
 
   ```bash
@@ -120,7 +124,7 @@ server {
   # опции: --username, --service, --rotate-token, --iprestriction, --validuntil
   ```
 
-  При установке/обновлении плагина роль `mcp_service` с 35 capability создаётся автоматически (`db/install.php`, `db/upgrade.php`); пользователь, токен и включение веб-сервисов — только через мастер/CLI.
+  При установке/обновлении плагина роль `mcp_service` с требуемыми правами создаётся автоматически (`db/install.php`, `db/upgrade.php`); пользователь, токен и включение веб-сервисов — только через мастер/CLI.
 * **Способ В — вручную:**
   1. Включите веб-сервисы (*Site administration -> Advanced features -> Enable web services*) и протокол **REST** (*Site administration -> Server -> Web services -> Manage protocols*).
   2. Создайте выделенную сервисную учётную запись (например, `mcp_service`); не используйте суперадминистратора `admin`.
@@ -157,7 +161,7 @@ server {
 
 ### 4.1 Docker (рекомендуется — без клонирования репозитория)
 
-Готовый образ публикуется в GitHub Container Registry: `ghcr.io/ardincev-aa/moodle-mcp:v0.10.1` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` на порту `8000`). Клонировать репозиторий и собирать образ на сервере не нужно.
+Готовый образ публикуется в GitHub Container Registry: `ghcr.io/ardincev-aa/moodle-mcp:v0.12.1` (база `ghcr.io/astral-sh/uv:python3.14-trixie-slim`, непривилегированный `appuser`, `streamable-http` на порту `8000`). Клонировать репозиторий и собирать образ на сервере не нужно.
 
 1. Создайте `/opt/moodle-mcp` и `.env` (по шаблону `mcp-server/.env.example`):
 
@@ -184,7 +188,7 @@ cat << 'EOF' > docker-compose.yml
 name: moodle-mcp-prod
 services:
   moodle-mcp:
-    image: ghcr.io/ardincev-aa/moodle-mcp:v0.10.1
+    image: ghcr.io/ardincev-aa/moodle-mcp:v0.12.1
     container_name: moodle-mcp
     ports:
       - "127.0.0.1:8000:8000"
@@ -202,7 +206,7 @@ docker compose logs -f --tail=100
 
 ```bash
 docker run -d --name moodle-mcp --restart unless-stopped \
-  --env-file ./.env -p 127.0.0.1:8000:8000 ghcr.io/ardincev-aa/moodle-mcp:v0.10.1
+  --env-file ./.env -p 127.0.0.1:8000:8000 ghcr.io/ardincev-aa/moodle-mcp:v0.12.1
 ```
 
 ### 4.2 Переменные окружения (эталон — `mcp-server/.env.example`)

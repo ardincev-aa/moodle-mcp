@@ -17,12 +17,12 @@ MCP-сервер и плагин для **Moodle 5.3+**: сборка и вал�
 - **`cleanup_empty_sections`** — удаление пустых видимых секций (`dry_run=true` — только отчёт); секция 0 и скрытые не трогаются.
 - **`upload_course_resource`** — загрузка файла (≤ 15 МБ) в draft-зону и создание/обновление модуля `resource`; источник — `file_path` **или** `file_content_base64` + `filename`.
 - **`update_module`** — точечное обновление одного модуля по `cmid` (`page`/`book`/`url`/`resource`/`label`): `name`/`intro`/`content`/главы, `externalurl`/`display`, файл ресурса, `idnumber` (≤100), `visible` (0|1).
-- **Автонастройка сервисного аккаунта:** UI-мастер *Site administration -> Plugins -> Local plugins -> MCP service account setup* (`/local/mcp/setup.php`) и CLI `php public/local/mcp/cli/setup_service_user.php` (`--check`, `--rotate-token`, `--iprestriction`, `--validuntil`) включают веб-сервисы/REST, создают/синхронизируют роль `mcp_service` (35 capability), сервисного пользователя, авторизуют его в сервисе `mcp` и выпускают постоянный токен (CLI маскирует его в stdout; запись в файл — `--token-file`, явный показ — `--show-token`).
+- **Автонастройка сервисного аккаунта:** UI-мастер *Site administration -> Plugins -> Local plugins -> MCP service account setup* (`/local/mcp/setup.php`) и CLI `php public/local/mcp/cli/setup_service_user.php` (`--check`, `--rotate-token`, `--iprestriction`, `--validuntil`) включают веб-сервисы/REST, создают/синхронизируют роль `mcp_service` ([права роли](moodle-code/public/local/mcp/classes/setup/role_manager.php)), сервисного пользователя, авторизуют его в сервисе `mcp` и выпускают постоянный токен (CLI маскирует его в stdout; запись в файл — `--token-file`, явный показ — `--show-token`).
 
 ## Архитектура
 
 1. **`moodle-code/public/local/mcp/`** — PHP-плагин `local_mcp` для Moodle 5.3+ (все WS-функции `local_mcp_*` в сервисе `mcp`).
-2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3`); `Dockerfile` (Python 3.14, `appuser`, `streamable-http`) и `docker-compose.mcp.yml`.
+2. **`mcp-server/`** — Python 3.11+ MCP-сервер (`mcp[cli]>=2.4.1,<2.5`, `httpx`, `pydantic-settings`, `markdown`, `nh3`); `Dockerfile` (Python 3.14, `appuser`, `streamable-http`) и `docker-compose.mcp.yml`.
 
 ## Документация
 
@@ -38,7 +38,7 @@ MCP-сервер и плагин для **Moodle 5.3+**: сборка и вал�
 ## Требования
 
 - **Moodle:** 5.3+ (проверено на 5.3.2; dev — PostgreSQL 17, staging — MySQL 8.4).
-- **Python:** 3.11+ и [uv](https://astral.sh); зависимости — `mcp >= 2.3`, `httpx`, `pydantic-settings`, `markdown`, `nh3` (`mcp-server/pyproject.toml`).
+- **Python:** 3.11+ и [uv](https://astral.sh); зависимости — `mcp[cli]>=2.4.1,<2.5`, `httpx`, `pydantic-settings`, `markdown`, `nh3` (`mcp-server/pyproject.toml`).
 - **`pdftotext` (`poppler-utils`):** для чтения `.pdf`-материалов курса; ставится в `moodle-code/Dockerfile`.
 
 ## Быстрый старт (локально)
@@ -66,7 +66,7 @@ MOODLE_SERVICE=mcp
 ## Тестирование
 
 - PHPUnit: `docker compose exec -T -w /var/www/moodle moodle vendor/bin/phpunit --testsuite local_mcp_testsuite` (dev, PostgreSQL 17).
-- Python: `cd mcp-server && uv run ruff check . && uv run pytest` (без сети, `httpx.MockTransport`).
+- Python (CI на 3.11 и 3.14): `cd mcp-server && uv lock --check && uv sync --frozen && uv run --frozen ruff check . && uv run --frozen mypy src && uv run --frozen pytest` (без сети, `httpx.MockTransport`).
 - Перед релизом обязателен прогон PHPUnit на MySQL 8.4 (staging) — команды в `docs/LOCAL_DEV.md`.
 
 ## Лицензия

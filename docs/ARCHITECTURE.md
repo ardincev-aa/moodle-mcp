@@ -7,7 +7,7 @@
 ```text
 +-------------------+    MCP (stdio / http)   +-----------------------+
 |   AI Client       | <---------------------> |   Python MCP Server   |
-| (Cline / Harness) |   структурированные     |    (mcp >= 2.3)       |
+| (Cline / Harness) |   структурированные     |    (mcp >=2.4.1,<2.5) |
 |  = LLM-контент    |   вопросы / XML         |   сборка + валидация  |
 +-------------------+                         +-----------+-----------+
                                                           | Moodle REST API
@@ -30,7 +30,7 @@
 
 ### 2.1. Python MCP-сервер (`mcp-server/`)
 
-SDK `mcp` (`MCPServer`), асинхронный HTTP-клиент `httpx`, конфигурация `pydantic-settings` (`Settings`: `MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`). Транспорт настраивается `parse_transport_args()` (`stdio` по умолчанию, `streamable-http`; лимит тела `MCP_MAX_REQUEST_BODY_SIZE`, по умолчанию 25 МиБ — под файлы ≤ 15 МБ в base64).
+SDK `mcp` (`MCPServer`), синхронный клиент Moodle REST `httpx.Client` (POST с данными формы, в тестах можно передать `httpx.MockTransport`), конфигурация `pydantic-settings` (`Settings`: `MOODLE_URL`, `MOODLE_TOKEN`, `MOODLE_SERVICE`). Транспорт настраивается `parse_transport_args()` (`stdio` по умолчанию, `streamable-http`; лимит тела `MCP_MAX_REQUEST_BODY_SIZE`, по умолчанию 25 МиБ — под файлы ≤ 15 МБ в base64).
 
 **MCP-инструменты (11):**
 
@@ -70,7 +70,7 @@ SDK `mcp` (`MCPServer`), асинхронный HTTP-клиент `httpx`, ко�
 3. **Дедупликация и категории:** плагин заранее проверяет дубликаты в целевой категории (сравнение имён через `collation_key()`), гарантирует существование категории; при нулевом импорте возвращает ошибку/предупреждение, а не `success=true`.
 4. **Privacy API:** `classes/privacy/provider.php` (`null_provider`) — собственных таблиц с персональными данными нет.
 5. **Модульная структура:** `populate\module_processor` (`SUPPORTED_MODS`, `create_module()`, `build_module_info()`, `update_module()`, `reorder_section_modules()`), `populate\book_helper`, `populate\quiz_helper`, `populate\assign_helper`, `local\module_updater` (точечное обновление по `cmid`); `populate_course` — тонкий WS-слой над `course_populator`. Публичный WS-контракт и warning-коды (`populatedb`, `populateidnumbertoolong`, `populateidnumberdup`, `quizshrinkblocked`) сохранены.
-6. **Автонастройка аккаунта:** `classes/setup/role_manager` (роль `mcp_service` с 35 capability, диагностика из 5 проверок), UI `setup.php` (`admin_externalpage`), CLI `cli/setup_service_user.php`.
+6. **Автонастройка аккаунта:** `classes/setup/role_manager` (роль `mcp_service` с правами из `get_required_capabilities()`, диагностика из 5 проверок), UI `setup.php` (`admin_externalpage`), CLI `cli/setup_service_user.php`.
 
 **Чтение структуры и материалов:**
 - Каноническая схема симметрична наполнению: секция — `sectionid/section/name/summary/visible/available`; модуль — `cmid/modname/name/idnumber/visible/uservisible/is_system/url/supported/char_count_estimate`.

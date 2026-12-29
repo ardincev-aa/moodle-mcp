@@ -13,8 +13,14 @@ env:
   MOODLE_BRANCH: v5.3.2
   PHP_VERSION: "8.3"
 jobs:
-  python:
-    name: Python (ruff + mypy + pytest)
+  python-matrix:
+    name: Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -26,16 +32,29 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          python-version: ${{ matrix.python }}
+      - name: Verify interpreter
+        run: uv run --no-project python -c 'import os, sys; assert ".".join(map(str, sys.version_info[:2])) == os.environ["UV_PYTHON"]'
       - name: Check uv.lock before syncing
         run: uv lock --check
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Ruff
-        run: uv run ruff check .
+        run: uv run --frozen ruff check .
       - name: Mypy
-        run: uv run mypy src
+        run: uv run --frozen mypy src
       - name: Pytest
-        run: uv run pytest
+        run: uv run --frozen pytest
+  # Keep the required protect-main check stable across matrix changes.
+  python:
+    name: Python (ruff + mypy + pytest)
+    needs: python-matrix
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require both Python versions
+        run: test "${{ needs.python-matrix.result }}" = success
   php-static:
     name: PHP static (php -l + phpcs moodle)
     runs-on: ubuntu-latest
