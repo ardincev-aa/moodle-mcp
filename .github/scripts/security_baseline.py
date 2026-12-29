@@ -67,21 +67,39 @@ def summarize(name, rc, data):
         if (rc == 10) != bool(data):
             return result
     elif name == "pip-audit":
-        if rc not in (0, 1) or not isinstance(data, dict):
+        if rc not in (0, 1) or (rc == 1 and data is None):
+            return dict(result, code="AUDIT_FAILED")
+        result["code"] = "INVALID_REPORT"
+        if not isinstance(data, dict):
             return result
         deps = data.get("dependencies")
         if not isinstance(deps, list) or not deps:
             return result
+        for dep in deps:
+            if not isinstance(dep, dict):
+                return result
+            if "skip_reason" in dep:
+                continue
+            if not all(isinstance(dep.get(k), str) and dep[k] for k in ("name", "version")):
+                return result
+            if not isinstance(dep.get("vulns"), list) or any(
+                not isinstance(v, dict) or not isinstance(v.get("id"), str) or not v["id"]
+                for v in dep["vulns"]
+            ):
+                return result
         findings = [
             {"package": d.get("name"), "version": d.get("version"),
              "id": v.get("id"), "fix_versions": v.get("fix_versions", [])}
-            for d in deps for v in d.get("vulns", [])
+            for d in deps if "skip_reason" not in d for v in d.get("vulns", [])
         ]
         skipped = sum("skip_reason" in d for d in deps)
         result.update(dependencies=len(deps), skipped=skipped,
                       findings=len(findings), vulnerabilities=findings[:20])
-        if skipped or (rc == 1) != bool(findings):
-            return result
+        if skipped:
+            return dict(result, code="INCOMPLETE_AUDIT")
+        if (rc == 1) != bool(findings):
+            return dict(result, code="EXIT_MISMATCH")
+        del result["code"]
     else:
         return result
     result["status"] = "FINDINGS" if result["findings"] else "NO_FINDINGS"
@@ -92,9 +110,15 @@ def public_summary(summary):
     # Публичный CI: только агрегаты, без путей, правил, CVE и имен пакетов.
     fields = ("tool", "exit", "status", "scanned", "errors", "findings",
               "dependencies", "skipped")
-    return {"commit": summary["commit"], "scope": summary["scope"],
-            "results": [{k: r[k] for k in fields if k in r}
-                        for r in summary["results"]]}
+    codes = ("EXPORT_FAILED", "AUDIT_FAILED", "INVALID_REPORT",
+             "INCOMPLETE_AUDIT", "EXIT_MISMATCH")
+    results = []
+    for result in summary["results"]:
+        row = {k: result[k] for k in fields if k in result}
+        if result.get("code") in codes:
+            row["code"] = result["code"]
+        results.append(row)
+    return {"commit": summary["commit"], "scope": summary["scope"], "results": results}
 
 
 def main():
@@ -161,8 +185,8 @@ def main():
             ], ROOT, out / "pip-audit.log")
             results.append(summarize("pip-audit", rc, read_report(out / "pip-audit.json")))
         else:
-            results.append({"tool": "pip-audit", "status": "BLOCKED",
-                            "reason": "uv export failed", "exit": rc})
+            results.append({"tool": "uv-export", "status": "BLOCKED",
+                            "code": "EXPORT_FAILED", "exit": rc})
 
     summary = {"commit": commit, "worktree_dirty": dirty,
                "scope": "staged" if args.staged else "baseline",
