@@ -497,6 +497,12 @@ def _build_or_update_course_impl(
     if not category_name.strip():
         return _failure("category_name не может быть пустой строкой")
 
+    if mode == "replace" and not schema.sections:
+        return _failure(
+            "режим replace с пустым списком секций запрещён",
+            errorcode="emptyreplace",
+        )
+
     warnings: list[object] = []
 
     # Пред-полётная валидация схемы: XML quiz-модулей проверяется локально до любых
@@ -544,12 +550,15 @@ def _build_or_update_course_impl(
     modulesupdated = 0
     modulesdeleted = 0
     sectionsdeleted = 0
+    completed_stages: list[str] = []
+    result_data: PopulateCourseResult | None = None
 
     try:
         # Менеджер контекста гарантирует закрытие httpx.Client даже при MoodleApiError.
         with build_client(settings, transport=moodle_transport, timeout=TIMEOUT_UPLOAD) as client:
             category = client.find_or_create_category(category_name)
             categoryid = int(category["categoryid"])
+            completed_stages.append("category")
             warnings.extend(category.get("warnings") or [])
 
             course = client.ensure_course(
@@ -561,6 +570,7 @@ def _build_or_update_course_impl(
             )
             courseid = int(course["courseid"])
             created = bool(course["created"])
+            completed_stages.append("course")
 
             # Quiz-модули с inline-Moodle XML: импортируем вопросы ДО populate_course,
             # чтобы подставить полученные questionids в payload секций.
@@ -596,6 +606,11 @@ def _build_or_update_course_impl(
                     # подставляем импортированные id в соответствующий payload-модуль.
                     if question_ids:
                         payload_module["questionids"] = question_ids
+            if any(
+                isinstance(m, QuizModule) and m.xmlcontent.strip()
+                for m in _iter_modules(schema)
+            ):
+                completed_stages.append("quiz_imports")
 
             # Resource-модули: файл грузим в draft-зону пользователя до populate_course,
             # полученный draftitemid подставляется позиционно (порядок payload = порядок схемы).
@@ -614,29 +629,42 @@ def _build_or_update_course_impl(
                     uploaded: UploadDraftFileResult = client.upload_draft_file(filename, content)
                     warnings.extend(uploaded.get("warnings") or [])
                     payload_modules[module_index]["draftitemid"] = int(uploaded["draftitemid"])
+            if prepared_resources:
+                completed_stages.append("draft_uploads")
             warnings.extend(course.get("warnings") or [])
 
-            result_data: PopulateCourseResult = client.populate_course(
+            result_data = client.populate_course(
                 courseid, sections_payload, mode=mode, allow_shrink=allow_shrink
             )
+            completed_stages.append("populate")
             # Пробрасываем warnings WS populate_course: без этого предупреждения Moodle
             # (например, о неудачном обновлении quiz в режиме replace) терялись бы в ответе.
             warnings.extend(result_data.get("warnings") or [])
-            # Флаг схемы: после наполнения убираем пустые секции, оставшиеся в курсе.
-            # Секция 0 (General) не удаляется никогда — гарантия на стороне WS.
+            # Флаг схемы: только после успешного populate (ошибка выше — без очистки секций).
             if schema.remove_empty_sections:
                 cleanup_result = client.delete_empty_sections(courseid, dry_run=False)
                 sectionsdeleted = int(cleanup_result["deletedcount"])
                 warnings.extend(cleanup_result.get("warnings") or [])
+                completed_stages.append("delete_empty_sections")
         # populate_course бросает исключение при success=false — здесь success=True.
+        assert result_data is not None
         sectionsprocessed = int(result_data["sectionsprocessed"])
         modulescreated = int(result_data["modulescreated"])
         modulesupdated = int(result_data.get("modulesupdated") or 0)
         modulesdeleted = int(result_data["modulesdeleted"])
     except MoodleApiError as exc:
-        failure: ToolFailure = {"success": False, "error": str(exc)}
+        stagetext = ", ".join(completed_stages) if completed_stages else "none"
+        failure: ToolFailure = {
+            "success": False,
+            "error": f"{exc} (completed stages: {stagetext})",
+            "completed_stages": list(completed_stages),
+        }
         if exc.errorcode:
             failure["errorcode"] = exc.errorcode
+        if categoryid > 0:
+            failure["categoryid"] = categoryid
+        if courseid > 0:
+            failure["courseid"] = courseid
         return failure
 
     summary: BuildCourseResult = {

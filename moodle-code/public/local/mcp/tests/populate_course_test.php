@@ -183,7 +183,7 @@ XML;
         $countafterappend = $DB->count_records('course_modules', ['course' => $courseid, 'section' => $sectionid]);
         $this->assertGreaterThanOrEqual(2, (int) $countafterappend);
 
-        // Replace mode on the same section wipes the modules left by append.
+        // Replace mode adds Page B and preserves modules not matched by the schema (v0.13).
         $replaceres = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute($courseid, 'replace', [[
@@ -194,21 +194,21 @@ XML;
             ]])
         );
         $this->assertTrue($replaceres['success']);
-        $this->assertGreaterThanOrEqual(
-            2,
-            (int) $replaceres['modulesdeleted'],
-            'Replace mode must delete the modules left in the section from the previous run.'
-        );
-
-        // After replacement exactly one module remains in that section.
-        $remaining = $DB->count_records('course_modules', ['course' => $courseid, 'section' => $sectionid]);
         $this->assertSame(
-            1,
-            (int) $remaining,
-            'Replace mode must leave exactly the single newly requested module in the section.'
+            0,
+            (int) $replaceres['modulesdeleted'],
+            'Replace mode must not delete modules left from a previous append run.'
         );
 
-        // An unsupported modname is reported as a warning without a hard failure.
+        // Page B is created alongside the earlier append modules.
+        $remaining = $DB->count_records('course_modules', ['course' => $courseid, 'section' => $sectionid]);
+        $this->assertGreaterThanOrEqual(
+            3,
+            (int) $remaining,
+            'Replace mode must preserve earlier modules and add the newly requested page.'
+        );
+
+        // An unsupported modname is rejected before mutations (v0.13 preflight).
         $unsupported = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute($courseid, 'append', [[
@@ -216,7 +216,8 @@ XML;
                 'modules' => [['modname' => 'forum', 'name' => 'Forum X']],
             ]])
         );
-        $this->assertTrue($unsupported['success']);
+        $this->assertFalse($unsupported['success']);
+        $this->assertSame('populateunsupportedmod', $unsupported['warnings'][0]['warningcode']);
     }
 
 
@@ -230,7 +231,7 @@ XML;
 
         $course = $this->getDataGenerator()->create_course();
 
-        // A bogus modname triggers the unsupported-module warning; the run still succeeds.
+        // A bogus modname is a controlled failure with populateunsupportedmod.
         $result = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute((int) $course->id, 'append', [[
@@ -238,7 +239,7 @@ XML;
                 'modules' => [['modname' => 'forum', 'name' => 'Unsupported Thing']],
             ]])
         );
-        $this->assertTrue($result['success']);
+        $this->assertFalse($result['success']);
 
         // Collect every warning code and assert it is alphanumeric (matches PARAM_ALPHANUM regex).
         foreach ($result['warnings'] as $warning) {
@@ -668,8 +669,8 @@ XML;
     }
 
     /**
-     * Replace mode must create a brand new module (with a new cmid) when the requested name does
-     * not match any existing module, deleting the stale one.
+     * Replace mode must create a brand new module when the requested name does not match any
+     * existing module, while preserving the previous module (v0.13 — no implicit delete).
      */
     public function test_populate_course_replace_creates_new_for_different_name(): void {
         global $DB;
@@ -715,13 +716,13 @@ XML;
         $this->assertSame('created', $second['modules'][0]['action']);
 
         $newcmid = (int) $second['modules'][0]['cmid'];
-        $this->assertNotSame($oldcmid, $newcmid, 'A recreated module must get a new course module id.');
-        $this->assertSame(
-            0,
-            (int) $DB->count_records('course_modules', ['id' => $oldcmid]),
-            'The module with the previous name must be deleted in replace mode.'
+        $this->assertNotSame($oldcmid, $newcmid, 'A new name must yield a new course module id.');
+        $this->assertTrue(
+            $DB->record_exists('course_modules', ['id' => $oldcmid]),
+            'The previously created module must be preserved when the schema uses another name.'
         );
-        $this->assertSame(1, (int) $DB->count_records(
+        $this->assertSame(0, (int) $second['modulesdeleted']);
+        $this->assertSame(2, (int) $DB->count_records(
             'course_modules',
             ['course' => $courseid, 'section' => $sectionid]
         ));
@@ -729,8 +730,7 @@ XML;
 
 
     /**
-     * Replace mode must delete modules that are absent from the schema while keeping the matched
-     * module in place, and report the removed count.
+     * Replace mode keeps modules absent from the schema while updating matched modules in place.
      */
     public function test_populate_course_replace_deletes_removed_modules(): void {
         global $DB;
@@ -763,7 +763,7 @@ XML;
             ['course' => $courseid, 'section' => $sectionid]
         ));
 
-        // Only "Keep Me" is requested now: it must be updated and the other page deleted.
+        // Only "Keep Me" is requested now: it must be updated and the other page preserved.
         $one = external_api::clean_returnvalue(
             populate_course::execute_returns(),
             populate_course::execute($courseid, 'replace', [[
@@ -774,35 +774,21 @@ XML;
         $this->assertTrue($one['success']);
         $this->assertSame(1, (int) $one['modulesupdated']);
         $this->assertSame(0, (int) $one['modulescreated']);
-        $this->assertGreaterThanOrEqual(
-            1,
-            (int) $one['modulesdeleted'],
-            'A module missing from the schema must be deleted in replace mode.'
-        );
+        $this->assertSame(0, (int) $one['modulesdeleted'], 'Unmentioned modules must not be deleted.');
         $this->assertCount(1, $one['modules']);
         $this->assertSame('updated', $one['modules'][0]['action']);
 
-        // Exactly the surviving module remains in the section, and it is the matched "Keep Me" page
-        // (the module name lives in the instance table, not in course_modules).
-        $this->assertSame(1, (int) $DB->count_records(
+        // Both page modules remain; the matched one is still "Keep Me".
+        $this->assertSame(2, (int) $DB->count_records(
             'course_modules',
             ['course' => $courseid, 'section' => $sectionid]
         ));
-        $survivingcm = $DB->get_record(
-            'course_modules',
-            ['course' => $courseid, 'section' => $sectionid],
-            '*',
-            MUST_EXIST
-        );
-        $this->assertSame(
-            (int) $one['modules'][0]['cmid'],
-            (int) $survivingcm->id,
-            'The matched module must keep its course module id.'
-        );
+        $keepcmid = (int) $one['modules'][0]['cmid'];
+        $this->assertTrue($DB->record_exists('course_modules', ['id' => $keepcmid]));
         $this->assertSame('Keep Me', (string) $DB->get_field(
             'page',
             'name',
-            ['id' => (int) $survivingcm->instance],
+            ['id' => (int) $DB->get_field('course_modules', 'instance', ['id' => $keepcmid], MUST_EXIST)],
             MUST_EXIST
         ));
     }
@@ -1388,7 +1374,7 @@ XML;
         // so slots are rebuilt in place and the cmid survives.
         $second = external_api::clean_returnvalue(
             populate_course::execute_returns(),
-            populate_course::execute($courseid, 'replace', $buildsections(array_reverse($questionids)))
+            populate_course::execute($courseid, 'replace', $buildsections(array_reverse($questionids)), true)
         );
         $this->assertTrue($second['success']);
         $this->assertSame(1, (int) $second['modulesupdated']);
@@ -2225,9 +2211,8 @@ XML;
             populate_course::execute($courseid, 'replace', $sections)
         );
 
-        $this->assertTrue($result['success']);
+        $this->assertFalse($result['success']);
         $this->assertSame(0, $result['modulescreated']);
-        $this->assertCount(1, $result['warnings']);
         $this->assertSame('populateurlrequired', $result['warnings'][0]['warningcode']);
         $this->assertSame(0, $DB->count_records('url'));
     }
@@ -2430,7 +2415,7 @@ XML;
                 'modules' => [['modname' => 'page', 'name' => 'High Section Page', 'content' => '<p>Body</p>']],
             ]])
         );
-        $this->assertTrue($result['success']);
+        $this->assertFalse($result['success']);
         $this->assertSame(
             0,
             (int) $result['modulescreated'],
@@ -2627,7 +2612,7 @@ XML;
     }
 
     /**
-     * Test populate_course replace deletes managed modules of sections absent from the request.
+     * Test populate_course replace preserves managed modules of sections absent from the request.
      */
     public function test_populate_course_replace_deletes_modules_in_untouched_sections(): void {
         global $DB;
@@ -2670,12 +2655,12 @@ XML;
         $this->assertTrue($result['success']);
         $this->assertSame(1, (int) $result['sectionsprocessed'], 'Only the requested section is processed.');
 
-        // The page of the untouched section 2 was deleted by the replace cleanup.
-        $this->assertFalse(
+        $this->assertSame(0, (int) $result['modulesdeleted'], 'Untouched sections must not trigger deletion.');
+        $this->assertTrue(
             $DB->record_exists('course_modules', ['id' => $section2cmid]),
-            'The module of an untouched section must be deleted in replace mode.'
+            'The module of an untouched section must be preserved in replace mode.'
         );
-        // The label of section 0 survives: section 0 is never a cleanup target.
+        // The label of section 0 survives unchanged.
         $this->assertTrue(
             $DB->record_exists('course_modules', ['id' => $section0cmid]),
             'Section 0 modules must survive the replace cleanup.'

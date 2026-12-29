@@ -53,9 +53,10 @@ class populate_course extends external_api {
         $modulestructure = new external_single_structure([
             'modname' => new external_value(PARAM_ALPHA, 'Activity type to create: label|page|book|quiz|resource|url|assign'),
             'name' => new external_value(PARAM_TEXT, 'Activity name', VALUE_DEFAULT, ''),
-            'intro' => new external_value(PARAM_RAW, 'Activity description text', VALUE_DEFAULT, ''),
-            'content' => new external_value(PARAM_RAW, 'Activity HTML content (label/page body)', VALUE_DEFAULT, ''),
-            'visible' => new external_value(PARAM_INT, 'Whether the module is visible on the course page', VALUE_DEFAULT, 1),
+            // Null defaults preserve "keep stored value" on update; explicit '' still clears (#77).
+            'intro' => new external_value(PARAM_RAW, 'Activity description text', VALUE_DEFAULT, null),
+            'content' => new external_value(PARAM_RAW, 'Activity HTML content (label/page body)', VALUE_DEFAULT, null),
+            'visible' => new external_value(PARAM_INT, 'Whether the module is visible on the course page', VALUE_DEFAULT, null),
             'chapters' => new external_multiple_structure(
                 new external_single_structure([
                     'title' => new external_value(PARAM_TEXT, 'Book chapter title'),
@@ -72,7 +73,7 @@ class populate_course extends external_api {
                 VALUE_DEFAULT,
                 [],
             ),
-            'maxgrade' => new external_value(PARAM_FLOAT, 'Maximum grade for the quiz activity', VALUE_DEFAULT, 10.0),
+            'maxgrade' => new external_value(PARAM_FLOAT, 'Maximum grade for the quiz activity', VALUE_DEFAULT, null),
             'draftitemid' => new external_value(
                 PARAM_INT,
                 'Draft item id of an uploaded file (resource only)',

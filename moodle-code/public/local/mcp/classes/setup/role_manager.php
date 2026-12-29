@@ -51,7 +51,7 @@ class role_manager {
      * Must stay in sync with staging/setup_service_user.php and
      * docs/DEPLOYMENT.md 3.2 (8 course/category + 7 addinstance + 6
      * questions/quiz + 12 read + moodle/user:manageownfiles +
-     * webservice/rest:use = 35 capabilities).
+     * webservice/rest:use + moodle/course:activityvisibility = 36 capabilities).
      *
      * @return string[]
      */
@@ -64,6 +64,7 @@ class role_manager {
             'moodle/course:manageactivities',
             'moodle/course:movesections',
             'moodle/course:sectionvisibility',
+            'moodle/course:activityvisibility',
             'moodle/category:manage',
             'moodle/category:viewhiddencategories',
             // Module creation (mod/assign:addinstance since v0.8.0).
@@ -102,7 +103,7 @@ class role_manager {
     }
 
     /**
-     * Create (if missing) the mcp_service role and assign its 35 capabilities.
+     * Create (if missing) the mcp_service role and assign its 36 capabilities.
      *
      * @param bool $resetextra When true, all previously granted role
      *                          capabilities are deleted before the 35 are assigned.

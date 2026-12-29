@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "moodle-rag": {
+      "type": "stdio",
+      "command": "/home/master/.local/bin/uv",
+      "args": [
+        "--directory",
+        "${workspaceFolder}/.tools/moodle-rag",
+        "run",
+        "server.py"
+      ],
+      "env": {
+        "FASTEMBED_CACHE_PATH": "${workspaceFolder}/.tools/moodle-rag/fastembed_cache"
+      }
+    }
+  }
+}

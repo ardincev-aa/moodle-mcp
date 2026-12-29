@@ -124,7 +124,7 @@
 
 Идемпотентный цикл: `find_or_create_category` → `ensure_course` → импорт inline-XML quiz → `populate_course` (+ `delete_empty_sections` при `remove_empty_sections=true`). Детали схемы — §1.11.1.
 
-- `mode="replace"` — обновляет модули целевых секций на месте (сохранение `cmid`/`instance`), удаляет отсутствующие в схеме модули (включая непереданные секции с `section > 0`); `mode="append"` — только добавляет.
+- `mode="replace"` — обновляет перечисленные модули на месте (сохранение `cmid`/`instance`); **не удаляет** модули и секции, не упомянутые в `sections[]` (v0.13.0 / #77). Пустой `sections=[]` отклоняется до сетевых вызовов (`errorcode=emptyreplace` в MCP, `populateerror_emptyreplace` в WS). `mode="append"` — только добавляет.
 - `allow_shrink=true` — разрешить `replace` quiz меньшим числом вопросов (иначе `quizshrinkblocked`).
 - `visible_on_create` — видимость курса только при создании (0 скрыт / 1 виден).
 - Повтор непустого `idnumber` внутри схемы (`modules` всех секций) → `ValidationError` → `ToolFailure` до сетевых вызовов (#58).
@@ -137,12 +137,12 @@
 |---|---|
 | `CourseSchema` | `shortname` (≥1), `fullname` (≥1), `summary`, `sections[]`, `remove_empty_sections=false` |
 | `CourseSectionSchema` | `sectionnum` (`-1`..`200`, default `-1`), `name`, `summary`, `visible` 0\|1, `modules[]` |
-| `LabelModule` | `type="label"`, `content`, `content_format` (`"markdown"`/`"html"`, default `"markdown"`), `visible`, `idnumber` |
+| `LabelModule` | `type="label"`, `content`, `content_format` (`"markdown"`/`"html"`, default `"markdown"`), `visible`, `idnumber` — канонический текст в `content` (дублируется в `intro` для legacy-клиентов) |
 | `PageModule` | `type="page"`, `name`, `intro`, `content`, `content_format` (`"markdown"`/`"html"`, default `"markdown"`), `visible`, `idnumber` |
 | `BookModule` | `type="book"`, `name`, `intro`, `chapters[]` (`title`, `content`, `subchapter` 0\|1, `content_format` `"markdown"`/`"html"`, default `"markdown"`), `visible`, `idnumber` |
 | `ResourceModule` | `type="resource"`, `name`, `intro`, `file_path`, `display` 0..6, `visible`, `idnumber` |
 | `UrlModule` | `type="url"`, `name`, `intro`, `externalurl` (http/https, валидируется), `display` 0..6, `visible`, `idnumber` |
-| `QuizModule` | `type="quiz"`, `name`, `intro`, `question_ids[]` **XOR** `xmlcontent`, `maxgrade` (> 0, default 10.0), `visible`, `idnumber` |
+| `QuizModule` | `type="quiz"`, `name`, `intro`, `question_ids[]` **XOR** `xmlcontent`, `maxgrade` (> 0, default 10.0), `visible`, `idnumber`. Пропуск `intro`/`visible`/`maxgrade` не отправляет эти ключи в `populate_course` (обновление сохраняет текущие значения; создание применяет PHP-дефолты). Явные `""`, `visible=0` и `visible=1` передаются. |
 | `AssignModule` | `type="assign"`, `name`, `intro`, `duedate` (≥ 0), `allowsubmissionsfromdate` (≥ 0), `grade` (> 0, default 100.0, округляется до int), `submissiontypes` (`onlinetext`/`file`/`onlinetext,file`), `visible`, `idnumber` |
 
 - `idnumber` во всех 7 моделях модулей — `str | None`, ≤ 100 символов.
@@ -160,7 +160,7 @@
 | `local_mcp_import_xml` | `moodle/question:add` | `courseid`, `xmlcontent`, `categoryname` (опц.) | `success`, `imported`, `skipped`, `categoryid`, `questionids[]`, `warnings[]` |
 
 **Структура `xmlcontent`:** тот же контракт, что в §1.2 (`validate_quiz_xml`): корень `quiz` без namespace/префикса; `<question>` — только прямые дети `<quiz>`; минимум один импортируемый вопрос (`type` ≠ `category`). Разбор: `DOMDocument::loadXML(..., LIBXML_NONET)`; проверка структуры — до поиска курса и `qformat_xml`. Отказы: `success=false`, `warnings[]` с `warningcode` `invalidxml` (битый XML, неверный корень/namespace/вложенность) или `noquestions` (пустой `<quiz>`, только `category`, нет ни одного вопроса для импорта); `warningparam` для структурных ошибок — `xmlcontent`. Тексты warning могут отличаться от Python, вердикт на фикстурах `tests/fixtures/quiz_xml/` совпадает.
-| `local_mcp_create_quiz` | пусто (`''`); права в `execute()`/`create_module()` | `courseid`, `name`, `intro`, `section`, `questionids[]`, `maxgrade` | `quizid`, `cmid`, `addedcount`, `url` (`/mod/quiz/view.php?id=<cmid>`) |
+| `local_mcp_create_quiz` | пусто (`''`); права в `execute()`/`create_module()` | `courseid`, `name`, `intro`, `section`, `questionids[]`, `maxgrade`, `visible` (0\|1, default 1) | `quizid`, `cmid`, `addedcount`, `url` (`/mod/quiz/view.php?id=<cmid>`) |
 | `local_mcp_find_or_create_category` | `moodle/category:manage` | `name`, `parentname` (опц.; родитель ищется сравнением имён в PHP — кросс-БД) | `success`, `categoryid`, `created`, `warnings[]` |
 | `local_mcp_ensure_course` | пусто (`''`); `moodle/course:create`/`:update`/`:changecategory` в `execute()` | `shortname`, `fullname`, `categoryid`, `summary` (HTML), `visible` (только при создании) | `success`, `courseid`, `created`, `visible`, `warnings[]` |
 | `local_mcp_populate_course` | пусто (`''`); `moodle/course:manageactivities`, `mod/<modtype>:addinstance`, `moodle/question:useall` | `courseid`, `mode` (`replace`/`append`), `sections[]` -> `modules[]`: `modname` (`label`/`page`/`book`/`resource`/`url`/`quiz`/`assign`), `name`, `intro`, `content`, `visible`, `idnumber`, `chapters[]` (book), `draftitemid`+`display` (resource), `externalurl`+`display` (url), `questionids[]`+`maxgrade` (quiz), `duedate`+`allowsubmissionsfromdate`+`grade`+`submissiontypes` (assign); верхний уровень `allow_shrink` (bool, default `false`) | `success`, `courseid`, `sectionsprocessed`, `modulescreated`, `modulesupdated`, `modulesdeleted`, `modules[]`, `warnings[]` |
@@ -170,7 +170,7 @@
 
 Особенности `local_mcp_update_module`: параметры `name`/`intro`/`content`/`externalurl`/`display`/`visible` принимают `null` (`VALUE_DEFAULT`): отсутствующее значение → поле остаётся из БД, явная пустая строка `intro`/`content` → очистка поля; `visible` применяется, только если передан и отличается от текущего (`set_coursemodule_visible()`). Файлы модулей не затрагиваются: `introeditor['itemid'] = IGNORE_FILE_MERGE` (filearea `mod_<name>/intro` сохраняется), главы `book` обновляются in-place.
 
-Особенности `local_mcp_populate_course`: повтор непустого `idnumber` **внутри входящего payload** — первый модуль остаётся, последующие дубли пропускаются с warning `populateidnumberdup` (#58); изменение `summary` секции сохраняется, пустой `summary` очищает поле (#63).
+Особенности `local_mcp_populate_course`: повтор непустого `idnumber` **внутри входящего payload** — первый модуль остаётся, последующие дубли пропускаются с warning `populateidnumberdup` (#58); изменение `summary` секции сохраняется, пустой `summary` очищает поле (#63). `mode=replace` с `sections=[]` → `success=false`, `populateerror_emptyreplace`. Label: `content`/`intro` с `null` по умолчанию (пропуск сохраняет текст); пустые WS-дефолты не очищают хранимый текст. Quiz: пропуск `intro`/`visible`/`maxgrade` (`null`) сохраняет текущие значения при обновлении; при создании действуют дефолты `intro=""`, `visible=1`, `maxgrade=10`. Две версии одной записи банка в новом quiz отклоняются (`quizstructureblocked`). Один вызов `populate_course` выполняется в делегированной транзакции Moodle; при сбое возможен частичный отказ (`populatepartial`). Цикл `build_or_update_course` — отдельные WS без общей транзакции: при ошибке после `ensure_course` эффекты предыдущих шагов сохраняются (поле `completed_stages` в `ToolFailure`). Quiz `visible` при создании/обновлении через populate; смена видимости требует `moodle/course:activityvisibility`.
 
 ### 2.2. Чтение
 

@@ -25,6 +25,9 @@ class ToolFailure(TypedDict):
     success: Literal[False]
     error: str
     errorcode: NotRequired[str]
+    completed_stages: NotRequired[list[str]]
+    courseid: NotRequired[int]
+    categoryid: NotRequired[int]
 
 
 def _failure(message: str, errorcode: str = "") -> ToolFailure:

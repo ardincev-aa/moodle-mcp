@@ -329,7 +329,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                     "modname": "label",
                     "name": name,
                     "intro": text,
-                    "content": "",
+                    "content": text,
                     "visible": int(module.visible),
                     "idnumber": module.idnumber or "",
                 }
@@ -392,18 +392,22 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                 }
             )
         elif isinstance(module, QuizModule):
-            modules.append(
-                {
-                    "modname": "quiz",
-                    "name": module.name,
-                    "intro": markdown_to_html(module.intro),
-                    "content": "",
-                    "visible": int(module.visible),
-                    "idnumber": module.idnumber or "",
-                    "questionids": list(module.question_ids),
-                    "maxgrade": float(module.maxgrade),
-                }
-            )
+            quizpayload: dict[str, object] = {
+                "modname": "quiz",
+                "name": module.name,
+                "content": "",
+                "idnumber": module.idnumber or "",
+                "questionids": list(module.question_ids),
+            }
+            # Omit unset fields so PHP keeps stored intro/visible/maxgrade on update.
+            # Create path still applies PHP defaults when the keys are absent.
+            if "intro" in module.model_fields_set:
+                quizpayload["intro"] = markdown_to_html(module.intro)
+            if "visible" in module.model_fields_set:
+                quizpayload["visible"] = int(module.visible)
+            if "maxgrade" in module.model_fields_set:
+                quizpayload["maxgrade"] = float(module.maxgrade)
+            modules.append(quizpayload)
         elif isinstance(module, AssignModule):
             modules.append(
                 {
