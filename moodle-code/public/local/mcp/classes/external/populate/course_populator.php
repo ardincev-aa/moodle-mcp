@@ -36,7 +36,7 @@ require_once($CFG->dirroot . '/course/modlib.php');
  */
 class course_populator {
     /** Maximum explicitly numbered section a schema may request (guard against runaway creation). */
-    private const MAX_SECTION_NUM = 200;
+    public const MAX_SECTION_NUM = 200;
 
     /**
      * Populate the course sections according to the validated schema.
@@ -59,33 +59,51 @@ class course_populator {
         array $allsections,
         array &$warnings
     ): array {
+        global $DB;
+
+        if ($mode === 'replace' && $sections === []) {
+            return self::failure(
+                'emptyreplace',
+                'sections',
+                get_string('populateerror_emptyreplace', 'local_mcp')
+            );
+        }
+
+        try {
+            $prepared = population_plan::prepare($course, (array) $sections, $allsections, $mode, $allowshrink);
+        } catch (\required_capability_exception $e) {
+            throw $e;
+        } catch (\moodle_exception $e) {
+            if ($e->errorcode === 'quizshrinkblocked') {
+                throw $e;
+            }
+            debugging('MCPPopulateCourse plan failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            return self::failure('populatedb', 'sections', get_string('populateerror_db', 'local_mcp'));
+        }
+        if (!empty($prepared['failure'])) {
+            return $prepared['failure'];
+        }
+        if (!empty($prepared['planwarnings'])) {
+            foreach ($prepared['planwarnings'] as $planwarning) {
+                $warnings[] = $planwarning;
+            }
+        }
+
+        $claimedidnumbers = $prepared['claimedidnumbers'];
+        $duplicateidnumberpositions = $prepared['duplicateidnumberpositions'];
+        $idnumberindex = $prepared['idnumberindex'];
+        $bindings = $prepared['bindings'];
+
         $modulescreated = 0;
         $modulesupdated = 0;
         $modulesdeleted = 0;
         $sectionsprocessed = 0;
-        // Ids of the sections carried by the request: replace mode cleans up every other section.
-        $processedsectionids = [];
         // Per-module action report for the response (action + final cmid of every module).
         $modulereport = [];
 
-        // A module declaring an idnumber may be matched in another section, so its current row
-        // must survive the leftover cleanup of the section it still belongs to.
-        $claimedidnumbers = self::collect_claimed_idnumbers((array) $sections);
-        // Intra-payload duplicate idnumbers: the first module keeps the idnumber, later ones are skipped.
-        $duplicateidnumberpositions = self::collect_duplicate_idnumber_positions((array) $sections, $warnings);
-        // Course-wide idnumber index (replace mode only): built once so a renamed or moved
-        // activity keeps its cmid; process_module() refreshes it after every move.
-        $idnumberindex = [];
-        if ($mode === 'replace') {
-            try {
-                $idnumberindex = self::index_course_modules_by_idnumber(get_fast_modinfo($course));
-            } catch (\moodle_exception $e) {
-                debugging('MCPPopulateCourse idnumber index failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
-                return self::failure('populatedb', 'sections', get_string('populateerror_db', 'local_mcp'));
-            }
-        }
-
-        foreach ((array) $sections as $index => $rawsection) {
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            foreach ((array) $sections as $index => $rawsection) {
             $name = isset($rawsection['name']) ? (string) $rawsection['name'] : '';
             // Absent/null summary means "keep the stored one" (#64); an explicit empty string
             // still clears the stored summary (#63).
@@ -113,6 +131,7 @@ class course_populator {
                 $warnings
             );
             if ($sectionresult['failure'] !== null) {
+                $transaction->rollback($sectionresult['failure']);
                 return $sectionresult['failure'];
             }
             if ($sectionresult['section'] === null) {
@@ -137,7 +156,13 @@ class course_populator {
                 } catch (\moodle_exception $e) {
                     debugging('MCPPopulateCourse modinfo fetch failure (course ' . $courseid . '): ' .
                         $e->getMessage(), DEBUG_DEVELOPER);
-                    return self::failure('populatedb', 'sections[' . $index . ']', get_string('populateerror_db', 'local_mcp'));
+                    $failure = self::failure(
+                        'populatedb',
+                        'sections[' . $index . ']',
+                        get_string('populateerror_db', 'local_mcp')
+                    );
+                    $transaction->rollback($failure);
+                    return $failure;
                 }
 
                 // Build a FIFO map keyed by "modname|name" so duplicate names are matched in order.
@@ -153,6 +178,8 @@ class course_populator {
                     // The idnumber was already claimed by an earlier module of this request.
                     continue;
                 }
+                $bindingkey = $index . ':' . $mindex;
+                $modulebinding = $bindings[$bindingkey] ?? null;
                 $failure = self::process_module(
                     $course,
                     (object) $section,
@@ -167,20 +194,20 @@ class course_populator {
                     $modulesupdated,
                     $index,
                     $mindex,
-                    $idnumberindex
+                    $idnumberindex,
+                    $modulebinding
                 );
                 if ($failure !== null) {
+                    $transaction->rollback($failure);
                     return $failure;
                 }
             }
 
-            // Replace mode leftovers: delete existing modules that the schema did not match.
+            // Replace mode: keep schema-unmatched modules in the section sequence (v0.13 — no implicit delete).
             if ($mode === 'replace') {
-                self::delete_leftover_modules(
+                self::preserve_leftover_modules(
                     $existingcmlist,
                     $orderedcmids,
-                    $warnings,
-                    $modulesdeleted,
                     $claimedidnumbers
                 );
 
@@ -200,27 +227,36 @@ class course_populator {
 
             // Reaching this point means the section carried by the request was resolved and processed.
             $sectionsprocessed++;
-            $processedsectionids[] = (int) $section->id;
         }
 
-        // Replace mode describes the whole course: sections absent from the request are treated
-        // as empty, so their managed modules are deleted here (section 0 is never a target).
-        if ($mode === 'replace') {
-            try {
-                self::delete_modules_in_untouched_sections(
-                    $course,
-                    $allsections,
-                    $processedsectionids,
-                    $claimedidnumbers,
-                    $warnings,
-                    $modulesdeleted
-                );
-            } catch (\Throwable $e) {
-                debugging(
-                    'MCPPopulateCourse untouched-section cleanup failure: ' . $e->getMessage(),
-                    DEBUG_DEVELOPER
-                );
+            $transaction->allow_commit();
+        } catch (\required_capability_exception $e) {
+            $transaction->rollback($e);
+            throw $e;
+        } catch (\moodle_exception $e) {
+            if ($e->errorcode === 'quizshrinkblocked') {
+                $transaction->rollback($e);
+                throw $e;
             }
+            if ($e->errorcode === 'quizstructureblocked') {
+                $transaction->rollback($e);
+                throw $e;
+            }
+            debugging('MCPPopulateCourse transaction failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            $transaction->rollback($e);
+            return self::failure(
+                'populatepartial',
+                'sections',
+                get_string('populateerror_partial', 'local_mcp')
+            );
+        } catch (\Throwable $e) {
+            debugging('MCPPopulateCourse transaction failure: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            $transaction->rollback($e);
+            return self::failure(
+                'populatepartial',
+                'sections',
+                get_string('populateerror_partial', 'local_mcp')
+            );
         }
 
         // One cache rebuild for the whole run keeps the course view consistent afterwards.
@@ -534,11 +570,40 @@ class course_populator {
     }
 
     /**
+     * Append unmatched managed modules to the section sequence instead of deleting them.
+     *
+     * @param array $existingcmlist FIFO map of unused existing modules.
+     * @param array &$orderedcmids Final cmid sequence of the section.
+     * @param array $claimedidnumbers Idnumbers claimed by another section of the request.
+     */
+    public static function preserve_leftover_modules(
+        array $existingcmlist,
+        array &$orderedcmids,
+        array $claimedidnumbers = []
+    ): void {
+        foreach ($existingcmlist as $leftovercms) {
+            foreach ((array) $leftovercms as $leftovercm) {
+                $cmidtodelete = (int) $leftovercm->id;
+                $modname = mb_strtolower(trim((string) $leftovercm->modname));
+                $idnumber = trim((string) ($leftovercm->idnumber ?? ''));
+                if ($idnumber !== '' && !empty($claimedidnumbers[$modname . '|' . mb_strtolower($idnumber)])) {
+                    if (!in_array($cmidtodelete, $orderedcmids, true)) {
+                        $orderedcmids[] = $cmidtodelete;
+                    }
+                    continue;
+                }
+                if ($cmidtodelete > 0 && !in_array($cmidtodelete, $orderedcmids, true)) {
+                    $orderedcmids[] = $cmidtodelete;
+                }
+            }
+        }
+    }
+
+    /**
      * Delete the existing modules of a section that the schema did not match (replace mode).
      *
-     * Modules whose delete fails are remembered and appended to the ordered sequence so the
-     * reorder step of the caller can keep them attached to the course page: they still exist in
-     * course_modules, so dropping them from the sequence would hide them from the course view.
+     * Legacy helper retained for tests and future explicit delete flows; populate v0.13 does not
+     * call this during replace.
      *
      * @param array $existingcmlist FIFO map of unused existing modules ("modname|name" => cm list).
      * @param array &$orderedcmids Final cmid sequence of the section, extended with failed deletes.
@@ -620,6 +685,7 @@ class course_populator {
      * @param int $index Request section index, used in error items.
      * @param int $mindex Module index inside the section, used in error items.
      * @param array &$idnumberindex Course-wide idnumber index ("modname|idnumber" => cm list).
+     * @param array|null $modulebinding Optional plan binding (plannedcmid, quizaction).
      * @return array|null Failure payload for a short circuit, null when the module was handled.
      */
     public static function process_module(
@@ -636,7 +702,8 @@ class course_populator {
         int &$modulesupdated,
         int $index,
         int $mindex,
-        array &$idnumberindex
+        array &$idnumberindex,
+        ?array $modulebinding = null
     ): ?array {
         try {
             $modname = mb_strtolower(trim((string) ($module['modname'] ?? '')));
@@ -645,7 +712,35 @@ class course_populator {
             // Replace mode, stage 1: an explicit idnumber identifies the module course-wide, so a
             // renamed or moved activity keeps its cmid instead of being recreated elsewhere.
             $matchedcm = null;
-            if ($mode === 'replace') {
+            $bindinglocked = $mode === 'replace'
+                && $modulebinding !== null
+                && array_key_exists('plannedcmid', $modulebinding);
+            if ($mode === 'replace' && $bindinglocked) {
+                $plannedcmid = $modulebinding['plannedcmid'];
+                if ($plannedcmid === null) {
+                    $matchedcm = null;
+                } else {
+                    try {
+                        $plannedcm = get_fast_modinfo($course)->get_cm((int) $plannedcmid);
+                    } catch (\moodle_exception $e) {
+                        return self::failure(
+                            'populatepartial',
+                            'sections[' . $index . '][modules][' . $mindex . ']',
+                            get_string('populateerror_partial', 'local_mcp')
+                        );
+                    }
+                    if (mb_strtolower(trim((string) $plannedcm->modname)) !== $modname) {
+                        return self::failure(
+                            'populatepartial',
+                            'sections[' . $index . '][modules][' . $mindex . ']',
+                            get_string('populateerror_partial', 'local_mcp')
+                        );
+                    }
+                    $matchedcm = $plannedcm;
+                    self::remove_cm_from_existing_list($existingcmlist, (int) $plannedcm->id);
+                    $matchedcm = self::move_matched_module($course, $section, $matchedcm, $idnumberindex);
+                }
+            } else if ($mode === 'replace') {
                 $requestedidnumber = trim((string) ($module['idnumber'] ?? ''));
                 if ($requestedidnumber !== '') {
                     $idnumberkey = $modname . '|' . mb_strtolower($requestedidnumber);
@@ -665,19 +760,11 @@ class course_populator {
             }
 
             // Replace mode, stage 2 (fallback): consume the first unused existing module with the
-            // same (modname, name).
-            if ($mode === 'replace' && $matchedcm === null) {
+            // same (modname, name). Skipped when the plan already locked create-vs-update.
+            if ($mode === 'replace' && $matchedcm === null && !$bindinglocked) {
                 if ($modname === 'label') {
-                    // Labels are matched by their effective text, because their module name is not
-                    // stable: an unchanged label keeps its cmid, while changed content produces a
-                    // different hash and falls through to creation (old label becomes a leftover).
-                    $labelcontent = trim((string) ($module['content'] ?? ''));
-                    if ($labelcontent === '') {
-                        $labelcontent = trim((string) ($module['intro'] ?? ''));
-                    }
-                    if ($labelcontent === '') {
-                        $labelcontent = trim((string) ($module['name'] ?? ''));
-                    }
+                    // Match using the same resolved text as create/update (label_text::resolve).
+                    $labelcontent = label_text::resolve($module, null);
                     $key = 'label|#' . self::label_match_key($labelcontent);
                 } else {
                     $key = $modname . '|' . content_helper::collation_key((string) ($module['name'] ?? ''));
@@ -704,8 +791,7 @@ class course_populator {
                     // A capability rejection must abort the request, not be reported as a DB error.
                     throw $e;
                 } catch (\Throwable $e) {
-                    if ($e instanceof \moodle_exception && $e->errorcode === 'quizshrinkblocked') {
-                        // The truncation gate is a hard refusal: reject the whole request.
+                    if ($e instanceof \moodle_exception && in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)) {
                         throw $e;
                     }
                     debugging('MCPPopulateCourse module update failure in sections[' . $index . '][' . $mindex .
@@ -757,9 +843,7 @@ class course_populator {
             // a "DB error" failure that silently loses the affected module.
             throw $e;
         } catch (\moodle_exception $e) {
-            if ($e->errorcode === 'quizshrinkblocked') {
-                // The truncation gate is a hard refusal (issue #43): let it propagate as-is so the
-                // caller sees the real reason and the allow_shrink hint instead of a generic DB error.
+            if (in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)) {
                 throw $e;
             }
             debugging('MCPPopulateCourse module dispatch failure in sections[' . $index . '][' . $mindex .

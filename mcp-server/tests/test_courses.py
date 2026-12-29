@@ -525,6 +525,100 @@ def test_build_or_update_course_empty_args_tool_failure() -> None:
         assert res["success"] is False
 
 
+def test_build_or_update_course_populate_failure_skips_section_cleanup() -> None:
+    """При ошибке populate_course не вызывается delete_empty_sections; этапы в ToolFailure."""
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(parse_qsl(request.content.decode()))
+        function = params.get("wsfunction", "")
+        calls.append(function)
+        if function == "local_mcp_find_or_create_category":
+            return httpx.Response(
+                200,
+                json={"success": True, "categoryid": 3, "created": False, "warnings": []},
+            )
+        if function == "local_mcp_ensure_course":
+            return httpx.Response(
+                200,
+                json={"success": True, "courseid": 55, "created": True, "warnings": []},
+            )
+        if function == "local_mcp_populate_course":
+            return httpx.Response(
+                200,
+                json={
+                    "success": False,
+                    "errorcode": "populatepartial",
+                    "error": "rolled back",
+                    "warnings": [
+                        {
+                            "warningcode": "populatepartial",
+                            "item": "sections",
+                            "message": "partial",
+                        }
+                    ],
+                },
+            )
+        raise AssertionError(f"unexpected wsfunction {function}")
+
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "late-fail",
+            "fullname": "Late Fail",
+            "remove_empty_sections": True,
+            "sections": [
+                {
+                    "sectionnum": 1,
+                    "modules": [
+                        {
+                            "type": "page",
+                            "name": "P",
+                            "content": "<p>x</p>",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    result = _build_or_update_course_impl(
+        make_settings(),
+        "late-fail",
+        "Late Fail",
+        "Категория",
+        schema,
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert "local_mcp_delete_empty_sections" not in calls
+    assert result.get("completed_stages") == ["category", "course", "populate"]
+    assert result.get("courseid") == 55
+    assert result.get("categoryid") == 3
+
+
+def test_build_or_update_course_empty_replace_rejected_before_network() -> None:
+    """replace с пустым sections[] → ToolFailure emptyreplace без WS-вызовов."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(dict(parse_qsl(request.content.decode())).get("wsfunction", ""))
+        raise AssertionError("network must not be used")
+
+    schema = CourseSchema.model_validate({"shortname": "c", "fullname": "C", "sections": []})
+    result = _build_or_update_course_impl(
+        make_settings(),
+        "c",
+        "C",
+        "Категория",
+        schema,
+        mode="replace",
+        moodle_transport=httpx.MockTransport(handler),
+    )
+    assert result["success"] is False
+    assert result.get("errorcode") == "emptyreplace"
+    assert calls == []
+
+
 def test_build_or_update_course_moodle_api_error_propagated() -> None:
     """MoodleApiError (success=false) преобразуется в ToolFailure с errorcode."""
 
@@ -550,7 +644,13 @@ def test_build_or_update_course_moodle_api_error_propagated() -> None:
             },
         )
 
-    schema = CourseSchema.model_validate({"shortname": "c", "fullname": "C"})
+    schema = CourseSchema.model_validate(
+        {
+            "shortname": "c",
+            "fullname": "C",
+            "sections": [{"sectionnum": 0, "modules": []}],
+        }
+    )
     result = _build_or_update_course_impl(
         make_settings(),
         "c",
@@ -2203,6 +2303,35 @@ def test_course_schema_idnumber_validates() -> None:
                 ],
             }
         )
+
+
+def test_section_to_payload_label_content_canonical() -> None:
+    """label: канонический текст в content; intro дублируется для совместимости; Markdown → HTML."""
+    md_section = CourseSectionSchema(
+        sectionnum=0,
+        modules=[LabelModule(type="label", content="# Заголовок", content_format="markdown")],
+    )
+    md_payload = section_to_payload(md_section)["modules"][0]
+    assert md_payload["modname"] == "label"
+    assert md_payload["content"] == "<h1>Заголовок</h1>"
+    assert md_payload["intro"] == md_payload["content"]
+    assert md_payload["name"]  # сгенерировано из текста
+
+    html_section = CourseSectionSchema(
+        sectionnum=0,
+        modules=[
+            LabelModule(
+                type="label",
+                content="<p>HTML</p>",
+                content_format="html",
+                idnumber="LBL-1",
+            ),
+        ],
+    )
+    html_payload = section_to_payload(html_section)["modules"][0]
+    assert html_payload["content"] == "<p>HTML</p>"
+    assert html_payload["intro"] == "<p>HTML</p>"
+    assert html_payload["idnumber"] == "LBL-1"
 
 
 def test_section_to_payload_emits_idnumber() -> None:

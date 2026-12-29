@@ -16,6 +16,9 @@
 
 namespace local_mcp\external;
 
+use local_mcp\external\populate\quiz_plan;
+use local_mcp\external\populate\quiz_slots;
+
 use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
@@ -134,6 +137,12 @@ class create_quiz extends external_api {
                 [],
             ),
             'maxgrade' => new external_value(PARAM_FLOAT, 'Maximum grade for the quiz activity', VALUE_DEFAULT, 10.0),
+            'visible' => new external_value(
+                PARAM_INT,
+                'Whether the quiz activity is visible on the course page (0 or 1)',
+                VALUE_DEFAULT,
+                1
+            ),
         ]);
     }
 
@@ -163,6 +172,7 @@ class create_quiz extends external_api {
      * @param int $section Section number for placement (0 = top section).
      * @param array $questionids Question ids to attach.
      * @param float $maxgrade Maximum activity grade.
+     * @param int $visible Activity visibility (0 or 1).
      * @return array {success, quizid, cmid, url, addedcount, warnings}
      */
     public static function execute(
@@ -171,7 +181,8 @@ class create_quiz extends external_api {
         string $intro = '',
         int $section = 1,
         array $questionids = [],
-        float $maxgrade = 10.0
+        float $maxgrade = 10.0,
+        int $visible = 1
     ): array {
         global $DB;
 
@@ -182,6 +193,7 @@ class create_quiz extends external_api {
             'section' => (int) $section,
             'questionids' => array_values(array_map('intval', is_array($questionids) ? $questionids : [])),
             'maxgrade' => (float) $maxgrade,
+            'visible' => (int) $visible,
         ]);
 
         $courseid = (int) $params['courseid'];
@@ -190,6 +202,7 @@ class create_quiz extends external_api {
         $section = (int) $params['section'];
         $questionids = (array) $params['questionids'];
         $maxgrade = (float) $params['maxgrade'];
+        $visible = max(0, min(1, (int) $params['visible']));
         if ($name === '') {
             return self::failure('createquizfailed', 'name', get_string('createquizerror_emptyname', 'local_mcp'));
         }
@@ -238,7 +251,7 @@ class create_quiz extends external_api {
             'intro' => $intro,
             'introformat' => FORMAT_HTML,
             'section' => max(0, (int) $section),
-            'visible' => 1,
+            'visible' => $visible,
             // No groups: the whole class sees one shared quiz.
             'groupmode' => 0,
             'groupingid' => 0,
@@ -404,7 +417,34 @@ class create_quiz extends external_api {
         $warnings = [];
 
         // Note: mod/quiz:manage is declared for CONTEXT_MODULE only, so it must be checked at module level.
-        require_capability('mod/quiz:manage', \context_module::instance((int) $cm->id));
+        $modcontext = \context_module::instance((int) $cm->id);
+        require_capability('mod/quiz:manage', $modcontext);
+
+        $targetvisible = $visible >= 0 ? max(0, min(1, $visible)) : (int) $cm->visible;
+        if ($targetvisible !== (int) $cm->visible) {
+            require_capability('moodle/course:activityvisibility', $modcontext);
+        }
+
+        $qids = self::sanitize_question_ids($questionids);
+        try {
+            $slotplan = quiz_plan::inspect((int) $cmid, $questionids, $allowshrink);
+        } catch (\moodle_exception $e) {
+            if ($e->errorcode === 'quizshrinkblocked') {
+                throw $e;
+            }
+            return self::update_failure(
+                'quizstructureblocked',
+                $name,
+                get_string('quizstructureblocked', 'local_mcp')
+            );
+        }
+        if (($slotplan['action'] ?? '') === 'blocked') {
+            return self::update_failure(
+                'quizstructureblocked',
+                $name,
+                (string) ($slotplan['message'] ?? get_string('quizstructureblocked', 'local_mcp'))
+            );
+        }
 
         // Refresh the module metadata in place: cmid and instance stay untouched.
         try {
@@ -442,59 +482,11 @@ class create_quiz extends external_api {
             );
         }
 
-        // Rebuild the question slots only when no attempt data would be destroyed.
+        // Apply slot changes only when the pre-flight plan allows a rebuild.
         try {
-            if (!quiz_has_attempts((int) $quiz->id)) {
-                $structure = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
-                $qids = self::sanitize_question_ids($questionids);
-                // Truncation gate: replacing a populated quiz with fewer questions silently destroys
-                // slots, so refuse unless the caller explicitly allows the shrink.
-                $existingcount = count(array_column($structure->get_slots(), 'slot'));
-                $incomingcount = count($qids);
-                if (
-                    $qids !== [] && $existingcount > 0 && $incomingcount < $existingcount
-                    && !$allowshrink
-                ) {
-                    throw new \moodle_exception(
-                        'quizshrinkblocked',
-                        'local_mcp',
-                        '',
-                        (object) ['existing' => $existingcount, 'incoming' => $incomingcount]
-                    );
-                }
-                // An empty question list must not wipe an existing quiz: keep the current slots.
-                if ($qids !== []) {
-                    $slotnumbers = array_column($structure->get_slots(), 'slot');
-                    rsort($slotnumbers);
-                    foreach ($slotnumbers as $sn) {
-                        // Note: remove_slot() mutates the in-memory structure (it shifts the remaining
-                        // slots and drops question metadata), so take a fresh snapshot for every removal
-                        // instead of reusing one and hitting stale question keys.
-                        $snapshot = \mod_quiz\quiz_settings::create((int) $quiz->id)->get_structure();
-                        $snapshot->remove_slot((int) $sn);
-                    }
-                }
-
-                $quiz->cmid = (int) $cmid;
-                foreach ($qids as $qid) {
-                    try {
-                        // Enforce per-question capability: only questions the user is allowed to use.
-                        question_require_capability_on($qid, 'use');
-                        quiz_add_quiz_question($qid, $quiz);
-                    } catch (\moodle_exception | \coding_exception $e) {
-                        debugging(
-                            'MCPCreateQuiz update could not attach question ' . $qid . ': ' . $e->getMessage(),
-                            DEBUG_DEVELOPER
-                        );
-                        $warnings[] = [
-                            'warningcode' => 'createquizerrorquestionadd',
-                            'item' => 'questionids[' . $qid . ']',
-                            'message' => get_string('createquizerror_questionadd', 'local_mcp'),
-                        ];
-                    }
-                }
-            } else {
-                // Attempts exist: slots cannot be rebuilt safely, only settings were updated.
+            if (($slotplan['action'] ?? '') === 'rebuild' && $qids !== []) {
+                quiz_slots::replace($quiz, (int) $cmid, $qids, $warnings);
+            } else if (!empty($slotplan['preserveattempts']) && $qids !== []) {
                 $warnings[] = [
                     'warningcode' => 'populatequizattempts',
                     'item' => $name,
@@ -516,7 +508,7 @@ class create_quiz extends external_api {
         } catch (\Throwable $e) {
             // The truncation gate is a hard refusal: let it propagate so the caller can reject
             // the whole request instead of reporting a generic update failure.
-            if ($e instanceof \moodle_exception && $e->errorcode === 'quizshrinkblocked') {
+            if ($e instanceof \moodle_exception && in_array($e->errorcode, ['quizshrinkblocked', 'quizstructureblocked'], true)) {
                 throw $e;
             }
             debugging(
@@ -589,7 +581,7 @@ class create_quiz extends external_api {
      * @param mixed $questionids Raw parameter value from validate_parameters().
      * @return list<int> Unique positive question ids in stable order.
      */
-    protected static function sanitize_question_ids(mixed $questionids): array {
+    public static function sanitize_question_ids(mixed $questionids): array {
         if (!is_array($questionids)) {
             return [];
         }

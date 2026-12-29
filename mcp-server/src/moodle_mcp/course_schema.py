@@ -329,7 +329,7 @@ def section_to_payload(section: CourseSectionSchema) -> dict[str, object]:
                     "modname": "label",
                     "name": name,
                     "intro": text,
-                    "content": "",
+                    "content": text,
                     "visible": int(module.visible),
                     "idnumber": module.idnumber or "",
                 }

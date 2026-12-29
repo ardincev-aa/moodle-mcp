@@ -41,6 +41,7 @@ class quiz_helper {
      * @param string $intro Quiz intro (HTML).
      * @param array $questionids Question ids to place into the quiz.
      * @param float $maxgrade Maximum grade of the quiz.
+     * @param int $visible Activity visibility (0 or 1).
      * @param array &$warnings Warning list, appended on recoverable failures.
      * @return array|false ['cmid' => int, 'instance' => int] on success, false on failure.
      */
@@ -51,6 +52,7 @@ class quiz_helper {
         string $intro,
         array $questionids,
         float $maxgrade,
+        int $visible,
         array &$warnings
     ): array|false {
         try {
@@ -60,7 +62,8 @@ class quiz_helper {
                 $intro,
                 (int) $section->section,
                 $questionids,
-                (float) $maxgrade
+                (float) $maxgrade,
+                max(0, min(1, $visible))
             );
         } catch (\required_capability_exception $e) {
             // Do not swallow a capability rejection: it must abort the whole populate run.

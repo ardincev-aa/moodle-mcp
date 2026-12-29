@@ -78,6 +78,8 @@ $string['populateerror_bookchaptersfailed'] = 'Не удалось записа�
 $string['populateerror_bookchapterssyncfailed'] = 'Не удалось синхронизировать главы книги в обновлённом экземпляре книги. Подробности смотрите в логах сервера.';
 $string['populateerror_courseinvalid'] = 'Указанный курс не найден или недоступен.';
 $string['populateerror_db'] = 'При наполнении курса произошла ошибка базы данных. Подробности смотрите в логах сервера.';
+$string['populateerror_emptyreplace'] = 'Режим replace с пустым списком секций запрещён.';
+$string['populateerror_partial'] = 'Наполнение курса не удалось завершить безопасно; все изменения этого запроса отменены.';
 $string['populateerror_idnumberdup'] = 'Несколько модулей используют этот idnumber; используется сопоставление по имени.';
 $string['populateerror_idnumbertoolong'] = 'Idnumber активности превышает 100 символов и не был применён.';
 $string['populateerror_invalidmode'] = 'Неподдерживаемый режим наполнения: допускаются только "replace" и "append".';
@@ -95,6 +97,7 @@ $string['populateerror_urlrequired'] = 'Для активности url обяз
 
 $string['privacy:metadata'] = 'Плагин local_mcp не хранит персональные данные в собственных таблицах. Он читает и записывает данные курсов Moodle через веб-сервисы.';
 $string['quizshrinkblocked'] = 'Отказ уменьшить тест с {$a->existing} до {$a->incoming} вопроса(ов). Передайте allow_shrink=true, чтобы разрешить это.';
+$string['quizstructureblocked'] = 'Структуру теста нельзя безопасно изменить при текущих слотах или данных попыток.';
 $string['setupauthorisedlabel'] = 'авторизован: {$a}';
 $string['setupcheckrestprotocol'] = 'Протокол REST включён';
 $string['setupcheckrolecapabilities'] = 'Права роли (mcp_service)';

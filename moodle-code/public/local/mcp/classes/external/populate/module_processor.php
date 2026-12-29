@@ -94,16 +94,31 @@ class module_processor {
 
         // Per-module metadata is read from the validated payload: execute_parameters() declares
         // defaults for every optional field, so the array keys are always present here.
-        $intro = (string) ($module['intro'] ?? '');
-        $content = (string) ($module['content'] ?? '');
+        $intro = ($module['intro'] ?? null) === null ? '' : (string) $module['intro'];
+        $content = ($module['content'] ?? null) === null ? '' : (string) $module['content'];
         $visible = max(0, min(1, (int) ($module['visible'] ?? 1)));
+
+        if ($modtype === 'label') {
+            $labeltext = label_text::resolve($module, null);
+            $intro = $labeltext;
+            $content = $labeltext;
+        }
 
         if ($modtype === 'quiz') {
             // Quiz creation is delegated to create_quiz so the quiz logic lives in one place.
             $questionids = array_values(array_map('intval', (array) ($module['questionids'] ?? [])));
             $maxgrade = (float) ($module['maxgrade'] ?? 10.0);
 
-            return quiz_helper::create_quiz_module($course, $section, $name, $intro, $questionids, $maxgrade, $warnings);
+            return quiz_helper::create_quiz_module(
+                $course,
+                $section,
+                $name,
+                $intro,
+                $questionids,
+                $maxgrade,
+                max(0, min(1, (int) ($module['visible'] ?? 1))),
+                $warnings
+            );
         }
 
         try {
@@ -203,7 +218,10 @@ class module_processor {
         switch ($modtype) {
             case 'label':
                 // A label has no content column: its whole text is stored in the intro field.
-                $moduleinfo->intro = $content !== '' ? $content : ($intro !== '' ? $intro : $name);
+                $moduleinfo->intro = label_text::resolve(
+                    ['content' => $content, 'intro' => $intro, 'name' => $name],
+                    null
+                );
                 $moduleinfo->introformat = FORMAT_HTML;
                 break;
 
@@ -356,11 +374,11 @@ class module_processor {
                     'message' => get_string('populateerror_namerequired', 'local_mcp')];
                 return false;
             }
-            // Intro: null keeps current; '' clears.
+            // Intro: null keeps current; '' clears (non-label types).
             $intro = $introraw === null ? $currentintro : (string) $introraw;
-            // Content: null keeps current page text (label: current intro); '' clears (no $name fallback).
+            // Content: null keeps current page text; '' clears (no $name fallback).
             if ($contentraw === null) {
-                $content = ($modtype === 'label') ? $currentintro : $currentpage;
+                $content = $currentpage;
             } else {
                 $content = (string) $contentraw;
             }
@@ -382,23 +400,26 @@ class module_processor {
             $display = $displayraw === null ? $currentdisplay : max(0, min(6, (int) $displayraw));
 
             $data->name = $name;
-            $data->intro = $intro;
-            $data->introformat = FORMAT_HTML;
-            // IGNORE_FILE_MERGE makes update_moduleinfo() keep the existing intro files
-            // untouched (draft itemid 0 would wipe the mod_<name>/intro filearea).
-            $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => IGNORE_FILE_MERGE];
             $data->visible = $visible;
 
             if ($modtype === 'label') {
-                // A label has no content column: its whole text is stored in the intro field.
-                // Label stores all text in intro: content already resolved (null→current, ''→clear).
-                $data->intro = $content;
+                $labeltext = label_text::resolve($module, $currentintro);
+                $data->intro = $labeltext;
+                $data->introformat = FORMAT_HTML;
                 $data->introeditor = [
-                    'text' => $data->intro,
+                    'text' => $labeltext,
                     'format' => FORMAT_HTML,
                     'itemid' => IGNORE_FILE_MERGE,
                 ];
-            } else if ($modtype === 'page') {
+            } else {
+                $data->intro = $intro;
+                $data->introformat = FORMAT_HTML;
+                // IGNORE_FILE_MERGE makes update_moduleinfo() keep the existing intro files
+                // untouched (draft itemid 0 would wipe the mod_<name>/intro filearea).
+                $data->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => IGNORE_FILE_MERGE];
+            }
+
+            if ($modtype === 'page') {
                 // The page_update_instance() function rebuilds the serialised display options from these form
                 // fields, so restore them from the stored displayoptions array instead of dropping them.
                 $displayoptions = [];

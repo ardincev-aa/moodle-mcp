@@ -106,9 +106,9 @@ SDK `mcp` (`MCPServer`), синхронный клиент Moodle REST `httpx.Cl
 **Схема `CourseSchema`** (поля всех 7 моделей модулей и валидаторы — в `docs/API.md` §1.11.1):
 - Тексты (`summary`, `intro`, `content`, главы) задаются в Markdown и конвертируются `markdown_to_html()`: `markdown` (`extra`/`sane_lists`) + `nh3.clean()` по whitelist тегов/атрибутов.
 - `section_to_payload()` — единственная точка сериализации в payload WS; `label` name выводится из текста без тегов (`_label_name()`).
-- Матчинг модулей в `replace`: двухступенчатый — по `course_modules.idnumber`, затем по ключу `modname|name`; совпавший модуль переносится в нужную секцию (`\core_courseformat\local\cmactions::move_end_section()`, fallback `moveto_module()`) с сохранением `cmid`; дубликаты `idnumber` → `populateidnumberdup`.
+- Матчинг модулей в `replace`: по `course_modules.idnumber`, затем по ключу `modname|name` (label — хэш текста через `label_text::resolve`); совпавший модуль переносится в целевую секцию с сохранением `cmid`; дубликаты `idnumber` → `populateidnumberdup`. План `population_plan::prepare` валидирует схему до мутаций; неупомянутые модули/секции **не удаляются** (#77).
 - `QuizModule` принимает ровно один источник вопросов: `question_ids` **или** `xmlcontent`; `sectionnum = -1` — секция ищется по точному имени `name` и создаётся в конце курса.
-- Идемпотентность: курс ищется по `shortname`, категория — по имени; `mode="replace"` обновляет модули целевых секций на месте и удаляет отсутствующие в схеме (включая непереданные секции кроме секции 0), `mode="append"` только добавляет.
+- Идемпотентность: курс по `shortname`, категория по имени; `mode="replace"` обновляет перечисленные модули на месте; пустой `sections=[]` отклоняется (`emptyreplace`). Один WS `populate_course` — делегированная транзакция Moodle; цикл `build_or_update_course` — цепочка отдельных REST без общего отката (в `ToolFailure` — `completed_stages`). `delete_empty_sections` только после успешного populate.
 - Гейт усечения (#43): в `replace` уменьшение числа вопросов quiz без `allow_shrink=true` → `\moodle_exception` `errorcode='quizshrinkblocked'`; `populate_course::process_module()` пробрасывает его наружу, не маскируя под `populatedb`.
 
 ## 5. Кросс-БД правила (PostgreSQL dev → MySQL 8.4 prod)
