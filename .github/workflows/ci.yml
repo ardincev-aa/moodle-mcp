@@ -26,16 +26,17 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          python-version: "3.14"
       - name: Check uv.lock before syncing
         run: uv lock --check
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Ruff
-        run: uv run ruff check .
+        run: uv run --frozen ruff check .
       - name: Mypy
-        run: uv run mypy src
+        run: uv run --frozen mypy src
       - name: Pytest
-        run: uv run pytest
+        run: uv run --frozen pytest
   php-static:
     name: PHP static (php -l + phpcs moodle)
     runs-on: ubuntu-latest
