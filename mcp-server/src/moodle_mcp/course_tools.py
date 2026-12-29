@@ -13,12 +13,11 @@ from __future__ import annotations
 import base64
 import binascii
 from pathlib import Path
-from typing import Literal, NotRequired, cast
+from typing import Literal, NotRequired, TypedDict, cast
 from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, Field, field_validator
-from typing_extensions import TypedDict
 
 from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id
 from moodle_mcp.course_schema import (

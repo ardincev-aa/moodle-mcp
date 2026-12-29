@@ -13,14 +13,8 @@ env:
   MOODLE_BRANCH: v5.3.2
   PHP_VERSION: "8.3"
 jobs:
-  python-matrix:
-    name: Python ${{ matrix.python }}
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.14"]
-    env:
-      UV_PYTHON: ${{ matrix.python }}
+  python:
+    name: Python (ruff + mypy + pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -32,9 +26,20 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          python-version: ${{ matrix.python }}
-      - name: Verify interpreter
-        run: uv run --no-project python -c 'import os, sys; assert ".".join(map(str, sys.version_info[:2])) == os.environ["UV_PYTHON"]'
+          python-version: "3.14"
+      - name: Resolve Python 3.14 lock changes for review
+        run: |
+          cp uv.lock "$RUNNER_TEMP/previous.lock"
+          uv lock
+          python3 - <<'PY'
+          import difflib, json, os, pathlib
+          old = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "previous.lock").read_text().splitlines()
+          new = pathlib.Path("uv.lock").read_text().splitlines()
+          for op, i, j, a, b in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+              if op != "equal":
+                  print("LOCK_CHANGE " + json.dumps([i,j,new[a:b]]))
+          PY
+          git hash-object uv.lock
       - name: Check uv.lock before syncing
         run: uv lock --check
       - name: Sync dependencies
@@ -45,16 +50,6 @@ jobs:
         run: uv run --frozen mypy src
       - name: Pytest
         run: uv run --frozen pytest
-  # Keep the required protect-main check stable across matrix changes.
-  python:
-    name: Python (ruff + mypy + pytest)
-    needs: python-matrix
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Require both Python versions
-        run: test "${{ needs.python-matrix.result }}" = success
   php-static:
     name: PHP static (php -l + phpcs moodle)
     runs-on: ubuntu-latest

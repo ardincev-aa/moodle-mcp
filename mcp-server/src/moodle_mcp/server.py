@@ -25,12 +25,11 @@ import argparse
 import hmac
 import os
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Literal, NotRequired, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 import anyio
 import httpx
 from pydantic import ValidationError
-from typing_extensions import TypedDict
 
 from moodle_mcp._compat import MCPServer
 from moodle_mcp._shared import ToolFailure, _failure, _resolve_course_id

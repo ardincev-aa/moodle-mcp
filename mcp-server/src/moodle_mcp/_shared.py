@@ -8,9 +8,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, NotRequired, cast
-
-from typing_extensions import TypedDict
+from typing import Literal, NotRequired, TypedDict, cast
 
 from moodle_mcp.moodle_client import MoodleApiError, MoodleClient
 

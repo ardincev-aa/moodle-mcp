@@ -636,7 +636,6 @@ dependencies = [
     { name = "mcp", extra = ["cli"] },
     { name = "nh3" },
     { name = "pydantic-settings" },
-    { name = "typing-extensions" },
     { name = "uvicorn" },
 ]
 
@@ -655,7 +654,6 @@ requires-dist = [
     { name = "mcp", extras = ["cli"], specifier = ">=2.4.1,<2.5" },
     { name = "nh3", specifier = ">=0.2.18" },
     { name = "pydantic-settings", specifier = ">=2.4" },
-    { name = "typing-extensions", specifier = ">=4.12" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 

@@ -33,7 +33,7 @@
 |---|---|---|
 | Moodle | 5.3+ (проверено на 5.3.2), PHP 8.3 / 8.4, MySQL 8.4 или PostgreSQL 17 | Плагин `local_mcp` — в `<moodle-root>/public/local/mcp` |
 | Плагин `local_mcp` | Moodle 5.3+; `pdftotext` (`poppler-utils`) для чтения `.pdf` | Предоставляет веб-сервис `mcp` |
-| `moodle-mcp` (MCP-сервер) | Python 3.11+ (образ — Python 3.14), `uv` | Транспорт `streamable-http` (endpoint `/mcp`) |
+| `moodle-mcp` (MCP-сервер) | Python 3.14.x, `uv` | Транспорт `streamable-http` (endpoint `/mcp`) |
 | MCP-клиент | Поддержка `streamable-http` | Подключается к `http://<host>:8000/mcp` |
 
 - Moodle-хост и контейнер `moodle-mcp` могут быть на одной машине или на разных серверах — серверу MCP нужен только сетевой доступ к `MOODLE_URL` по HTTPS.
@@ -226,7 +226,7 @@ docker run -d --name moodle-mcp --restart unless-stopped \
 
 ### 4.3 Альтернатива: `systemd` unit на хосте
 
-Если Docker не используется (на хосте Python 3.11+ и `uv`; перед первым запуском `uv sync` в `mcp-server/`):
+Если Docker не используется (на хосте Python 3.14.x и `uv`; перед первым запуском `uv sync` в `mcp-server/`):
 
 ```ini
 # /etc/systemd/system/moodle-mcp.service
