@@ -160,7 +160,7 @@ def _build_course_mock_transport() -> tuple[httpx.MockTransport, list[str]]:
                     "success": True,
                     "courseid": 15,
                     "created": True,
-                    "visible": form.get("visible", "0"),
+                    "visible": int(form.get("visible", "0") or 0),
                     "warnings": [],
                 },
             )

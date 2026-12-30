@@ -19,6 +19,8 @@ from urllib.parse import urlparse
 import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from moodle_mcp.ws_response import validate_response
+
 WS_FUNCTION = "local_mcp_import_xml"
 WS_FUNCTION_CREATE_QUIZ = "local_mcp_create_quiz"
 WS_FUNCTION_GET_STRUCTURE = "local_mcp_get_course_structure"
@@ -952,22 +954,13 @@ class MoodleClient:
             snippet = _sanitize_error_body(response.text, limit=300, token=settings.moodle_token)
             raise MoodleApiError(f"Ответ Moodle не является JSON: {snippet}") from exc
 
-        if isinstance(data, dict) and ("exception" in data or "errorcode" in data):
-            errorcode = data.get("errorcode") or None
-            # message содержит человекочитаемый текст moodle_exception (например, данные
-            # lang-строки), тогда как exception — лишь имя PHP-класса. Предпочитаем message,
-            # сохраняя exception как fallback для ответов без message.
-            message = data.get("message") or data.get("exception") or "Неизвестная ошибка Moodle."
-            raise MoodleApiError(
-                f"Moodle API: {message}", errorcode=str(errorcode) if errorcode else None
-            )
-
         if not isinstance(data, dict):
             snippet = _sanitize_error_body(str(data), limit=300, token=settings.moodle_token)
             raise MoodleApiError(f"Неожиданный формат ответа WS (не object): {snippet}")
-
-        if not data.get("success"):
-            warnings = data.get("warnings") or []
-            raise _failure_from_warnings(warnings, failure_detail)
-
-        return data
+        return validate_response(
+            wsfunction,
+            data,
+            failure_detail,
+            api_error=MoodleApiError,
+            failure_from_warnings=_failure_from_warnings,
+        )

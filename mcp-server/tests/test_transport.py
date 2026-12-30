@@ -17,6 +17,7 @@ from helpers import (
     make_settings,
 )
 from moodle_mcp.moodle_client import (
+    MoodleApiError,
     MoodleClient,
     MoodleConfigError,
     MoodleHTTPError,
@@ -307,3 +308,25 @@ def test_bearer_middleware_passes_authorized_request() -> None:
     sent, calls = _middleware_call("Bearer secret")
     assert sent == []
     assert calls == ["/mcp"]
+
+
+def test_write_schema_mismatch_is_outcomeunknown_without_retry() -> None:
+    """Неполный успешный write-ответ — outcomeunknown, один POST, токен не течёт."""
+    posts = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        posts["count"] += 1
+        return httpx.Response(200, json={"success": True, "token": "test-token"})
+
+    with (
+        MoodleClient(
+            settings=make_settings(),
+            transport=httpx.MockTransport(handler),
+        ) as client,
+        pytest.raises(MoodleApiError) as error,
+    ):
+        client.populate_course(2, [])
+
+    assert posts["count"] == 1
+    assert error.value.errorcode == "outcomeunknown"
+    assert "test-token" not in str(error.value)
