@@ -333,7 +333,7 @@ docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/c
 
 ## PR 2 · #80 · Пакет E. Граница Moodle REST
 
-- [ ] **Шаг 23:** /split-file — подготовить разбор ответа
+- [x] **Шаг 23:** /split-file — подготовить разбор ответа
   - **Слой:** Python
   - **Файлы:** `M/ws_response.py` (новый), `T/test_ws_response.py` (новый)
   - **Точка правки:** Новые validate_response и тестовый модуль
@@ -345,7 +345,7 @@ docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/c
   - **Зависимости:** шаг 22
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run mypy src && uv run pytest`
 
-- [ ] **Шаг 24:** Вынести обработку JSON-объекта
+- [x] **Шаг 24:** Вынести обработку JSON-объекта
   - **Слой:** Python
   - **Файлы:** `M/moodle_client.py` (966), `M/ws_response.py` (с шага 23), `T/test_ws_response.py` (с шага 23)
   - **Точка правки:** MoodleClient._post_ws 942–968, _failure_from_warnings 108
@@ -357,7 +357,7 @@ docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/c
   - **Зависимости:** шаг 23
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run mypy src && uv run pytest`
 
-- [ ] **Шаг 25:** Проверить оболочку и warnings
+- [x] **Шаг 25:** Проверить оболочку и warnings
   - **Слой:** Python
   - **Файлы:** `M/ws_response.py` (с шага 23), `T/test_ws_response.py` (с шага 23)
   - **Точка правки:** validate_response
@@ -369,7 +369,7 @@ docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/c
   - **Зависимости:** шаг 24
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run mypy src && uv run pytest`
 
-- [ ] **Шаг 26:** Проверить три ответа чтения
+- [x] **Шаг 26:** Проверить три ответа чтения
   - **Слой:** Python
   - **Файлы:** `M/ws_read.py` (новый), `T/test_ws_response.py` (с шага 23)
   - **Точка правки:** Новый validate_read, схемы CourseStructureResult, ModuleContentResult, FindCoursesResult
@@ -381,7 +381,7 @@ docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/c
   - **Зависимости:** шаг 25
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run mypy src && uv run pytest`
 
-- [ ] **Шаг 27:** Проверить импорт, quiz, категорию и курс
+- [x] **Шаг 27:** Проверить импорт, quiz, категорию и курс
   - **Слой:** Python
   - **Файлы:** `M/ws_write.py` (новый), `T/test_ws_response.py` (с шага 23)
   - **Точка правки:** Новый validate_write, ImportResult, CreateQuizResult, FindCategoryResult, EnsureCourseResult
@@ -393,7 +393,7 @@ docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/c
   - **Зависимости:** шаг 26
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run mypy src && uv run pytest`
 
-- [ ] **Шаг 28:** Проверить четыре оставшиеся записи
+- [x] **Шаг 28:** Проверить четыре оставшиеся записи
   - **Слой:** Python
   - **Файлы:** `M/ws_write.py` (с шага 27), `T/test_ws_response.py` (с шага 23)
   - **Точка правки:** validate_write, схемы 282–338 M/moodle_client.py
@@ -405,7 +405,7 @@ docker compose exec -T -w /var/www/moodle moodle php public/admin/tool/phpunit/c
   - **Зависимости:** шаг 27
   - **Проверка:** `cd mcp-server && uv run ruff check . && uv run mypy src && uv run pytest`
 
-- [ ] **Шаг 29:** Подключить диспетчер 11 WS и проверить транспорт
+- [x] **Шаг 29:** Подключить диспетчер 11 WS и проверить транспорт
   - **Слой:** Python
   - **Файлы:** `M/ws_response.py` (с шага 23), `T/test_ws_response.py` (с шага 23), `T/test_transport.py` (309)
   - **Точка правки:** validate_response и MockTransport

@@ -188,7 +188,7 @@ def test_build_or_update_course_replace_updates_module_in_place() -> None:
                     "success": True,
                     "courseid": 15,
                     "created": False,
-                    "visible": form.get("visible", "0"),
+                    "visible": int(form.get("visible", "0") or 0),
                     "warnings": [],
                 },
             )
@@ -274,7 +274,7 @@ def test_build_or_update_course_populates_form_fields() -> None:
                     "success": True,
                     "courseid": 15,
                     "created": False,
-                    "visible": form.get("visible", "0"),
+                    "visible": int(form.get("visible", "0") or 0),
                     "warnings": [],
                 },
             )
@@ -375,7 +375,7 @@ def test_build_or_update_course_passes_allow_shrink_true() -> None:
                     "success": True,
                     "courseid": 15,
                     "created": False,
-                    "visible": form.get("visible", "0"),
+                    "visible": int(form.get("visible", "0") or 0),
                     "warnings": [],
                 },
             )
@@ -448,7 +448,7 @@ def test_build_or_update_course_append_passes_mode_and_default_allow_shrink() ->
                     "success": True,
                     "courseid": 15,
                     "created": False,
-                    "visible": form.get("visible", "0"),
+                    "visible": int(form.get("visible", "0") or 0),
                     "warnings": [],
                 },
             )
@@ -542,7 +542,13 @@ def test_build_or_update_course_populate_failure_skips_section_cleanup() -> None
         if function == "local_mcp_ensure_course":
             return httpx.Response(
                 200,
-                json={"success": True, "courseid": 55, "created": True, "warnings": []},
+                json={
+                    "success": True,
+                    "courseid": 55,
+                    "created": True,
+                    "visible": 0,
+                    "warnings": [],
+                },
             )
         if function == "local_mcp_populate_course":
             return httpx.Response(
@@ -728,7 +734,7 @@ def test_build_or_update_course_mixed_quiz_sources() -> None:
                     "success": True,
                     "courseid": 15,
                     "created": False,
-                    "visible": form.get("visible", "0"),
+                    "visible": int(form.get("visible", "0") or 0),
                     "warnings": [],
                 },
             )
@@ -1166,6 +1172,8 @@ def test_cleanup_empty_sections_resolves_shortname() -> None:
                             "visible": True,
                         }
                     ],
+                    "total": 1,
+                    "has_more": False,
                     "warnings": [],
                 },
             )
@@ -1258,6 +1266,7 @@ def test_build_or_update_course_remove_empty_sections() -> None:
                     "success": True,
                     "courseid": 15,
                     "created": True,
+                    "visible": 0,
                     "warnings": [],
                 },
             )
@@ -1341,6 +1350,7 @@ def test_build_or_update_course_propagates_populate_warnings() -> None:
                     "success": True,
                     "courseid": 15,
                     "created": True,
+                    "visible": 0,
                     "warnings": [],
                 },
             )
@@ -1415,6 +1425,7 @@ def test_build_or_update_course_propagates_cleanup_warnings() -> None:
                     "success": True,
                     "courseid": 15,
                     "created": True,
+                    "visible": 0,
                     "warnings": [],
                 },
             )
@@ -1785,6 +1796,8 @@ def test_get_course_structure_visible_int_and_url() -> None:
                                 "uservisible": True,
                                 "supported": True,
                                 "char_count_estimate": 0,
+                                "idnumber": "",
+                                "is_system": False,
                             }
                         ],
                     }
@@ -2009,6 +2022,7 @@ def test_build_or_update_course_resource_uploads_file(tmp_path: Path) -> None:
                     "success": True,
                     "courseid": 15,
                     "created": True,
+                    "visible": 0,
                     "warnings": [],
                 },
             )
@@ -2486,7 +2500,9 @@ def test_populate_course_isolated() -> None:
                 "modulescreated": 1,
                 "modulesupdated": 0,
                 "modulesdeleted": 0,
-                "modules": [{"cmid": 12, "modname": "page", "action": "created"}],
+                "modules": [
+                    {"cmid": 12, "modname": "page", "name": "Страница", "action": "created"}
+                ],
                 "warnings": [],
             },
         )
@@ -2711,6 +2727,7 @@ def test_build_course_categoryname_sanitizes_slash() -> None:
                     "success": True,
                     "courseid": 15,
                     "created": False,
+                    "visible": 0,
                     "warnings": [],
                 },
             )
@@ -2949,7 +2966,13 @@ def test_upload_course_resource_does_not_send_section_summary(tmp_path: Path) ->
         if function == "local_mcp_upload_draft_file":
             return httpx.Response(
                 200,
-                json={"success": True, "draftitemid": 42, "warnings": []},
+                json={
+                    "success": True,
+                    "draftitemid": 42,
+                    "filename": "notes.txt",
+                    "filesize": 7,
+                    "warnings": [],
+                },
             )
         assert function == "local_mcp_populate_course"
         captured.update(form)
@@ -2990,7 +3013,18 @@ def test_populate_course_section_summary_serialization() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         captured.clear()
         captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
-        return httpx.Response(200, json={"success": True, "warnings": []})
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 7,
+                "sectionsprocessed": 1,
+                "modulescreated": 0,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "warnings": [],
+            },
+        )
 
     with MoodleClient(
         settings=make_settings(),
@@ -3024,7 +3058,18 @@ def test_quiz_omitted_fields_are_not_serialized_as_write_defaults() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         captured.clear()
         captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
-        return httpx.Response(200, json={"success": True, "warnings": []})
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 7,
+                "sectionsprocessed": 1,
+                "modulescreated": 0,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "warnings": [],
+            },
+        )
 
     with MoodleClient(settings=make_settings(), transport=httpx.MockTransport(handler)) as client:
         client.populate_course(7, [section_to_payload(schema.sections[0])])
@@ -3040,7 +3085,18 @@ def test_quiz_explicit_fields_are_serialized_without_loss() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         captured.clear()
         captured.update(dict(parse_qsl(request.content.decode(), keep_blank_values=True)))
-        return httpx.Response(200, json={"success": True, "warnings": []})
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "courseid": 7,
+                "sectionsprocessed": 1,
+                "modulescreated": 0,
+                "modulesupdated": 0,
+                "modulesdeleted": 0,
+                "warnings": [],
+            },
+        )
 
     schema_hidden = CourseSchema.model_validate(
         {

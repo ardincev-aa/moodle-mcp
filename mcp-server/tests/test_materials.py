@@ -47,17 +47,20 @@ def test_list_course_materials_success() -> None:
                         "section": 1,
                         "name": "S1",
                         "summary": "",
-                        "visible": True,
+                        "visible": 1,
                         "available": True,
                         "modules": [
                             {
                                 "cmid": 10,
                                 "modname": "page",
                                 "name": "P",
-                                "visible": True,
+                                "visible": 1,
+                                "url": "",
                                 "uservisible": True,
                                 "supported": True,
                                 "char_count_estimate": 12,
+                                "idnumber": "",
+                                "is_system": False,
                             }
                         ],
                     }
@@ -550,6 +553,8 @@ def test_list_course_materials_resolves_shortname() -> None:
                             "visible": True,
                         },
                     ],
+                    "total": 1,
+                    "has_more": False,
                     "warnings": [],
                 },
             )
@@ -569,7 +574,7 @@ def test_list_course_materials_resolves_shortname() -> None:
                         "section": 0,
                         "name": "Общее",
                         "summary": "",
-                        "visible": True,
+                        "visible": 1,
                         "available": True,
                         "modules": [],
                     }
@@ -595,7 +600,10 @@ def test_list_course_materials_shortname_not_found() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(parse_qsl(request.content.decode()))
         functions.append(form["wsfunction"])
-        return httpx.Response(200, json={"success": True, "courses": [], "warnings": []})
+        return httpx.Response(
+            200,
+            json={"success": True, "courses": [], "total": 0, "has_more": False, "warnings": []},
+        )
 
     result = _list_course_materials_impl(
         make_settings(),
@@ -629,6 +637,8 @@ def test_get_course_materials_resolves_shortname() -> None:
                             "visible": True,
                         },
                     ],
+                    "total": 1,
+                    "has_more": False,
                     "warnings": [],
                 },
             )
